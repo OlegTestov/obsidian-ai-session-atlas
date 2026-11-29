@@ -12,16 +12,16 @@ const source = esbuild.buildSync({
 
 const cards = {
   en: [
-    ["Workspaces in Active", "Arrange sessions in named workspaces. Cards stay in their chosen positions while agents work."],
-    ["Grids up to 5 × 5", "Choose up to five rows and columns in both compact and detailed views."],
+    ["Codex usage checks", "Turn off automatic Codex usage checks in the integration settings."],
+    ["Clearer catalog labels", "Session cards use readable labels for each session kind, and the Russian index timestamp reads naturally."],
   ],
   ru: [
-    ["Воркспейсы в «Активных»", "Собери нужные сессии в именованные воркспейсы. Карточки остаются на месте, пока агенты работают."],
-    ["Сетки до 5 × 5", "Выбирай от 1 до 5 строк и колонок в компактном и подробном видах."],
+    ["Проверка лимитов Codex", "Автоматическую проверку расхода Codex можно выключить в настройках интеграций."],
+    ["Подписи в каталоге", "Тип сессии переведён в карточке, а время обновления индекса звучит естественно по-русски."],
   ],
 };
 
-test("What's new shows the localized workspaces and grid cards", async ({ page, lang }) => {
+test("What's new shows the localized Codex usage and catalog label cards", async ({ page, lang }) => {
   await page.evaluate(() => {
     // Supply the Obsidian APIs that the real modal uses to render into the browser DOM.
     const element = HTMLElement.prototype;
@@ -58,10 +58,10 @@ test("What's new shows the localized workspaces and grid cards", async ({ page, 
   }, lang);
 
   const modal = page.locator(".sa-updates");
-  await expect(modal.locator(".sa-updates-version")).toHaveText("AI Session Atlas · 2.21.0");
+  await expect(modal.locator(".sa-updates-version")).toHaveText("AI Session Atlas · 2.22.0");
   await expect(modal.locator(".sa-update-card h3")).toHaveText(cards[lang].map(([title]) => title));
   await expect(modal.locator(".sa-update-card p")).toHaveText(cards[lang].map(([, description]) => description));
-  await expect(modal.locator(".sa-update-icon[data-icon='layout-grid']")).toHaveCount(1);
-  await expect(modal.locator(".sa-update-icon[data-icon='grid-3x3']")).toHaveCount(1);
-  await expect(modal.getByRole("link")).toHaveAttribute("href", /\/releases\/tag\/2\.21\.0$/);
+  await expect(modal.locator(".sa-update-icon[data-icon='gauge']")).toHaveCount(1);
+  await expect(modal.locator(".sa-update-icon[data-icon='languages']")).toHaveCount(1);
+  await expect(modal.getByRole("link")).toHaveAttribute("href", /\/releases\/tag\/2\.22\.0$/);
 });

@@ -188,7 +188,7 @@ async function openCard(id) {
     badge.prepend(agentIcon("opencode"));
   }
   sub.append(badge, document.createTextNode(
-    " " + i18n("card.subUpdated", { kind: s.session_kind, when: ago(s.last_activity_at) })
+    " " + i18n("card.subUpdated", { kind: i18nValue("sessionKind", s.session_kind), when: ago(s.last_activity_at) })
     + (s.title_source === "manual" ? i18n("card.manualName") : "") + "  "));
   const ren = el("button", "ghost", i18n("card.rename"));
   ren.addEventListener("click", () => renameSession(s));

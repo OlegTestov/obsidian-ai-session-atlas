@@ -228,6 +228,51 @@ def test_limits_route_shares_active_shape_and_codex_cache(standin, atlas_env, li
     assert len(standin["runs"]()) == 1
 
 
+def test_usage_switch_reloads_and_keeps_only_rollout_limits_when_off(
+    standin, atlas_env, live_server, write_rollout, monkeypatch,
+):
+    from atlas import config, server
+
+    monkeypatch.setenv("ATLAS_CODEX_HOME", standin["home"])
+    monkeypatch.setattr(config, "RECHECK_SECONDS", 0)
+    monkeypatch.setattr(server, "active_sessions", lambda conn: [])
+    monkeypatch.setattr(server.active, "recently_closed", lambda *args, **kwargs: [])
+    base, _ = live_server
+    active, light = "/api/active?codex_usage=1", "/api/limits"
+
+    def set_enabled(enabled):
+        target = atlas_env["home"] / "config.json"
+        pending = target.with_suffix(".tmp")
+        pending.write_text(json.dumps(dict(json.loads(target.read_text()), codex_usage_enabled=enabled)))
+        pending.replace(target)
+
+    def get(route):
+        with urllib.request.urlopen(base + route) as response:
+            return json.load(response)["codex_limits"]
+
+    set_enabled(False)
+    assert [get(route) for route in (active, light)] == [None, None]
+    assert codex_usage._state["tried"] is None and standin["runs"]() == []
+
+    write_rollout([cx_meta(TID), cx("event_msg", {"type": "token_count", "rate_limits": {
+        "primary": {"used_percent": 22, "window_minutes": 300}}})], thread_id=TID)
+    rollout = get(active)
+    assert rollout["source"] == "rollout" and rollout["windows"][0]["used_percentage"] == 22
+
+    set_enabled(True)
+    deadline = time.monotonic() + 10
+    while (current := get(light))["source"] != "live" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert current["source"] == get(active)["source"] == "live"
+    assert len(standin["runs"]()) == 1
+
+    set_enabled(False)
+    for route in (active, light, "/api/active"):
+        limits = get(route)
+        assert limits["source"] == "rollout" and limits["windows"] == rollout["windows"]
+    assert len(standin["runs"]()) == 1
+
+
 def test_limits_route_checks_host_and_origin_without_opening_index(atlas_env, live_server, monkeypatch):
     from atlas import server
 

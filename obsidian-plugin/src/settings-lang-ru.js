@@ -122,6 +122,8 @@ export default {
   "setup.limitsOn": "Строка состояния Atlas добавлена в {file}.",
   "setup.limitsOff": "Строка состояния Atlas удалена из {file}.",
   "setup.limitsFailed": "AI Session Atlas не смог изменить строку состояния ({reason}).",
+  "setup.codexLimits": "Запрашивать лимиты Codex у OpenAI",
+  "setup.codexLimits.desc": "Раз в 5 минут, пока открыт каталог (без данных сессий). Выключено: в панели только лимиты из сессий Codex.",
   "codexHook": "Показывать запросы Codex на разрешение из других терминалов",
   "codexHook.desc": "Atlas покажет, когда Codex в другом терминале ждёт твоего разрешения.",
   "codexHook.approve": "Разреши доступ командой /hooks в Codex.",

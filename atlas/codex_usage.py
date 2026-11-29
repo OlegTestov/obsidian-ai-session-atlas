@@ -13,7 +13,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import codex_app, codex_tail, limits
+from . import codex_app, codex_tail, config, limits
 
 TTL = 300                 # seconds between reads of the backend, failed or not
 TIMEOUT = codex_app.TIMEOUT
@@ -82,6 +82,8 @@ def refresh(home: str, now: float | None = None) -> None:
 
 def current(home: str, start: bool = False, now: float | None = None, wait: bool = False) -> dict | None:
     """Cached live limits, or None. `start` begins a background read when the cache is due."""
+    if config.get("codex_usage_enabled") is False:
+        return None
     with _lock:
         if _state["home"] != home:
             _state.update(home=home, tried=None, data=None, running=False)

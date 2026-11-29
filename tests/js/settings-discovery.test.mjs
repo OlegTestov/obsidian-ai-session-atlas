@@ -9,6 +9,25 @@ describe("settings discovery",()=>{
   await first[0](false);assert.equal(config.llm_enabled,false);
   assert.equal(controls(def).values[0],false);
  });
+ it("Codex usage limits are enabled by default and follow the server config while Codex is installed",async()=>{
+  const {tab,plugin,config,effects}=context();
+  const find=()=>flat(tab.getSettingDefinitions()).find(d=>d.name==="setup.codexLimits");
+  assert.equal(find(),undefined);
+  plugin.settings.agentsFound={codex:true};
+  plugin.agentEnabled=kind=>plugin.settings.agents[kind]!==false;
+  const def=find();
+  assert.ok(def);
+  const toggle=controls(def);
+  assert.equal(toggle.value(),true);
+  await toggle.type(false);
+  assert.deepEqual(effects,[{codex_usage_enabled:false}]);
+  assert.equal(controls(find()).value(),false);
+  await controls(find()).type(true);
+  assert.equal(config.codex_usage_enabled,true);
+  // Stays reachable when the Codex agent is turned off: the server may still check while Codex is installed.
+  plugin.settings.agents={codex:false};
+  assert.ok(find());
+ });
  it("refresh falls back to display on hosts without the settings-search API",async()=>{
   const {tab}=context({legacy:true});tab.display();
   let displayed=0;tab.display=()=>displayed++;
@@ -211,6 +230,7 @@ const MASTER_CONTROLS={
  wakeOnMail:["mail.wake","toggle"],llm_enabled:["ai.enabled","toggle"],ai_agent:["ai.agent","dropdown"],
  sensitive:["cfg.sensitive","area"],vaults:["cfg.vaults","area"],workspace_roots:["cfg.roots","area"],domains:["cfg.domains","area"],
  vault_domain_rules:["cfg.rules","area"],ticket_prefixes:["cfg.tickets","text"],statusLine:["setup.limits","toggle"],
+ codex_usage_enabled:["setup.codexLimits","toggle"],
  "hooks.PermissionRequest":["codexHook","toggle"],codexHome:["codexHook.home","text"],
  "agentArgs.claude":["settings.args.claude","text"],"agentArgs.codex":["settings.args.codex","text"],shellPath:["adv.shell","text"],
  "models.classification":["ai.model.classification","text"],"models.catalog_summary":["ai.model.catalog_summary","text"],
@@ -219,7 +239,8 @@ const MASTER_CONTROLS={
 };
 
 it("settings layout keeps all master controls in the specified section and row order",()=>{
- const {tab}=context();
+ const {tab,plugin}=context();
+ plugin.settings.agentsFound={codex:true};
  const defs=tab.getSettingDefinitions();
  assert.deepEqual(defs.map(def=>[def.heading||def.name,def.items?.map(row=>row.name)]),[
   ["setup.heading",["setup.index"]],
@@ -228,7 +249,7 @@ it("settings layout keeps all master controls in the specified section and row o
   ["cfg.heading",["cfg.vaults","cfg.roots","cfg.domains","cfg.rules","cfg.tickets"]],
   ["ai.heading",["ai.enabled","ai.agent","ai.openCodeModel","cfg.sensitive","ai.classification"]],
   ["settings.notificationsHeading",["settings.notify","settings.systemNotify","settings.noticeHold"]],
-  ["adv.integrations",["adv.defaults","setup.limits","codexHook","codexHook.home","opencode.home"]],
+  ["adv.integrations",["adv.defaults","setup.limits","setup.codexLimits","codexHook","codexHook.home","opencode.home"]],
   ["adv.launch",["settings.args.claude","settings.args.codex","settings.args.opencode","adv.shell"]],
   ["adv.models",["ai.model.classification","ai.model.catalog_summary","ai.model.handoff","ai.force1m","ai.codexModel"]],
   ["adv.mail",["mail.root","mail.script"]],
@@ -244,6 +265,7 @@ it("settings layout keeps all master controls in the specified section and row o
 
 it("settings headings, rows, and state strings are bilingual and descriptions stay within 120 characters",()=>{
  const {tab,plugin}=context();
+ plugin.settings.agentsFound={codex:true};
  const settingsKey=/^(?:setup|settings|mail|ai|cfg|adv|codexHook)(?:\.|$)|^updates\.setting/;
  for(const lang of ["en","ru"]){
   plugin.t=(key,vars)=>{

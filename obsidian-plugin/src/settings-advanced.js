@@ -34,6 +34,25 @@ function limitsDefinition(tab) {
   });
 }
 
+function codexLimitsDefinition(tab) {
+  const { plugin } = tab;
+  const enabled = () => plugin.readServerConfig()?.codex_usage_enabled !== false;
+  return definition(tab, "setup.codexLimits", "setup.codexLimits.desc", setting => {
+    let reverting = false;
+    setting.addToggle(toggle => toggle.setValue(enabled()).onChange(on => {
+      if (reverting) return;
+      try {
+        plugin.writeServerConfig({ codex_usage_enabled: on });
+      } catch (error) {
+        reverting = true;                 // setValue fires onChange; do not write again
+        toggle.setValue(enabled());
+        reverting = false;
+        new Notice(plugin.t("settings.saveFailed", { error: error.message }));
+      }
+    }));
+  });
+}
+
 function codexHookDefinition(tab) {
   const { plugin } = tab;
   return definition(tab, "codexHook", "codexHook.desc", setting => {
@@ -64,6 +83,7 @@ function advancedDefinitions(tab) {
   const integrations = group(tab, "adv.integrations", [
     definition(tab, "adv.defaults", null, () => {}),
     limitsDefinition(tab),
+    ...(plugin.settings.agentsFound?.codex ? [codexLimitsDefinition(tab)] : []),
     codexHookDefinition(tab),
     {
       ...pluginText(tab, "codexHome", "codexHook.home", {

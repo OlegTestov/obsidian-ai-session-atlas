@@ -122,6 +122,8 @@ export default {
   "setup.limitsOn": "Atlas status line added to {file}.",
   "setup.limitsOff": "Atlas status line removed from {file}.",
   "setup.limitsFailed": "AI Session Atlas could not change the status line ({reason}).",
+  "setup.codexLimits": "Ask OpenAI for Codex usage limits",
+  "setup.codexLimits.desc": "Every 5 min while the catalog is open (no session data). Off: the header shows only limits from your Codex sessions.",
   "codexHook": "Show Codex approval requests from other terminals",
   "codexHook.desc": "See when Codex in another terminal needs your approval.",
   "codexHook.approve": "Allow it with /hooks in Codex.",

@@ -7,6 +7,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-11-29
+
+### Added
+
+- Turn off automatic Codex usage checks in the plugin settings. Limits already recorded in local session files can still appear in the header.
+
+### Changed
+
+- The README is shorter and shows the plugin with new screenshots, a demo GIF and a diagram.
+
+### Fixed
+
+- Session cards show readable labels for interactive sessions and automated runs in English and Russian.
+- The Russian search view uses natural wording for when the index was last updated.
+
 ## [2.21.1] - 2026-11-27
 
 ### Changed

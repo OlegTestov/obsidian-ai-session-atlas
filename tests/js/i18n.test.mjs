@@ -108,3 +108,30 @@ describe("dictionaries", () => {
     assert.deepEqual(bad, []);
   });
 });
+
+test("the card header localizes session kinds and preserves unfamiliar values", async () => {
+  const page = loadPage(pageOrder().filter(file => file !== "init.js"));
+  page.Option = class {};
+  const text = [];
+  page.document.createTextNode = value => { text.push(value.trim()); return value; };
+  for (const [lang, updated, justNow, interactive, automation] of [
+    ["en", "updated", "just now", "interactive", "automated run"],
+    ["ru", "обновлена", "только что", "интерактивная", "автоматический запуск"],
+  ]) {
+    page.I18N.setLang(lang);
+    for (const [kind, label] of [["interactive", interactive], ["automation", automation], ["other-run", "other-run"]]) {
+      page.api = async () => ({ session_id: "demo", session_kind: kind, last_activity_at: new Date().toISOString() });
+      await page.openCard("demo");
+      assert.equal(text.pop(), `${label} · ${updated} ${justNow}`);
+    }
+  }
+});
+
+test("the index timestamp reads naturally with relative times", () => {
+  const page = loadPage(pageOrder().filter(file => file !== "init.js"));
+  const when = mins => page.ago(new Date(Date.now() - mins * 60000).toISOString());
+  assert.equal(page.i18n("search.indexedAt", { when: when(0) }), "index updated just now");
+  page.I18N.setLang("ru");
+  assert.equal(page.i18n("search.indexedAt", { when: when(0) }), "индекс обновлён только что");
+  assert.equal(page.i18n("search.indexedAt", { when: when(5) }), "индекс обновлён 5 мин назад");
+});

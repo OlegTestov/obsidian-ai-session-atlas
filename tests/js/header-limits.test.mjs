@@ -44,6 +44,9 @@ test("header variants keep both agents, localize the full text and select the hi
   ]);
   assert.doesNotMatch(p.headerLimitsModel({}, false).title, /settings\.json/);
   assert.match(p.headerLimitsModel({}, true).title, /settings\.json/);
+  const claudeOnly = p.headerLimitsModel({ limits: claude, codex_limits: null }, true);
+  assert.equal(claudeOnly.label, "Claude 5ч 27% · нед 3%");
+  assert.doesNotMatch(claudeOnly.title, /Codex/);
 });
 
 test("compact variants use the highest raw usage for each agent and keep its tone", () => {

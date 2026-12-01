@@ -9,7 +9,7 @@ import pytest
 
 from atlas import codex_feed, feed, feed_seek
 from tests.conftest import assistant_text, cx, cx_agent, cx_exec, cx_meta, cx_user, rec, tool_result, user_text
-from tests.test_codex_segments import A, TID, base_ref, rollout as rollout, size, turn
+from tests.test_codex_segments import TID, A, base_ref, rollout as rollout, size, turn
 
 REPLY = "Finished another check"
 CONTINUATION = "Continue working toward the active thread goal."

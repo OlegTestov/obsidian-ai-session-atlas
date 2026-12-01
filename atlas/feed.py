@@ -375,7 +375,8 @@ def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = 
                     return {"turns": pool[-turns:], "has_more": len(pool) > turns, **history_state}
             else:
                 pool = built[:ids.index(before_id)] if before_id else [t for t in built if not before or at(t) < before]
-                if len(pool) > turns or whole or (cap and window >= cap) or (projected and history_state.get("replaces")):
+                replaces = projected and history_state.get("replaces")
+                if len(pool) > turns or whole or (cap and window >= cap) or replaces:
                     return {"turns": pool[-turns:], "has_more": len(pool) > turns or not whole, **history_state}
         window *= 4
         if window > MAX_WINDOW and window // 4 < MAX_WINDOW:

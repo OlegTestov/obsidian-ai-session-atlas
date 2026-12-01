@@ -5,7 +5,7 @@ import pytest
 
 from atlas import feed, feed_seek
 from tests.conftest import assistant_text, cx, cx_agent, cx_meta, rec, tool_result, user_text
-from tests.test_codex_segments import A, TID, base_ref, rollout as rollout, size, turn
+from tests.test_codex_segments import TID, A, base_ref, rollout as rollout, size, turn
 
 
 @pytest.mark.parametrize("agent", ["claude", "projected_codex"])
@@ -129,8 +129,8 @@ _TOOL_BLOCK = {"tool_use_id": "t", "type": "tool_result", "content": "result"}
     [_TOOL_BLOCK, {"type": "text", "text": "Привет"}],
 ], ids=["string", "quoted-json", "mixed-text", "mixed-image", "unicode-escape"])
 def test_claude_prefilter_keeps_real_prompts(tmp_path, content):
-    prompt = json.dumps(dict(type="user", uuid="keep", timestamp="2026-09-01T10:00:00Z",
-                             message={"role": "user", "content": content}))
+    prompt = json.dumps({"type": "user", "uuid": "keep", "timestamp": "2026-09-01T10:00:00Z",
+                             "message": {"role": "user", "content": content}})
     if isinstance(content, list) and content[-1].get("text") == "Привет":
         prompt = prompt.replace('"text"', r'"t\u0065xt"')
     path = tmp_path / "claude.jsonl"

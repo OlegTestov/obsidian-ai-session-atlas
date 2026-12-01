@@ -80,9 +80,9 @@ def item_id(item):
 
 def positions(boards):
     for board in boards:
-        for index, slot in enumerate(board["slots"]):
+        for position, slot in enumerate(board["slots"]):
             if slot is not None:
-                yield board, index, slot
+                yield board, position, slot
 
 
 def validate_item(slot):

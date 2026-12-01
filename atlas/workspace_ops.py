@@ -3,7 +3,16 @@ from copy import deepcopy
 from uuid import uuid4
 
 from .workspace_model import (
-    dimensions, item_id, item_keys, launch_attempt, make_item, name_of, positions, root_session, sequence, token,
+    dimensions,
+    item_id,
+    item_keys,
+    launch_attempt,
+    make_item,
+    name_of,
+    positions,
+    root_session,
+    sequence,
+    token,
     validate_item,
 )
 
@@ -13,8 +22,8 @@ class Conflict(Exception):
 
 
 def _shape(board):
-    return dict(name=board["name"], columns=board["columns"], rows=board["rows"],
-                slots=[item_id(slot) for slot in board["slots"]])
+    return {"name": board["name"], "columns": board["columns"], "rows": board["rows"],
+                "slots": [item_id(slot) for slot in board["slots"]]}
 
 
 class Transaction:
@@ -76,9 +85,9 @@ class Transaction:
             slots = [self.restore_slot(slot) if slot else None for slot in sequence(restore.get("slots"), "slots")]
             if any(b["id"] == ident for b in self.boards) or len(slots) != size:
                 raise Conflict()
-        board = dict(id=ident, name=name_of(op.get("name")), columns=cols, rows=rows, slots=slots)
+        board = {"id": ident, "name": name_of(op.get("name")), "columns": cols, "rows": rows, "slots": slots}
         self.boards.insert(at, board)
-        return dict(op="create", board=ident, after=_shape(board))
+        return {"op": "create", "board": ident, "after": _shape(board)}
 
     def rename(self, op):
         board = self.board(op.get("board"))
@@ -86,7 +95,7 @@ class Transaction:
         if before != op.get("from"):
             raise Conflict()
         board["name"] = name_of(op.get("name"))
-        return dict(board=board["id"], before=before, after=board["name"])
+        return {"board": board["id"], "before": before, "after": board["name"]}
 
     def resize(self, op):
         board = self.board(op.get("board"))
@@ -99,7 +108,7 @@ class Transaction:
         if any(slot and item_id(slot) not in drop for slot in board["slots"][size:]):
             raise Conflict()
         board.update(columns=cols, rows=rows, slots=(board["slots"] + [None] * size)[:size])
-        return dict(board=board["id"], before=before, after=_shape(board))
+        return {"board": board["id"], "before": before, "after": _shape(board)}
 
     def delete(self, op):
         board = self.board(op.get("board"))
@@ -107,7 +116,7 @@ class Transaction:
             raise Conflict()
         at = self.boards.index(board)
         self.boards.pop(at)
-        return dict(board=board["id"], before=board, at=at)
+        return {"board": board["id"], "before": board, "at": at}
 
     def reorder(self, op):
         order = list(dict.fromkeys(token(value, "board") for value in sequence(op.get("order"), "order")))
@@ -155,7 +164,7 @@ class Transaction:
             edits.append((board, index, before, after))
         for board, index, _, after in edits:
             board["slots"][index] = after
-        return {"changes": [dict(board=b["id"], index=i, before=deepcopy(old), after=item_id(new))
+        return {"changes": [{"board": b["id"], "index": i, "before": deepcopy(old), "after": item_id(new)}
                             for b, i, old, new in edits]}
 
     def lease(self, op):

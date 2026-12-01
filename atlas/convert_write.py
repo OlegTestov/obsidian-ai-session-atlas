@@ -135,8 +135,12 @@ def claude_records(messages, new_id: str, cwd: str, title: str | None, at: datet
         records.append(rec)
         parent = rec_id
     if title:
-        records.append({"type": "custom-title", "customTitle": title, "sessionId": new_id})
+        records.append(claude_title(new_id, title))
     return records
+
+
+def claude_title(session_id: str, title: str) -> dict:
+    return {"type": "custom-title", "customTitle": title, "sessionId": session_id}
 
 
 # --- Codex ---------------------------------------------------------------------------------------

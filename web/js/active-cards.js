@@ -313,9 +313,13 @@ function infoLine(cls, texts, context, status) {
 // The mouse wheel over a line that does not fit scrolls it sideways, without a scrollbar.
 function wheelScroll(node) {
   node.addEventListener("wheel", e => {
-    if (node.scrollWidth <= node.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    e.preventDefault();
-    node.scrollLeft += e.deltaY;
+    if (!e.cancelable || e.ctrlKey || e.metaKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+    const max = node.scrollWidth - node.clientWidth;
+    if (max <= 0) return;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? node.clientWidth : 1;
+    const before = node.scrollLeft;
+    node.scrollLeft = Math.max(0, Math.min(max, before + e.deltaY * unit));
+    if (node.scrollLeft !== before) e.preventDefault();
   }, { passive: false });
 }
 

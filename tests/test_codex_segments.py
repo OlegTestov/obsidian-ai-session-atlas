@@ -662,7 +662,7 @@ def test_projection_budget_includes_pinned_parts_and_spills_oversized(rollout, m
     assert sum(p.weight for p in held) <= codex_projection.CACHE_BYTES
     assert held[0].weight > 0
     assert all(p.weight == 0 and p.disk_bytes > 0 for p in held[1:])
-    result, _ = codex_feed.lineage_window(parts, 20)
+    result, _, _ = codex_feed.lineage_window(parts, 20)
     assert len([r for r in result if r["type"] == "user"]) == 2
 
 

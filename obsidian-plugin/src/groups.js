@@ -8,6 +8,7 @@ import { ConfirmCloseModal } from "./guard";
 import { cleanGroups, createGroup, joinIndex, changedLeaves, dropChanges, prune, liveGroups, dropIfEmpty } from "./groups-model";
 import { strips } from "./groups-strip";
 import { openGroupEditor } from "./groups-editor";
+import { catalogLayout } from "./view-state";
 
 const SAVE_DELAY_MS = 300;
 
@@ -295,7 +296,7 @@ class GroupMethods {
       this.app.workspace.revealLeaf(leaf);
       leaf.view.frame.contentWindow.postMessage({ source: HOST_SOURCE, type: "workspace-from-group", id }, this.atlasOrigin());
     } else {
-      const params = new URLSearchParams(leaves[0]?.getViewState?.()?.state?.hash?.slice(1));
+      const params = catalogLayout(leaves[0]?.getViewState?.()?.state?.hash);
       params.set("view", "active");
       params.set("wg", id);
       await this.openAtlas(`#${params}`);

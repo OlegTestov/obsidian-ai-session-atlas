@@ -72,10 +72,21 @@ def test_claude_to_codex_writes_a_rollout_codex_resumes(corpus):
         assert secret not in blob
 
 
-def test_conversion_saves_the_exact_source_title_in_codex(corpus, codex_cli):
+@pytest.mark.parametrize("suffix,taken,expected", [("", None, 2), ("", 2, 3), (" (2)", None, 3),
+                                                   (" (2)", 3, 4), ("", 3, 2)])
+def test_conversion_saves_first_free_codex_title(corpus, codex_cli, suffix, taken, expected):
     conn = corpus["conn"]
     title = "План «Маяк» & owner's notes"
-    actions.rename_session(conn, X.CLAUDE_ID, title, write_to_transcript=False)
+    actions.rename_session(conn, X.CLAUDE_ID, title + suffix, write_to_transcript=False)
+    if suffix:
+        # A previous conversion reserves the base even when its original session is gone.
+        with conn:
+            conn.execute("INSERT INTO conversions VALUES (?,?,?,?,?,?)",
+                         ("previous", "gone", "codex", "claude", "/synthetic/previous", "2026-09-01"))
+            conn.execute("INSERT INTO conversion_titles VALUES (?,?)", ("previous", title + suffix))
+    if taken:
+        actions.rename_session(conn, X.CODEX_ID, f"{title} ({taken})", write_to_transcript=False)
+    title = f"{title} ({expected})"
 
     result = _convert(corpus, X.CLAUDE_ID, "codex")
 
@@ -85,6 +96,25 @@ def test_conversion_saves_the_exact_source_title_in_codex(corpus, codex_cli):
     assert run["calls"][-1] == {"method": "thread/name/set",
                                 "params": {"threadId": result["session_id"], "name": title}}
     assert search.load_session(conn, result["session_id"])["title"] == title
+
+
+@pytest.mark.parametrize("title", ["Budget (2026)", "Fix error (404)"])
+def test_conversion_keeps_a_literal_number(corpus, codex_cli, title):
+    conn = corpus["conn"]
+    actions.rename_session(conn, X.CLAUDE_ID, title, write_to_transcript=False)
+    result = _convert(corpus, X.CLAUDE_ID, "codex")
+    assert result["title"] == f"{title} (2)"
+    assert codex_cli["runs"]()[0]["calls"][-1]["params"]["name"] == result["title"]
+    assert search.load_session(conn, result["session_id"])["title"] == result["title"]
+
+
+def test_codex_conversion_leaves_room_for_the_title_number(corpus, codex_cli):
+    conn = corpus["conn"]
+    actions.rename_session(conn, X.CLAUDE_ID, "x" * actions.MAX_TITLE, write_to_transcript=False)
+    expected = "x" * (actions.MAX_TITLE - 4) + " (2)"
+    result = _convert(corpus, X.CLAUDE_ID, "codex")
+    assert result["title"] == search.load_session(conn, result["session_id"])["title"] == expected
+    assert codex_cli["runs"]()[0]["calls"][-1]["params"]["name"] == expected
 
 
 def test_conversion_can_open_the_copy_when_codex_rejects_the_name(corpus, codex_cli):
@@ -102,7 +132,8 @@ def test_codex_to_claude_writes_a_chained_transcript(corpus):
     title = "Обзор «Маяк»"
     actions.rename_session(corpus["conn"], X.CODEX_ID, title, write_to_transcript=False)
     r = _convert(corpus, X.CODEX_ID, "claude")
-    assert r["title"] == title
+    assert r["title"] == f"{title} (2)"
+    assert search.load_session(corpus["conn"], r["session_id"])["title"] == r["title"]
     folder = os.path.join(corpus["projects"], convert_write.claude_slug(corpus["cwd"]))
     assert r["path"] == os.path.join(folder, r["session_id"] + ".jsonl")
     assert r["command"] == f"cd {shlex.quote(corpus['cwd'])} && claude --resume {r['session_id']}"
@@ -393,3 +424,13 @@ def test_partial_transcript_is_removed_after_disk_error(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="disk full"):
         convert_write.write_new(str(path), convert_write.serialize([{"a": 1}]))
     assert not path.exists()
+
+
+def test_conversions_reserve_titles_before_indexing(corpus):
+    conn = corpus["conn"]
+    actions.rename_session(conn, X.CLAUDE_ID, "Pending", write_to_transcript=False)
+    first = convert.resume_with(conn, X.CLAUDE_ID, "codex")
+    second = convert.resume_with(conn, X.CLAUDE_ID, "codex")
+    assert [first["title"], second["title"]] == ["Pending (2)", "Pending (3)"]
+    assert conn.execute("SELECT COUNT(*) FROM sessions WHERE session_id IN (?,?)",
+                        (first["session_id"], second["session_id"])).fetchone()[0] == 0

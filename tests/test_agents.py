@@ -228,6 +228,19 @@ def test_public_export_includes_the_runtime_registry(tmp_path):
         assert (out / name).read_bytes() == (ROOT / name).read_bytes()
 
 
+
+@pytest.mark.skipif(not (ROOT / "tools/export_public.py").is_file(), reason="the exporter is private")
+def test_public_export_has_no_references_to_private_tools(tmp_path):
+    out = tmp_path / "public"
+    run = subprocess.run(["/usr/bin/python3", str(ROOT / "tools/export_public.py"), str(out)],
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert not (out / "tools/readme-assets").exists()
+    for path in out.rglob("*"):
+        if path.is_file() and path.suffix in (".mjs", ".js", ".py", ".json") and path.name != Path(__file__).name:
+            assert "readme-assets" not in path.read_text(encoding="utf-8", errors="ignore"), path
+
+
 def test_invalid_ai_agent_is_reported_and_recovers_after_settings_change(atlas_env, live_server):
     from atlas import autoclassify
     from tests.conftest import write_config

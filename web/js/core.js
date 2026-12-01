@@ -16,6 +16,7 @@ const PAGE_SOURCE = ["session-atlas", new URLSearchParams(location.search).get("
 
 function tellHost(type, payload) {
   if (!EMBEDDED) return false;
+  if (type === "resume" && !payload.attempt) payload = {attempt:crypto.randomUUID(),lease:null,...payload};
   window.parent.postMessage(Object.assign({ source: PAGE_SOURCE, type }, payload), "*");
   return true;
 }
@@ -44,7 +45,8 @@ async function api(path, body, signal) {
   }
   serverStatus(true);
   const data = await r.json().catch(() => ({ error:i18n("common.badResponse") }));
-  if (!r.ok) throw Object.assign(new Error(data.error || ("HTTP " + r.status)), { status: r.status, state: data.state, reason: data.reason });
+  if (!r.ok) throw Object.assign(new Error(data.error || ("HTTP " + r.status)), { status: r.status, state: data.state, reason: data.reason,
+    snapshot: Array.isArray(data.boards) ? data : undefined });
   return data;
 }
 

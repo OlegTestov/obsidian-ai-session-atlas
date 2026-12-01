@@ -1,6 +1,6 @@
 // Steps and files for the detailed card.
 // Classic script: shares one global scope with the other page files.
-/* exported renderSteps, renderFiles -- used by other page scripts */
+/* exported renderSteps, renderFiles, feedGap -- used by other page scripts */
 // Read-only: no view sends anything to the session.
 const STEP_FILTER_LIST = [["all", i18n("feed.filter.all")], ["error", i18n("feed.filter.error")],
                           ["bash", i18n("feed.filter.bash")], ["edit", i18n("feed.filter.edit")],
@@ -40,12 +40,24 @@ function stepRow(ev, running) {
   return row;
 }
 
+function feedPromptLabel(turn) {
+  if (turn.continued) return i18n(turn.goal ? "feed.continuesGoal" : "feed.continuesEarlier");
+  return i18n("feed.you", { time: fmtShort(turn.prompt_at) });
+}
+
+function feedGap(box, turn) {
+  if (turn.gap_before) box.appendChild(el("p", "fwho", i18n("feed.gap")));
+}
+
 function stepsTurn(t, last, busy, session, filter) {
   const box = el("section", "fturn");
-  box.appendChild(el("div", "fwho", i18n("feed.you", { time: fmtShort(t.prompt_at) })));
-  const prompt = el("div", "ftxt mine clip", t.prompt || "");
-  prompt.title = t.prompt || "";
-  box.appendChild(prompt);
+  feedGap(box, t);
+  box.appendChild(el("div", "fwho", feedPromptLabel(t)));
+  if (!t.continued) {
+    const prompt = el("div", "ftxt mine clip", t.prompt || "");
+    prompt.title = t.prompt || "";
+    box.appendChild(prompt);
+  }
   const ev = t.events || { events: [], earlier: 0 };
   if (ev.earlier) box.appendChild(el("div", "fwho", i18n("feed.earlier", { n: ev.earlier })));
   const shown = ev.events.filter(e => AtlasLogic.stepPasses(e, filter));
@@ -61,11 +73,11 @@ function stepsTurn(t, last, busy, session, filter) {
   return box;
 }
 
-function renderSteps(turns, s, filter, changeFilter) {
+function renderSteps(turns, s, filter, changeFilter, hasMore) {
   const busy = !!s && ["busy", "background"].includes(s.activity || s.status);
-  if (!turns.length) return [el("p", "empty", i18n("feed.noPrompts"))];
+  if (!turns.length) return hasMore ? [] : [el("p", "empty", i18n("feed.noPrompts"))];
   // With a filter, only turns that have matching steps: otherwise "none" rows bury the matches.
-  const keep = turns.map((t, i) => [t, i]).filter(([t]) => filter === "all"
+  const keep = turns.map((t, i) => [t, i]).filter(([t]) => filter === "all" || t.gap_before
     || ((t.events && t.events.events) || []).some(e => AtlasLogic.stepPasses(e, filter)));
   if (!keep.length) return [stepFilterBar(turns, filter, changeFilter), el("p", "empty", i18n("feed.noMatchInTurns", { n: turns.length }))];
   return [stepFilterBar(turns, filter, changeFilter), ...keep.map(([t, i]) => stepsTurn(t, i === turns.length - 1, busy, s, filter))];

@@ -531,15 +531,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self._guard(mutating=True):
             return
         url = urlparse(self.path)
+        if url.path == "/api/workspaces":
+            return self._json(410, {"error": msg("workspace.reload")})
         # A base64 image is larger than a normal request: the limit is raised only for uploads.
         body = self._body(UPLOAD_BODY_LIMIT if url.path == "/api/upload" else 1_000_000)
         if not isinstance(body, dict):
             return self._json(400, {"error": msg("server.no_path")})
-        if url.path == "/api/workspaces":
+        if url.path == "/api/workspaces/ops":
             try:
-                value = workspaces.save(body.get("revision"), body.get("boards"))
-            except workspaces.Conflict:
-                return self._json(409, {"error": msg("workspace.conflict"), "state": "conflict"})
+                value = workspaces.operate(body.get("generation"), body.get("ops"),
+                                           build=body.get("build", workspaces.BUILD))
+            except workspaces.GenerationChanged as error:
+                return self._json(410, {**error.snapshot, "error": msg("workspace.reload")})
+            except workspaces.Conflict as error:
+                return self._json(409, {**error.snapshot, "error": msg("workspace.conflict"), "state": "conflict"})
             except (OSError, ValueError):
                 return self._json(400, {"error": msg("workspace.save_failed")})
             return self._json(200, value)
@@ -639,6 +644,7 @@ class Handler(BaseHTTPRequestHandler):
             opencode = json.dumps(agent_opencode.status(conn)["available"])
         html = (html.replace("__OPENCODE_AVAILABLE__", opencode).replace("__NONCE__", nonce)
                 .replace("__TOKEN__", csrf_token()).replace("__AGENTS__", registry)
+                .replace("__ATLAS_BUILD__", json.dumps(workspaces.BUILD).replace("<", "\\u003c"))
                 .replace("__CLAUDE_INSTALLED__", json.dumps(runner.has_claude())))
         self._send(200, html.encode(), "text/html; charset=utf-8", nonce=nonce)
 

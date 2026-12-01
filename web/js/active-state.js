@@ -1,6 +1,6 @@
 // Active: state, server polling and the link to the Obsidian plugin.
 // Classic script: shares one global scope with the other page files.
-/* exported hostHealth, activeUpdated, ACTIVE_FILTERS, PERIODS -- used by other page scripts */
+/* exported hostHealth, activeUpdated, activeWorkspacePoll, ACTIVE_FILTERS, PERIODS -- used by other page scripts */
 /* exported legacyGroupNames, activeFilter, filterUI, layout, layoutUI -- used by other page scripts */
 /* exported SEND_TIMEOUT_MS, MAX_ATTACH, lastSignature, composing -- used by other page scripts */
 /* exported lastRenderAt, fmtShort, tellTabHost, tabFor, heldFor, hostHeld, hostBackground -- used by other page scripts */
@@ -20,6 +20,7 @@ let tabsAskedAt = null;         // when the tabs were requested and no answer ha
 let activeTimer = null;
 let activeLoading = false;
 let activeUpdated = null;
+let activeWorkspacePoll = 0;
 
 // Active filters: each list allows several values, as in Excel.
 const ACTIVE_FILTERS = [
@@ -137,7 +138,7 @@ window.addEventListener("message", e => {
     ? Object.fromEntries(AtlasLogic.AGENTS.map(kind => [
         kind, kind === "claude" ? d.agents[kind] !== false : d.agents[kind] === true,
       ])) : null;
-  if ($("#newsess").open) fillNewSessionAgents();
+  if ($("#newsess").open || newSessionLaunching) fillNewSessionAgents();
   refreshResumeWith();
   // Plugins before 1.5 send no reason: an answer means the link works.
   hostHealth = d.health && typeof d.health === "object"
@@ -146,7 +147,8 @@ window.addEventListener("message", e => {
   requestDialogs();                      // tabs are known, so the dialogs of waiting sessions can be read
   requestRestorable();                   // and ask what the Obsidian restart closed
   renderRestoreBanner();                 // tabs closed with the plugin are offered back at once
-  refreshWorkspaceHost(d.workspaceReservations);
+  refreshWorkspaceHost(d);
+  void settleWorkspaceBindings();
   renderActive();
 });
 
@@ -217,6 +219,7 @@ async function loadActive() {
     pruneBackgroundNotes();
     AtlasLogic.pruneClosedNotes(closedNotes, recentClosed.map(c => c.session_id), Date.now());
     activeUpdated = new Date();
+    activeWorkspacePoll++;
     if (state.view === "active") void syncWorkspaces();
   } catch (e) {
     // If the server is down, cards stay as they are and the banner on top reports it.

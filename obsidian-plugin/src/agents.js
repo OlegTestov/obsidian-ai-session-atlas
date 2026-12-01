@@ -284,6 +284,7 @@ class AgentMethods {
                  command: agentArgs(script, kind, instance, opts.seed || null)[3], ...openCode },
       });
       started = true;
+      opts.onOpened?.(instance);
       if (opts.group) this.joinGroup(leaf, opts.group);
       this.app.workspace.revealLeaf(leaf);
       if (kind === "opencode") {
@@ -293,7 +294,6 @@ class AgentMethods {
               this.dataDir(), leaf, instance, opts.seed.sessionId, this.app.workspace)) return false;
       }
       if (opts.label) new Notice(this.t("terminal.opened", { label: opts.label }));
-      opts.onOpened?.(instance);
       return true;
     } catch (error) {
       if (!started) leaf?.detach?.();

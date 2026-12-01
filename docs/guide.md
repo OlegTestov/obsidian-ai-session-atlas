@@ -10,7 +10,7 @@ and each runs in an Obsidian terminal tab that reopens the same session after a 
 live cards for all three agents, with replies from sessions that are open in Atlas tabs. The plugin
 runs a small Python server on `127.0.0.1`. Atlas's optional AI features send data only when enabled.
 
-![Search finds a past session, then a live card asks for permission and you allow it (demo data)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-en.gif)
+![Search finds a past session and its summary, Resume with… offers Claude Code or Codex, the session opens in an Obsidian tab and shows up in Active, you allow another session's request and message the opened one (demo data)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-en.webp)
 
 ## Features
 
@@ -55,6 +55,7 @@ runs a small Python server on `127.0.0.1`. Atlas's optional AI features send dat
   or select the session and then the slot. You can swap occupied slots, return a session to
   **Unassigned**, and create a workspace from a tab group. **+ Session** fills the first free slot
   in the current workspace or opens the session in **All sessions** if the workspace is full.
+  If `workspaces.json.bak` exists, Atlas restores the layout when `workspaces.json` is deleted. To reset layouts, delete the workspaces via **Manage workspaces** or close Obsidian and remove both files.
 - **Statistics.** Tokens, active time, cost at API prices and cache hit rate over a period, broken
   down by agent (Claude Code, Codex, OpenCode), model, category, topic, session, tool, skill and
   subagent, plus a weekly rhythm heatmap. Claude Code replies are priced at Anthropic API prices,

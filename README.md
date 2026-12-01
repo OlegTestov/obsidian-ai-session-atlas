@@ -17,7 +17,7 @@ macOS 12+ · Obsidian 1.8.7+ · local index · no Atlas account, no telemetry ·
 
 </div>
 
-![Search finds a past session, then a live card asks for permission and you allow it (demo data)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-en.gif)
+![Search finds a past session and its summary, Resume with… offers Claude Code or Codex, the session opens in an Obsidian tab and shows up in Active, you allow another session's request and message the opened one (demo data)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-en.webp)
 
 ## A quick tour
 

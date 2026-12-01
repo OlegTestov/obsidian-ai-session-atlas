@@ -34,6 +34,7 @@ import { resolveLanguage, obsidianLanguage, translate } from "./i18n";
 import { NotifyMethods } from "./notify";
 import { UnreadMethods } from "./unread";
 import { RestoreMethods } from "./restore";
+import { WorkspaceHostMethods } from "./workspace-host";
 import { StartupMethods } from "./startup";
 import { OpenPathMethods } from "./open-path";
 import { WhatsNewMethods } from "./whats-new";
@@ -254,18 +255,8 @@ class SessionAtlasPlugin extends PluginData {
       leaf?.view.rememberHash?.(data.hash);
       return;
     }
-    if (data.type === "resume" || data.type === "new-session") {
-      if (typeof data.command !== "string" || !data.command) return;
-      let instance;
-      const onOpened = data.type === "new-session" ? id => { instance = id; } : undefined;
-      const opened = this.openCommandInTerminal(data.command, data.cwd, data.title || "Claude", onOpened);
-      if (typeof data.launchRequest === "string" && data.launchRequest.length <= 80) {
-        const report = ok => event.source?.postMessage({
-          source: HOST_SOURCE, type: "launch-result", request: data.launchRequest, ok: ok === true,
-          ...(instance && {instance}),
-        }, this.atlasOrigin());
-        opened.then(report, () => report(false));
-      }
+    if (data.type === "resume" || data.type === "new-session" || data.type === "check-launch") {
+      this.handleCatalogLaunch(event);
       return;
     }
     if (data.type === "list-tabs") {
@@ -360,7 +351,10 @@ class SessionAtlasPlugin extends PluginData {
       source: HOST_SOURCE,
       type: "tabs",
       tabs: tabs.map((tab) => this.tabInfo(tab)),
-      workspaceReservations: this.workspaceReservations(),
+      workspaceHost: this.workspaceHost(),
+      workspaceInstances: this.workspaceInstances(),
+      restoreCandidates: this.workspaceRestoreCandidates(),
+      launchAttempts: 1,
       // Processes whose tabs closed with the plugin: still running, offered back on the page.
       held: this.heldTabs().map(({ ptyPid, title, agent }) => ({ ptyPid, title, agent })),
       health,
@@ -370,20 +364,6 @@ class SessionAtlasPlugin extends PluginData {
       unread: this.unreadIds(),        // sessions that finished while you were not looking
       front: this.atlasInFront(target),      // the page is read even when the keyboard focus is outside it
     }, this.atlasOrigin());
-  }
-
-  workspaceReservations() {
-    const ids = new Set((this.restorable || []).map(session => session.session_id));
-    for (const leaf of this.app.workspace.getLeavesOfType(AGENT_VIEW_TYPE)) {
-      const state = leaf.getViewState?.()?.state;
-      if (!state?.instance || leaf.view?.pty?.exited) continue;
-      ids.add(`atlas-tab:${state.instance}`);
-      if (state.kind !== "opencode") continue;
-      const route = readOpenCodeTab(this.dataDir(), state.instance);
-      const session = route?.verified ? route.current : route?.last || state.seedId;
-      if (session) ids.add(session);
-    }
-    return [...ids];
   }
 
   /**
@@ -438,7 +418,7 @@ class SessionAtlasPlugin extends PluginData {
 
 // Methods from the other files are mixed into the plugin class and run with the plugin as `this`.
 for (const methods of [TerminalMethods, InputMethods, MultiQuestionMethods, CodexInputMethods, NotifyMethods,
-                       UnreadMethods, RestoreMethods, HeldMethods,
+                       UnreadMethods, RestoreMethods, WorkspaceHostMethods, HeldMethods,
                        AgentMethods, GuardMethods, BackgroundTabMethods, ExplorerMethods, RuntimeMethods,
                        StatusLineMethods, ReloadMethods, StartupMethods, OpenPathMethods, GroupMethods,
                        GroupStripMethods, WhatsNewMethods, FirstRunMethods, GroupNavigationMethods, GroupDragMethods,

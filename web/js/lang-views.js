@@ -155,6 +155,9 @@
       "feed.retry": "Retry",
       "feed.error": "error: {msg}",
       "feed.noPrompts": "No prompts from you in this session yet.",
+      "feed.continuesGoal": "The agent continues the goal",
+      "feed.continuesEarlier": "The agent continues from an earlier message",
+      "feed.gap": "Many earlier steps are not shown — open the terminal for the full history",
       "feed.you": "You · {time}",
       "feed.images": ["+ {n} image", "+ {n} images"],
       "feed.interrupted": "interrupted",
@@ -245,6 +248,7 @@
       "newsess.noFolder": "Type a folder or choose one from the list.",
       "newsess.preparing": "preparing…",
       "newsess.notStarted": "not started: {msg}",
+      "newsess.previousStarted": "A terminal from the previous launch started.",
       "newsess.outside": "Outside Obsidian: run the command in a terminal.",
 
       // --- Commands (active-commands.js) ---
@@ -442,6 +446,9 @@
       "feed.retry": "Повторить",
       "feed.error": "ошибка: {msg}",
       "feed.noPrompts": "В сессии ещё нет твоих запросов.",
+      "feed.continuesGoal": "Агент продолжает цель",
+      "feed.continuesEarlier": "Агент продолжает работу с прошлого сообщения",
+      "feed.gap": "Ещё много шагов не показано — полная история в терминале",
       "feed.you": "Ты · {time}",
       "feed.images": ["+ {n} картинка", "+ {n} картинки", "+ {n} картинок"],
       "feed.interrupted": "прервано",
@@ -532,6 +539,7 @@
       "newsess.noFolder": "Укажи папку или выбери её из списка.",
       "newsess.preparing": "готовлю…",
       "newsess.notStarted": "не запущено: {msg}",
+      "newsess.previousStarted": "Терминал из прошлого запуска уже открыт.",
       "newsess.outside": "Вне Obsidian: выполни команду в терминале.",
 
       // --- Commands (active-commands.js) ---

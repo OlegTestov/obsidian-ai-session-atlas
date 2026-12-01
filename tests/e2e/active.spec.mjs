@@ -738,3 +738,46 @@ test("unknown conversation anchors preserve already loaded pages", async ({ page
   expect(asked.some(q => q.before_id === "t5" && q.before === turns[5].prompt_at)).toBe(true);
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
+
+test("a prompt-free goal tail shows the agent's work and pages back to the real prompt", async ({ page, open, lang }) => {
+  const history = "0123456789abcdef0123456789abcdef.123456";
+  const label = lang === "ru" ? "Агент продолжает цель" : "The agent continues the goal";
+  const earlier = lang === "ru" ? "Предыдущие сообщения" : "Earlier messages";
+  const continuedId = "continued:1234";
+  let previousHistory;
+  await page.route(`**/api/active/feed/${ids.codexLive}?*`, route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("before_id") === continuedId) {
+      previousHistory = params.get("history");
+      return route.fulfill({ json: { history, has_more: false, turns: [{
+        id: "last-prompt", prompt: "Last real prompt", steps: [], prompt_at: "2026-11-01T00:00:00Z",
+      }] } });
+    }
+    return route.fulfill({ json: { history, has_more: true, turns: [{
+      id: continuedId, continued: true, goal: true, prompt: null,
+      events: { events: [{ kind: "bash", at: "2026-11-01T01:00:00Z", status: "ok", text: "make check" }] },
+      steps: [{ kind: "bash", text: "make check", detail: ["make check"] }],
+      reply: "Finished another check", reply_at: "2026-11-01T01:00:00Z",
+    }] } });
+  });
+  await page.route(`**/api/active/feed/${ids.claudeLive}?*`, route => route.fulfill({
+    json: { has_more: false, turns: [{ id: "continued:4567", continued: true, prompt: null, steps: [] }] },
+  }));
+  await open("active");
+  await page.locator("#active-filters .mode button[data-mode=full]").click();
+  const body = card(page, ids.codexLive).locator(".card-view-body");
+  await expect(body.getByText(label, { exact: true })).toBeVisible();
+  await expect(body.locator(".fstep")).toHaveText("make check");
+  await expect(body.getByText("Finished another check")).toBeVisible();
+  await body.getByRole("button", { name: earlier }).click();
+  await expect(body.locator(".fturn").first().locator(".mine")).toHaveText("Last real prompt");
+  await expect(body.getByText(label, { exact: true })).toBeVisible();
+  expect(previousHistory).toBe(history);
+  const generic = lang === "ru" ? "Агент продолжает работу с прошлого сообщения"
+    : "The agent continues from an earlier message";
+  await expect(card(page, ids.claudeLive).getByText(generic, { exact: true })).toBeVisible();
+
+  await pickCardView(card(page, ids.codexLive), "steps");
+  await expect(body.getByText(label, { exact: true })).toBeVisible();
+  await expect(body.locator(".fev")).toContainText("make check");
+});

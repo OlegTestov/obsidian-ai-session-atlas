@@ -23,10 +23,18 @@ __TERMINAL_ASSETS__
 </nav>
 <section id="active" class="hidden" role="tabpanel" aria-labelledby="view-active">
   <div id="workspace-bar">
-    <nav id="workspace-tabs" data-i18n-aria-label="workspace.title"></nav>
+    <div id="workspace-strip">
+      <button id="workspace-prev" type="button" aria-controls="workspace-tabs"
+        data-i18n-aria-label="workspace.previous" hidden>‹</button>
+      <nav id="workspace-tabs" data-i18n-aria-label="workspace.title"></nav>
+      <button id="workspace-next" type="button" aria-controls="workspace-tabs"
+        data-i18n-aria-label="workspace.next" hidden>›</button>
+    </div>
     <div id="workspace-actions"></div>
   </div>
+  <p id="workspace-recovery" role="status"></p>
   <p id="workspace-notice" role="status"></p>
+  <div id="workspace-launch-controls" hidden></div>
   <div id="active-filters" role="toolbar" aria-label="Active session filters"
     data-i18n-aria-label="common.activeFilters"></div>
   <div id="restore-banner" class="hidden" role="status"></div>
@@ -139,13 +147,14 @@ __TERMINAL_ASSETS__
   <p class="note" id="ns-note"></p>
   <pre id="ns-cmd" class="hidden"></pre>
   <div class="actions">
+    <div id="ns-launch-controls" hidden></div>
     <button class="primary" id="ns-go" data-i18n="actions.nsGo">Start</button>
     <button id="ns-copy" class="hidden" data-i18n="actions.nsCopy">Copy command</button>
     <button class="ghost" id="ns-close" data-i18n="common.close">Close</button>
   </div>
 </dialog>
 
-<script nonce="__NONCE__">window.ATLAS_TOKEN = "__TOKEN__"; window.ATLAS_AGENTS = __AGENTS__;
+<script nonce="__NONCE__">window.ATLAS_BUILD = __ATLAS_BUILD__; window.ATLAS_TOKEN = "__TOKEN__"; window.ATLAS_AGENTS = __AGENTS__;
 window.ATLAS_OPENCODE_AVAILABLE = __OPENCODE_AVAILABLE__; window.ATLAS_CLAUDE_INSTALLED = __CLAUDE_INSTALLED__;</script>
 <script nonce="__NONCE__" src="/static/i18n.js"></script>
 <script nonce="__NONCE__" src="/static/lang-common.js"></script>
@@ -190,9 +199,14 @@ window.ATLAS_OPENCODE_AVAILABLE = __OPENCODE_AVAILABLE__; window.ATLAS_CLAUDE_IN
 <script nonce="__NONCE__" src="/static/active-closed.js"></script>
 <script nonce="__NONCE__" src="/static/layout-grid.js"></script>
 <script nonce="__NONCE__" src="/static/workspaces.js"></script>
+<script nonce="__NONCE__" src="/static/workspace-binding.js"></script>
+<script nonce="__NONCE__" src="/static/workspace-history.js"></script>
+<script nonce="__NONCE__" src="/static/workspace-launch.js"></script>
+<script nonce="__NONCE__" src="/static/workspace-manager.js"></script>
 <script nonce="__NONCE__" src="/static/workspace-editor.js"></script>
 <script nonce="__NONCE__" src="/static/active-filters.js"></script>
 <script nonce="__NONCE__" src="/static/active-cards.js"></script>
+<script nonce="__NONCE__" src="/static/workspace-bar.js"></script>
 <script nonce="__NONCE__" src="/static/active.js"></script>
 <script nonce="__NONCE__" src="/static/active-keys.js"></script>
 <script nonce="__NONCE__" src="/static/active-unread.js"></script>

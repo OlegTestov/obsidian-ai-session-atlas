@@ -11,7 +11,8 @@ SCHEMA_VERSION = 15   # OpenCode catalog rows, reasoning tokens and durable fork
 
 # Three tiers, and they must not be mixed up.
 # 1) Edited by hand; cannot be restored from transcripts.
-AUTHORITATIVE = ("user_overrides", "pending_launches", "egress_grants", "conversions", "opencode_fork_intents")
+AUTHORITATIVE = ("user_overrides", "pending_launches", "egress_grants", "conversions", "conversion_titles",
+                 "opencode_fork_intents")
 
 # 2) Restorable but expensive: every row was paid for with a model call. On a schema change,
 # columns are added and the table is kept. Cleared only by an explicit purge-cache.
@@ -255,6 +256,12 @@ CREATE TABLE IF NOT EXISTS conversions (
   agent             TEXT NOT NULL,
   path              TEXT NOT NULL,
   at                TEXT NOT NULL
+);
+
+-- The title allocated before a conversion enters the catalog, also used if native rename fails.
+CREATE TABLE IF NOT EXISTS conversion_titles (
+  session_id        TEXT PRIMARY KEY REFERENCES conversions(session_id) ON DELETE CASCADE,
+  title             TEXT NOT NULL
 );
 
 -- AUTHORITATIVE. Permission to send data out: one operation, one specific content state.

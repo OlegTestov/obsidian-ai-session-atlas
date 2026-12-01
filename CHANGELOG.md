@@ -7,6 +7,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.23.0] - 2026-12-01
+
+### Added
+
+- Release individual workspace slots held for launch or restore. A released restore slot leaves the restore offer available.
+- Check an unconfirmed terminal launch after reloading the catalog iframe.
+- Preview existing placements before transferring a tab group into a new workspace.
+
+### Changed
+
+- Workspace slots follow their terminal tabs when a conversation changes.
+- Independent changes can save from separate catalog windows. Undo and Redo keep their history when a terminal changes conversations.
+- During a Move from an external terminal, the target slot can appear free until the resumed tab is detected.
+- The README demo is a real recording: search, the session summary, Resume with…, opening in an Obsidian tab, Active, allowing a request and messaging a session.
+- Resume with… gives the new Claude Code or Codex session the first free numbered title, such as "Title (2)", when the name is taken. The session, its terminal tab and the list show the same name.
+
+### Fixed
+
+- Active cards of long autonomous runs, such as Codex goal mode, show the agent's latest work under "The agent continues the goal" instead of saying there are no prompts yet. Previous messages reaches your last prompt in one click. Claude Code long runs get the same fix.
+- Fork numbers in the list no longer repeat a name that a numbered title already uses.
+
 ## [2.22.0] - 2026-11-29
 
 ### Added

@@ -20,6 +20,7 @@ _last = {"lang": DEFAULT}          # language of the page's last request, for th
 
 # Plurals are lists: en [one, other], ru [one, few, many]; {n} is the number itself.
 MESSAGES: dict[str, dict] = {
+    "workspace.reload": {"en": "Atlas was updated — reload", "ru": "Atlas обновился — перезагрузите страницу"},
     "workspace.conflict": {"en": "Workspaces changed in another window. Review the new layout.",
                            "ru": "Воркспейсы изменились в другом окне. Проверьте новую раскладку."},
     "workspace.save_failed": {"en": "Atlas could not save the workspace layout.",

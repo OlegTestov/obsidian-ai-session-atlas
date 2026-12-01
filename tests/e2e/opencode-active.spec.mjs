@@ -427,6 +427,7 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
     await card.getByRole("option", { name: "Fixture skill" }).click();
     await expect(reply).toHaveValue(/OpenCode.*fixture-skill/);
   } finally {
-    await world.close();
+    // Stop the page's polling before shutting down its private server.
+    await page.close().finally(() => world.close());
   }
 });

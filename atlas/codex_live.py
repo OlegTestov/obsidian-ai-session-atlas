@@ -20,7 +20,6 @@ from . import (
     codex_tail,
     codex_usage,
     codex_waits,
-    forks,
     index,
     openai_costs,
     search,
@@ -54,10 +53,8 @@ def restore_candidate(conn: sqlite3.Connection, sid: str) -> dict:
     root, head = codex_procs.restore_thread(sid, home)
     title = None
     if root and head:
-        info = search._load_session(conn, root) or {}
         native = codex_parse.thread_titles(home, (root,)).get(root)
-        if native and info.get("title_source") != "manual":
-            info["title"] = forks.label(native, info.get("fork_no"))
+        info = search._load_session(conn, root, native_title=native) or {"title": native}
         title = _title(info, {} if info.get("title") else codex_tail.read(head, home), root)
     return {"session_id": root, "title": title}
 
@@ -86,10 +83,11 @@ def card(conn: sqlite3.Connection, pid: int, path: str, table: dict, state: dict
     sid = codex_procs.thread_id(path)
     if not sid:
         return None
-    info = search._load_session(conn, sid) or {}
+    state = state or {}
+    native_title = (state.get("titles") or {}).get(sid)
+    info = search._load_session(conn, sid, native_title=native_title) or {"title": native_title}
     t = codex_tail.read(path, home)
     reply = t["reply"] or ""
-    state = state or {}
     background = {"shells": codex_state.background_commands(pid, table, home),
                   "agents": live_subagents(pid, table, sid, home=home), "wake_at": None, "crons": 0,
                   "goal": (state.get("goals") or {}).get(sid)}
@@ -97,9 +95,6 @@ def card(conn: sqlite3.Connection, pid: int, path: str, table: dict, state: dict
     started = active.process_start_iso(table.get(pid, (0, ""))[1])
     waited = codex_waits.waiting(sid, path, t["status"])
     status = "waiting" if waited else t["status"]
-    native_title = (state.get("titles") or {}).get(sid)
-    if native_title and info.get("title_source") != "manual":
-        info["title"] = forks.label(native_title, info.get("fork_no"))
     segmented = codex_parse.rollout_ids(path) != (sid, sid)
     if segmented and not native_title and info.get("title_source") not in ("manual", "converted"):
         info.pop("title", None)

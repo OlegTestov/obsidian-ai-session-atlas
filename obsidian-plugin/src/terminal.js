@@ -390,13 +390,14 @@ class TerminalMethods {
       // An OpenCode leaf can be reused only after its current route is confirmed.
       const existing = launch.mode === "resume" && this.revealOpenCodeSession(launch.sessionId);
       if (existing) {
+        onOpened?.(existing.instance);
         return waitForOpenCodeSession(this.dataDir(), existing.leaf, existing.instance, launch.sessionId,
                                       this.app.workspace);
       }
       return this.openAgent(launch.agent, { cwd: launch.cwd, seed: launch, label, onOpened });
     };
     if (launch?.mode === "resume") {
-      if (launch.agent !== "opencode" && this.revealSessionTab(launch.sessionId)) return true;
+      if (launch.agent !== "opencode" && this.revealSessionTab(launch.sessionId, onOpened)) return true;
       // A second handoff can arrive before the launcher writes the session to the tab registry.
       const workspace = this.app?.workspace || this;
       const workspaces = window.__sessionAtlasPendingResumes ??= new WeakMap();
@@ -404,9 +405,22 @@ class TerminalMethods {
       const resumes = workspaces.get(workspace);
       const key = `${launch.agent}:${launch.sessionId}`;
       const pending = resumes.get(key);
-      if (pending) return pending;
+      if (pending) {
+        if (pending.instance) onOpened?.(pending.instance);
+        else if (onOpened) pending.listeners.add(onOpened);
+        return pending.opening;
+      }
+      const entry = { instance:null, listeners:new Set() };
+      const report = onOpened;
+      onOpened = instance => {
+        entry.instance = instance;
+        report?.(instance);
+        for (const listener of entry.listeners) listener(instance);
+        entry.listeners.clear();
+      };
       const opening = Promise.resolve().then(openCatalog);
-      resumes.set(key, opening);
+      entry.opening = opening;
+      resumes.set(key, entry);
       try {
         return await opening;
       } finally {
@@ -442,7 +456,7 @@ class TerminalMethods {
   }
 
   /** The layout's agent tab (loaded or not) whose registry entry is this session; revealed if found. */
-  revealSessionTab(sessionId) {
+  revealSessionTab(sessionId, onOpened) {
     const workspace = this.app && this.app.workspace;
     if (!workspace || typeof workspace.iterateAllLeaves !== "function") return false;
     const instances = tabInstancesOf(readRegistry(this.registryFile || REGISTRY_FILE), sessionId);
@@ -455,6 +469,7 @@ class TerminalMethods {
     });
     if (!found) return false;
     workspace.revealLeaf(found);
+    onOpened?.(found.getViewState().state.instance);
     return true;
   }
 

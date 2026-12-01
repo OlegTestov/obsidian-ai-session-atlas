@@ -17,7 +17,7 @@ macOS 12+ · Obsidian 1.8.7+ · локальный индекс · без акк
 
 </div>
 
-![Поиск находит прошлую сессию, потом живая карточка просит разрешение, и ты разрешаешь (демо-данные)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-ru.gif)
+![Поиск находит прошлую сессию и её сводку, «Открыть с помощью…» предлагает Claude Code или Codex, сессия открывается во вкладке Obsidian и появляется в «Активных», ты разрешаешь запрос другой сессии и пишешь в открытую (демо-данные)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-ru.webp)
 
 ## Коротко о главном
 

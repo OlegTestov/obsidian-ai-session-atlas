@@ -80,7 +80,8 @@ function jumpTo(it) {
   $("#jump")?.close();
   if (it.kind === "closed") { setView("search"); openCard(it.id); return; }
   if (state.view !== "active") setView("active");
-  const workspace = workspaceFor(it.id)?.board;
+  const session = activeSessions.find(s => s.session_id === it.id);
+  const workspace = workspaceFor(session ? workspaceRef(session) : it.id)?.board;
   chooseWorkspace(workspace?.id || null);
   const shown = () => document.querySelector(`#active-grid .acard[data-id="${CSS.escape(it.id)}"]`);
   if (!shown()) {

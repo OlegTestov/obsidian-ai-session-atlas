@@ -258,10 +258,10 @@ function conversationPanel(session, view) {
       if (view === "steps") body.replaceChildren(...head, ...renderSteps(turns, current, filter, value => {
         filter = value;
         draw();
-      }));
+      }, hasMore));
       else {
         const content = turns.map((t, i) => feedTurn(t, i === turns.length - 1 && !sent.length, current));
-        if (!content.length && !sent.length) content.push(el("p", "empty", i18n("feed.noPrompts")));
+        if (!content.length && !sent.length && !hasMore) content.push(el("p", "empty", i18n("feed.noPrompts")));
         body.replaceChildren(...head, ...content);
         queuedLine(current, body, sent);
         if (busy && current.progress) {
@@ -305,7 +305,8 @@ function conversationPanel(session, view) {
       let data = await api(url + historyQuery() + (last ? `&since_id=${encodeURIComponent(last)}` : ""));
       // A missing cursor can still belong to the history already on screen.
       const reset = !!(last && data.reset);
-      if (reset && !data.history_changed) data = await api(url + historyQuery());
+      const replaces = reset && (data.replaces === last || last.startsWith("continued:")) ? last : null;
+      if (reset && data.replaces !== last && !data.history_changed) data = await api(url + historyQuery());
       if (disposed) return;
       fetched = revision;
       fetchedAt = Date.now();
@@ -315,12 +316,19 @@ function conversationPanel(session, view) {
         if (view === "turns") reconcileConversationSends(sid, turns);
         if (!last || data.history_changed) replaceHistory(data, turns);
         else if (reset) {
-          const latest = new Map(turns.map(turn => [turn.id, turn]));
           const loaded = new Set(older.concat(live).map(turn => turn.id));
-          const update = turn => turn.id && latest.get(turn.id) || turn;
-          older = older.map(update);
-          live = live.map(update).concat(turns.filter(turn => !turn.id || !loaded.has(turn.id)));
-        } else if (turns.length) live = live.slice(0, -1).concat(turns);
+          if (data.replaces === last && data.has_more && !turns.some(turn => turn.id && loaded.has(turn.id))) {
+            // Previous must start at the new page to reach the turns between the two pages.
+            replaceHistory(data, turns);
+          } else {
+            const latest = new Map(turns.map(turn => [turn.id, turn]));
+            const update = turn => turn.id && latest.get(turn.id) || turn;
+            older = older.map(update);
+            live = live.filter(turn => !replaces || turn.id !== replaces || latest.has(turn.id)).map(update)
+              .concat(turns.filter(turn => !turn.id || !loaded.has(turn.id)));
+            if (replaces) hasMore ||= !!data.has_more;
+          }
+        } else if (turns.length) live = (turns[0].id === last ? live.slice(0, -1) : live).concat(turns);
       } else files = data;
       draw(false, data.history_changed);
     } catch (error) {
@@ -377,12 +385,14 @@ function conversationPanel(session, view) {
 
 function feedTurn(t, last, session) {
   const box = el("section", "fturn");
-  const you = el("div", "fwho", i18n("feed.you", { time: fmtShort(t.prompt_at) }));
-  box.appendChild(you);
-  const prompt = el("div", "ftxt md mine");
-  prompt.appendChild(renderMarkdown(t.prompt || ""));
-  if (t.images) prompt.appendChild(el("p", "cutmark", i18nN("feed.images", t.images)));
-  box.appendChild(prompt);
+  feedGap(box, t);
+  box.appendChild(el("div", "fwho", feedPromptLabel(t)));
+  if (!t.continued) {
+    const prompt = el("div", "ftxt md mine");
+    prompt.appendChild(renderMarkdown(t.prompt || ""));
+    if (t.images) prompt.appendChild(el("p", "cutmark", i18nN("feed.images", t.images)));
+    box.appendChild(prompt);
+  }
   if (t.steps.length) {
     const steps = el("div", "fsteps");
     t.steps.forEach(st => {

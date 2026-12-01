@@ -1,90 +1,82 @@
-"""User-owned card layouts, stored outside the rebuildable session index."""
+"""Server-authoritative workspace operations."""
 from __future__ import annotations
 
-import fcntl
-import json
-import os
-import re
-import tempfile
-from pathlib import Path
+import time
+from copy import deepcopy
 
-from .db import atlas_home
+from .workspace_model import BUILD, Duplicate, positions, sequence, validate_boards
+from .workspace_ops import Conflict, Transaction
+from .workspace_store import RECOVERY_TTL_SECONDS, _clear_recovery, _load, _locked_paths, _write
 
-SIZE_MAX = 5
-NAME_MAX = 80
-BOARD_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+__all__ = ["Conflict", "GenerationChanged", "operate", "read"]
 
 
-class Conflict(Exception):
-    """A different page saved a newer layout."""
+class GenerationChanged(Conflict):
+    pass
 
 
-def _boards(values):
-    if not isinstance(values, list):
-        raise ValueError("boards")
-    result = []
-    ids = set()
-    sessions = set()
-    for board in values:
-        if not isinstance(board, dict):
-            raise ValueError("board")
-        ident, name = board.get("id"), board.get("name")
-        columns, rows, slots = board.get("columns"), board.get("rows"), board.get("slots")
-        if not isinstance(ident, str) or not BOARD_ID.fullmatch(ident) or ident in ids:
-            raise ValueError("id")
-        if not isinstance(name, str) or not 1 <= len(name.strip()) <= NAME_MAX or not name.strip().isprintable():
-            raise ValueError("name")
-        if any(type(n) is not int or not 1 <= n <= SIZE_MAX for n in (columns, rows)):
-            raise ValueError("size")
-        if not isinstance(slots, list) or len(slots) != columns * rows:
-            raise ValueError("slots")
-        for sid in slots:
-            if sid is None:
-                continue
-            if not isinstance(sid, str) or not 1 <= len(sid) <= 200 or not sid.isprintable() or sid in sessions:
-                raise ValueError("session id")
-            sessions.add(sid)
-        ids.add(ident)
-        result.append({"id": ident, "name": name.strip(), "columns": columns, "rows": rows, "slots": slots})
-    return result
+def _expire(current, now):
+    expired = False
+    for board, index, slot in positions(current["boards"]):
+        if slot["lease"] is not None and slot["lease"]["expires"] < now:
+            board["slots"][index] = None
+            expired = True
+    return expired
 
 
-def _read(path: Path) -> dict:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {"revision": 0, "boards": []}
-    if not isinstance(value, dict) or type(value.get("revision")) is not int or value["revision"] < 0:
-        raise ValueError("workspace file")
-    return {"revision": value["revision"], "boards": _boards(value.get("boards"))}
+def _commit(path, backup, previous, current, *, changed):
+    if changed:
+        current["revision"] = previous["revision"] + 1
+        _write(backup, previous)
+    _write(path, current)
 
 
-def read() -> dict:
-    return _read(Path(atlas_home()) / "workspaces.json")
+def _visible(current):
+    recovered_at = current.get("recovered_at")
+    if type(recovered_at) is not int or not 0 <= int(time.time()) - recovered_at < RECOVERY_TTL_SECONDS:
+        _clear_recovery(current)
+    return {**current, "build": BUILD}
 
 
-def save(revision: int, boards: list) -> dict:
-    if type(revision) is not int or revision < 0:
-        raise ValueError("revision")
-    clean = _boards(boards)
-    home = Path(atlas_home())
-    path = home / "workspaces.json"
-    with open(home / "workspaces.lock", "ab") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        current = _read(path)
-        if current["revision"] != revision:
-            raise Conflict
-        if clean == current["boards"]:
-            return current
-        value = {"revision": revision + 1, "boards": clean}
-        # Keep a previous snapshot readable until the replacement is fully written.
-        with tempfile.NamedTemporaryFile(dir=home, prefix=".workspaces-", delete=False) as output:
-            temporary = output.name
+def read():
+    with _locked_paths(allow_read_only=True) as (path, backup, writable):
+        previous = _load(path, backup, write_back=writable, allow_read_only=True)
+        current = deepcopy(previous)
+        if writable and _expire(current, time.time()):
             try:
-                output.write(json.dumps(value, ensure_ascii=False).encode("utf-8"))
-                output.flush()
-                os.fsync(output.fileno())
-                os.replace(temporary, path)
-            finally:
-                Path(temporary).unlink(missing_ok=True)
-        return value
+                _commit(path, backup, previous, current, changed=True)
+            except OSError:
+                current = previous
+    return _visible(current)
+
+
+def operate(generation, ops, *, build=BUILD):
+    ops = sequence(ops, "ops")
+    with _locked_paths() as (path, backup, _):
+        previous = _load(path, backup)
+        expired = deepcopy(previous)
+        now = time.time()
+        expiry_changed = _expire(expired, now)
+        current = deepcopy(expired)
+        try:
+            if generation != previous["generation"] or build != BUILD:
+                raise GenerationChanged()
+            tx = Transaction(current["boards"], now)
+            results = tx.apply(ops)
+            validate_boards(current["boards"])
+        except (Conflict, ValueError) as error:
+            if expiry_changed:
+                _commit(path, backup, previous, expired, changed=True)
+            if isinstance(error, Duplicate):
+                conflict = Conflict()
+                conflict.snapshot = _visible(expired)
+                raise conflict from error
+            if isinstance(error, Conflict):
+                error.snapshot = _visible(expired)
+            raise
+        changed = current["boards"] != previous["boards"]
+        cleared = _clear_recovery(current)
+        if changed or cleared:
+            current["build"] = BUILD
+            _commit(path, backup, previous, current, changed=changed)
+        return {**_visible(current), "results": results}

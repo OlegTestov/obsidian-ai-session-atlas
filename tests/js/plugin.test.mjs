@@ -74,7 +74,7 @@ window.focus = () => { windowFocusCalls++; };
 const stubs = {
   obsidian: {
     Plugin: FakeBase,
-    ItemView: class { constructor(leaf) { this.leaf = leaf; } },
+    ItemView: class { constructor(leaf) { this.leaf = leaf; } async setState() {} },
     View: class {},
     Modal: class {
       constructor(app) {
@@ -238,6 +238,99 @@ it("opening a group in a deferred catalog keeps the existing workspace and layou
   host.groups = {groups:{group:{}}};
   await host.workspaceFromGroup("group");
   assert.deepEqual(applied,[hash + "&view=active&wg=group"]);
+});
+
+it("opening a group while the catalog iframe loads keeps the synced layout", async () => {
+  const host = new SessionAtlasPlugin();
+  const view = new AtlasView({}, host);
+  const hash = "#am=full&lc=3x3&lf=4x2&ws=team&ad=work&ap=repo&at=tools&aw=week&agi=group";
+  view.hash = hash;
+  view.frame = { contentWindow: { location: { hash: "" } } };
+  view.frameLoaded = false;
+  const applied = [];
+  const leaf = { view, getViewState: () => ({ state: view.getState() }),
+    setViewState: state => applied.push(state.state.hash) };
+  host.app = { workspace: { getLeavesOfType: () => [leaf], revealLeaf() {} } };
+  host.groups = { groups: { group: {} } };
+  await host.workspaceFromGroup("group");
+  assert.deepEqual(applied, [hash + "&view=active&wg=group"]);
+});
+
+it("catalog state and group launch strip legacy search and session hashes", async () => {
+  const host = new SessionAtlasPlugin();
+  const view = new AtlasView({}, host);
+  const layout = "#view=active&am=full&lc=3x3&lf=4x2&ws=team&ag=legacy&aw=week";
+  const legacy = layout + "&q=legacy&s=old";
+  let saves = 0;
+  view.app = { workspace: { requestSaveLayout: () => { saves++; } } };
+  view.render = () => {};
+  await view.setState({ hash: legacy });
+  assert.deepEqual(view.getState(), { hash: layout });
+  view.rememberHash(legacy);
+  assert.equal(saves, 0);
+  view.rememberHash(legacy.replace("ws=team", "ws=other"));
+  assert.deepEqual(view.getState(), { hash: layout.replace("ws=team", "ws=other") });
+  assert.equal(saves, 1);
+  const frame = { addEventListener() {} };
+  view.contentEl = { empty() {}, addClass() {}, createEl: () => frame };
+  host.ensureServer = async () => true;
+  host.atlasOrigin = () => good.origin;
+  let rendered;
+  view.render = () => { rendered = view.renderOnce(); };
+  const applied = [];
+  const leaf = { getViewState: () => ({ state: { hash: legacy } }),
+    setViewState: async ({ state }) => { applied.push(state.hash); await view.setState(state); } };
+  host.app = { workspace: { getLeavesOfType: () => [leaf], revealLeaf() {} } };
+  host.groups = { groups: { group: {} } };
+  await host.workspaceFromGroup("group");
+  await rendered;
+  assert.deepEqual(applied, [layout + "&wg=group"]);
+  assert.equal(new URL(frame.src).hash, applied[0]);
+  assert.deepEqual(view.getState(), { hash: layout });
+});
+
+it("continuously open tabs stay eligible for restore without a save every poll", async () => {
+  const hour = 60 * 60 * 1000;
+  const now = 100 * hour;
+  const session = { session_id: "open-tab", agent: "claude" };
+  const host = new SessionAtlasPlugin();
+  host.settings = { openSessions: [] };
+  host.tabForSession = async () => true;
+  const writes = [];
+  host.saveData = async data => writes.push(structuredClone(data));
+  host.initRestore();
+  await host.trackOpenSessions([session], now);
+  await host.trackOpenSessions([session], now + hour - 1);
+  assert.equal(writes.length, 1);
+  await host.trackOpenSessions([session], now + 4 * 24 * hour);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].openSessions[0].at, now + 4 * 24 * hour);
+  const restarted = new SessionAtlasPlugin();
+  restarted.settings = writes[1];
+  restarted.saveData = async () => {};
+  restarted.initRestore();
+  await restarted.trackOpenSessions([], now + 4 * 24 * hour + 1);
+  assert.deepEqual(restarted.restorable.map(row => row.session_id), [session.session_id]);
+});
+
+it("restore timestamp writes ignore polling order and keep each tab on its hourly cadence", async () => {
+  const hour = 60 * 60 * 1000;
+  const now = 100 * hour;
+  const first = { session_id: "first-tab", agent: "claude" };
+  const second = { session_id: "second-tab", agent: "claude" };
+  const host = new SessionAtlasPlugin();
+  host.settings = { openSessions: [] };
+  host.tabForSession = async () => true;
+  const writes = [];
+  host.saveData = async data => writes.push(structuredClone(data.openSessions));
+  host.initRestore();
+  await host.trackOpenSessions([first], now);
+  await host.trackOpenSessions([first, second], now + hour / 2);
+  await host.trackOpenSessions([second, first], now + hour / 2 + 1);
+  assert.equal(writes.length, 2);
+  await host.trackOpenSessions([second, first], now + hour);
+  assert.deepEqual(writes[2].map(({ session_id, at }) => [session_id, at]),
+    [[second.session_id, now + hour / 2], [first.session_id, now + hour]]);
 });
 
 describe("catalog commands run only from the catalog", () => {
@@ -3194,7 +3287,7 @@ describe("Codex new sessions from the catalog", () => {
   it("the tabs reply tells the page which agents are on", async () => {
     const p = new SessionAtlasPlugin();
     p.terminalReport = async () => ({ tabs: [], health: { ok: true } });
-    p.restorable = [{session_id:"restore-me"}];
+    p.restorable = [{session_id:"restore-me",at:Date.now()}];
     p.app = {workspace:{getLeavesOfType:() => [
       {isDeferred:true, getViewState:() => ({state:{instance:"loading",kind:"codex"}})},
       {view:{pty:{exited:true}}, getViewState:() => ({state:{instance:"closed",kind:"codex"}})},
@@ -3208,7 +3301,9 @@ describe("Codex new sessions from the catalog", () => {
     assert.deepEqual(sent.map(([m]) => m.agents), [
       { claude: true, codex: true, opencode: false }, { claude: true, codex: false, opencode: false },
     ]);
-    assert.deepEqual(sent[0][0].workspaceReservations,["restore-me","atlas-tab:loading"]);
+    assert.deepEqual(sent[0][0].workspaceInstances,["loading","closed"]);
+    assert.deepEqual(sent[0][0].restoreCandidates,["restore-me"]);
+    assert.equal(sent[0][0].launchAttempts,1);
     assert.ok(sent.every(([m, origin]) => m.type === "tabs" && m.source === "session-atlas-host" && origin === p.atlasOrigin()));
   });
 });
@@ -3733,4 +3828,28 @@ it("OpenCode Move and Resume share a launch across plugin reload and can retry a
     launches.pop()[1](succeeded);
     assert.deepEqual(await Promise.all([move, resume]), [succeeded, succeeded]);
   }
+});
+
+it("launch attempts join across frames and an unknown check never opens a terminal", async () => {
+  const p = new SessionAtlasPlugin();
+  const replies = [];
+  let opens = 0;
+  let complete;
+  p.openCommandInTerminal = (_command, _cwd, _title, onOpened) => {
+    opens++;
+    return new Promise(resolve => { complete = () => { onOpened("same-instance"); resolve(true); }; });
+  };
+  const send = (type, launchRequest, attempt) => p.handleMessage({
+    ...good, source:{postMessage:reply => replies.push(reply)}, data:{...good.data,type,launchRequest,attempt},
+  });
+  send("resume","first","attempt");
+  send("resume","second","attempt");
+  send("check-launch","check","attempt");
+  send("check-launch","lost","unknown");
+  await Promise.resolve();
+  assert.equal(opens,1);
+  complete();
+  await settle(10);
+  assert.equal(replies.find(row => row.request === "lost").unknown,true);
+  assert.deepEqual(replies.filter(row => row.ok).map(row => row.instance),["same-instance","same-instance","same-instance"]);
 });

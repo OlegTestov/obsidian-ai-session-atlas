@@ -6,14 +6,13 @@ import { restoreAgent } from "./agents";
 import { validId } from "./agent-registry";
 
 const RESTORE_MAX_AGE_MS = 3 * 24 * 3600 * 1000;
+const RESTORE_REFRESH_MS = 3600 * 1000;
 // After Obsidian starts, agent tabs bring their sessions back themselves within a few seconds.
 // The list is not served before this delay: it would offer a session that is already coming back,
 // and two processes would end up on one transcript.
 const RESTORE_GRACE_MS = 20000;
 
-const sameIds = (a, b) => a.length === b.length
-  && a.every((x, i) => x.session_id === b[i].session_id
-    && (x.agent ?? "claude") === (b[i].agent ?? "claude"));
+const freshRestore = (row, now) => now - (row.at || 0) < RESTORE_MAX_AGE_MS;
 const restoreKey = row => `${row.agent ?? "claude"}:${row.session_id}`;
 
 class RestoreMethods {
@@ -29,8 +28,7 @@ class RestoreMethods {
   /** Every poll: live candidates are dropped, sessions open in tabs are remembered. */
   async trackOpenSessions(sessions, now = Date.now()) {
     const alive = new Set(sessions.map(restoreKey));
-    const fresh = (x) => !this.restoreChecked ? now - (x.at || 0) < RESTORE_MAX_AGE_MS : true;
-    this.restorable = (this.restorable || []).filter(x => !alive.has(restoreKey(x)) && fresh(x));
+    this.restorable = (this.restorable || []).filter(x => !alive.has(restoreKey(x)) && freshRestore(x, now));
     if (this.restorePending?.size) await this.resolveRestoreCandidates(alive);
     this.restoreChecked = true;
     const open = [];
@@ -45,7 +43,15 @@ class RestoreMethods {
       }
     }
     const saved = (this.settings && this.settings.openSessions) || [];
-    if (!sameIds(open, saved)) {
+    const previous = new Map(saved.map(row => [restoreKey(row), row]));
+    let changed = open.length !== saved.length;
+    // Refresh a tab's saved timestamp at most once per hour, even when other tabs open or close.
+    for (const row of open) {
+      const old = previous.get(restoreKey(row));
+      if (Number.isFinite(old?.at) && now - old.at < RESTORE_REFRESH_MS) row.at = old.at;
+      else changed = true;
+    }
+    if (changed) {
       this.settings.openSessions = open;
       await this.saveData(this.settings);
     }
@@ -73,13 +79,17 @@ class RestoreMethods {
     this.restorable = [...candidates.values()];
   }
 
+  workspaceRestoreCandidates(now = Date.now()) {
+    return (this.restorable || []).filter(row => freshRestore(row, now)).map(row => row.session_id);
+  }
+
   replyRestorable(target) {
     if (!target || typeof target.postMessage !== "function") return;
     target.postMessage({
       source: HOST_SOURCE,
       type: "restorable",
       ready: !!this.restoreChecked && Date.now() - (this.loadedAt || 0) >= RESTORE_GRACE_MS,
-      sessions: (this.restorable || []).filter(row => !this.restorePending?.has(row))
+      sessions: (this.restorable || []).filter(row => freshRestore(row, Date.now()) && !this.restorePending?.has(row))
         .map(({ session_id, title, at, agent }) =>
         ({ session_id, title, at, agent: agent ?? "claude" })),
     }, this.atlasOrigin());

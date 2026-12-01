@@ -4,7 +4,7 @@ const openCodeCopyRequests = new Map();
 const openCodeCopyPending = new Set();
 
 async function openCodeInTab(data, title, request) {
-  return (await requestHostLaunch("resume", { ...data, title }, request))?.ok === true;
+  return (await requestHostLaunch("resume", { ...data, title, waitForReady:true }, request))?.ok === true;
 }
 
 function openCodeSessionLines(rows) {

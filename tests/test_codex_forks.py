@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 
-from atlas import codex_parse, db, index, search, stats
+from atlas import codex_live, codex_parse, db, index, search, stats
 from tests.conftest import cx, cx_agent, cx_meta, cx_tokens, cx_user, write_codex_state
 
 SRC = "01a1d6ca-bd63-7293-b388-c27d61712cbe"
@@ -65,6 +65,23 @@ def test_copies_keeping_the_source_title_are_numbered(atlas_env, write_rollout, 
     })
     titles = {sid: search.load_session(conn, sid)["title"] for sid in (SRC, COPY, COPY2)}
     assert titles == {SRC: "Billing export", COPY: "Billing export (2)", COPY2: "Billing export (3)"}
+
+
+def test_native_numbered_fork_title_matches_the_catalog(atlas_env, write_rollout, codex_home, monkeypatch):
+    base = "Budget (2026)"
+    title = f"{base} (2)"
+    write_codex_state(codex_home, {SRC: (title, None), COPY: (title, None), COPY2: (base, None)})
+    conn = _index(write_rollout, {
+        SRC: _thread(SRC, "2026-11-13T21:22:00.000Z", "First hello"),
+        COPY: _thread(COPY, "2026-11-13T21:23:00.000Z", "After the fork", forked_from_id=SRC),
+        COPY2: _thread(COPY2, "2026-11-13T21:24:00.000Z", "Another session"),
+    })
+    path = conn.execute("SELECT source_path FROM sessions WHERE session_id=?", (COPY,)).fetchone()[0]
+    monkeypatch.setattr(codex_live.codex_procs, "restore_thread", lambda sid, home: (sid, path))
+    expected = f"{base} (3)"
+    assert search.load_session(conn, COPY)["title"] == expected
+    assert codex_live.restore_candidate(conn, COPY)["title"] == expected
+    assert codex_live.card(conn, 0, path, {}, {"titles": {COPY: title}}, codex_home)["title"] == expected
 
 
 def test_subagent_and_review_threads_are_not_copies(atlas_env, write_rollout):

@@ -278,7 +278,7 @@ def _best_window(text: str, spans: list[tuple[int, int]], width: int) -> int:
     return best
 
 
-def segments(marked: str, width: int = 220) -> tuple[list[dict], int]:
+def segments(marked: str, width: int | None = 220) -> tuple[list[dict], int]:
     """Snippet as `{t, hit}` chunks and the number of matches in the field.
 
     Markers are not text: «» in results mix with Russian quotes and highlight whole phrases.
@@ -286,8 +286,8 @@ def segments(marked: str, width: int = 220) -> tuple[list[dict], int]:
     text, spans = _unmark(marked)
     if not spans:
         return [], 0
-    left = _best_window(text, spans, width)
-    right = min(len(text), left + width)
+    left = _best_window(text, spans, width) if width is not None else 0
+    right = min(len(text), left + width) if width is not None else len(text)
     # The window edge moves to a space so a word is not cut in half.
     if left > 0:
         first_hit = min((a for a, _ in spans if a >= left), default=left)
@@ -299,7 +299,8 @@ def segments(marked: str, width: int = 220) -> tuple[list[dict], int]:
     out: list[dict] = []
 
     def add(chunk: str, hit: bool) -> None:
-        chunk = re.sub(r"\s+", " ", chunk)
+        if width is not None:
+            chunk = re.sub(r"\s+", " ", chunk)
         if chunk:
             out.append({"t": chunk, "hit": hit})
 

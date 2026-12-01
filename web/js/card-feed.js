@@ -9,7 +9,7 @@ function catalogFeed(session) {
   body.setAttribute("aria-label", i18n("feed.button.label"));
   details.appendChild(body);
   let turns = [], loaded = false, loading = false, hasMore = false, positioned = false;
-  let error = "";
+  let error = "", history = "";
 
   function draw() {
     const head = [];
@@ -24,7 +24,7 @@ function catalogFeed(session) {
       head.push(button);
     }
     body.replaceChildren(...head, ...turns.map((turn, i) => feedTurn(turn, i === turns.length - 1, session)),
-      ...(loaded && !turns.length ? [el("p", "empty", i18n("feed.noPrompts"))] : []));
+      ...(loaded && !turns.length && !hasMore ? [el("p", "empty", i18n("feed.noPrompts"))] : []));
   }
 
   function positionEnd() {
@@ -38,7 +38,9 @@ function catalogFeed(session) {
 
   async function load() {
     if (loading || !details.open || !details.isConnected || (loaded && !hasMore)) return;
-    const before = loaded ? turns[0]?.prompt_at : null;
+    const first = loaded ? turns[0] : null;
+    const before = (first?.id ? `&before_id=${encodeURIComponent(first.id)}` : "")
+      + (first?.prompt_at ? `&before=${encodeURIComponent(first.prompt_at)}` : "");
     if (loaded && !before) return;
     loading = true;
     error = "";
@@ -48,10 +50,12 @@ function catalogFeed(session) {
     else draw();
     try {
       const data = await api(`/api/active/feed/${encodeURIComponent(session.session_id)}?turns=20`
-        + (before ? `&before=${encodeURIComponent(before)}` : ""));
+        + before + (history ? `&history=${encodeURIComponent(history)}` : ""));
       if (!details.isConnected) return;
       const page = data.turns || [];
-      turns = page.concat(turns);
+      history = data.history || history;
+      turns = data.history_changed ? page : page.concat(turns);
+      if (data.history_changed) positioned = false;
       hasMore = !!data.has_more && page.length > 0;
       loaded = true;
     } catch (e) {
@@ -61,7 +65,7 @@ function catalogFeed(session) {
     if (!details.isConnected) return;
     const top = body.scrollTop, height = body.scrollHeight;
     draw();
-    if (before && details.open) body.scrollTop = top + body.scrollHeight - height;
+    if (before && positioned && details.open) body.scrollTop = top + body.scrollHeight - height;
     else positionEnd();
   }
 

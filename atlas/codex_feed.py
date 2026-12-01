@@ -21,9 +21,38 @@ from . import codex_parse, codex_projection, codex_rollouts
 # Reasoning and message items (they carry base64 images) are never needed here: skipped undecoded.
 _SKIP = re.compile(rb'"payload":\s*\{"type":\s*"(?:message|reasoning)"'
                    rb'|"item":\s*\{"type":\s*"(?:Reasoning|ImageView)"')
+# Codex's goal steering uses InternalModelContextFragment (source "goal"),
+# with <goal_context> on older rollouts. Other goal updates use the same wrappers.
+GOAL_MARKS = (b'<goal_context>', b'<codex_internal_context')
+_GOAL_CONTEXT = (('<goal_context>', '</goal_context>'),
+                 ('<codex_internal_context source="goal">', '</codex_internal_context>'))
+_GOAL_CONTINUATION = "Continue working toward the active thread goal."
+
 _EXIT = re.compile(r"Process exited with code (-?\d+)")
 INTERRUPTED = "[Request interrupted by user]"
 ERROR_TAIL = 400
+
+def _goal_continuation(payload: dict) -> bool:
+    if payload.get("role") != "user" or not isinstance(payload.get("content"), list):
+        return False
+    for block in payload["content"]:
+        if not isinstance(block, dict) or block.get("type") != "input_text":
+            continue
+        text = block.get("text")
+        if not isinstance(text, str):
+            continue
+        text = text.strip()
+        for start, end in _GOAL_CONTEXT:
+            if (text.startswith(start) and text.endswith(end)
+                    and text[len(start):].lstrip().startswith(_GOAL_CONTINUATION)):
+                return True
+    return False
+
+
+def is_goal_item(rec: dict) -> bool:
+    payload = rec.get("payload")
+    return (rec.get("type") == "response_item" and isinstance(payload, dict)
+            and payload.get("type") == "message" and _goal_continuation(payload))
 
 
 def _ts(ms) -> str | None:
@@ -157,6 +186,8 @@ class Converter:
         kind = p.get("type")
         call_id = str(p.get("call_id") or p.get("id") or "")
         name = str(p.get("name") or "?")
+        if kind == "message" and _goal_continuation(p):
+            return [{"type": "goal_continuation", "timestamp": ts}]
         if kind == "function_call":
             try:
                 args = json.loads(p.get("arguments") or "{}")
@@ -200,7 +231,7 @@ def records(lines: list[bytes]) -> list[dict]:
     conv = Converter()
     out: list[dict] = []
     for raw in lines:
-        if not raw or _SKIP.search(raw, 0, 480):
+        if not raw or _keep_feed_record(raw) is None:
             continue
         try:
             rec = json.loads(raw)
@@ -211,20 +242,57 @@ def records(lines: list[bytes]) -> list[dict]:
     return out
 
 
+def prompt_record(rec: dict) -> dict | None:
+    from .active import is_message
+
+    payload = rec.get("payload")
+    if rec.get("type") != "event_msg" or not isinstance(payload, dict):
+        return None
+    kind = payload.get("type")
+    item = payload.get("item")
+    if kind == "user_message" or (kind == "item_completed" and isinstance(item, dict)
+                                  and item.get("type") == "UserMessage"):
+        return next((record for record in Converter().convert(rec) if is_message(record)), None)
+    return None
+
+
 def _keep_feed_record(raw):
-    return None if _SKIP.search(raw, 0, 480) else raw
+    if _SKIP.search(raw, 0, 480) and not any(raw.find(mark, 0, 480) >= 0 for mark in GOAL_MARKS):
+        return None
+    return raw
 
 
-def lineage_window(parts, limit: int) -> tuple[list[dict], bool]:
+def lineage_window(parts, limit: int, *, seek_prompt: bool = False,
+                   anchor: int | None = None) -> tuple[list[dict], bool, int]:
     """Convert the last groups of the selected history, including turns across a join."""
     chunks = []
     remaining = limit + 1
+    skipped = 0
     for part, groups in codex_projection.selected(parts, _keep_feed_record, newest=True):
-        chunk = list(islice(reversed(groups), remaining))
+        latest = iter(reversed(groups))
+        chunk = []
+        if seek_prompt:
+            for group in latest:
+                if group.has_prompt:
+                    chunk.append(group)
+                    seek_prompt = False
+                    break
+                skipped += 1
+            if seek_prompt:
+                continue
+        added = 0
+        for group in latest:
+            chunk.append(group)
+            if part == parts[-1] and anchor is not None and group.start >= anchor:
+                added += 1  # Keep new groups as well as the original window.
+                if added > limit:
+                    return [], False, 0  # Reopen at the latest page after a long pause.
+            if len(chunk) - added == remaining:
+                break
         if chunk:
             # Hold the owning projection for as long as these raw groups are in use.
             chunks.append((part, groups, chunk))
-            remaining -= len(chunk)
+            remaining -= len(chunk) - added
             if not remaining:
                 break
     whole = remaining > 0
@@ -244,7 +312,7 @@ def lineage_window(parts, limit: int) -> tuple[list[dict], bool]:
                     if physical != thread and record["type"] == "user":
                         record["uuid"] = f"cx:{physical}:{offset}"
                     out.append(record)
-    return out, whole
+    return out, whole, skipped
 
 
 # --- session files ---

@@ -122,7 +122,7 @@ test("a Claude Code session continues in Codex as a new Codex thread", async ({ 
   await frame.locator("#rw-button").click();                             // toggles closed
   await expect(frame.locator("#rw-menu")).toBeHidden();
 
-  const title = await frame.locator("#card h3").textContent();
+  const title = (await frame.locator("#card h3").textContent()) + " (2)";
   const sent = await resumeWith(page, frame, lang, "Codex");
   const cwd = run.corpus.cwds.demo;
   expect(sent.session_id).toMatch(UUID);
@@ -156,7 +156,7 @@ test("a Claude Code session continues in Codex as a new Codex thread", async ({ 
 
 test("a Codex session continues in Claude Code as a new transcript", async ({ page, lang }) => {
   const frame = await openCard(page, lang, ids.codexLedger);
-  const title = await frame.locator("#card h3").textContent();
+  const title = (await frame.locator("#card h3").textContent()) + " (2)";
   const sent = await resumeWith(page, frame, lang, "Claude Code");
   const cwd = run.corpus.cwds.billing;
   expect(sent.session_id).toMatch(UUID);

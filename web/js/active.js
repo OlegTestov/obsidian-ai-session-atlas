@@ -86,17 +86,19 @@ function renderActive(skipKey, force) {
     mountCardPanels(grid);
     return;
   }
-  // Keep the focused composer while command hints are loading or open.
-  const composer = document.activeElement?.closest("#active-grid .answer");
-  if (composing || composer?.querySelector(".suggest:not(.hidden), .suggest[data-loading]")) return;
+  const formControl = document.activeElement;
+  const composer = formControl?.closest("#active-grid .answer");
+  const loadingPicker = composer?.querySelector(".suggest[data-loading]")
+    && activeSessions.some(s => s.agent === "opencode" && s.session_id === formControl.dataset.id);
+  // OpenCode can resume the pending lookup on the new composer after the other cards update.
+  if (composing || (!loadingPicker && composer?.querySelector(".suggest:not(.hidden), .suggest[data-loading]"))) return;
   // Plan feedback is being typed: the field is not recreated, otherwise focus and caret are lost.
   if (document.activeElement && document.activeElement.matches("#active-grid .planfb textarea")) return;
-  const formControl = document.activeElement;
   const focusedForm = formControl?.closest("#active-grid .oc-form");
   const formSelection = focusedForm && typeof formControl.selectionStart === "number"
     ? [formControl.selectionStart, formControl.selectionEnd, formControl.selectionDirection] : null;
   // Nothing changed: leave the DOM alone entirely, so the text scroll does not reset.
-  const signature = JSON.stringify([board, board?.slots.map(workspaceSlotOccupied), shown, activeMode, layout, hostReady, shown.map(tabFor), [...hostTabs.keys()], [...hostInlineTabs], [...hostHeld.keys()], [...hostBackground],
+  const signature = JSON.stringify([board, board?.slots.map(item => workspaceSlotHold(item) || workspaceSlotOccupied(item)), shown, activeMode, layout, hostReady, shown.map(tabFor), [...hostTabs.keys()], [...hostInlineTabs], [...hostHeld.keys()], [...hostBackground],
     [...dialogs], [...dialogNotes], [...dialogAnswers.values()], [...stopNotes], [...commandOutputs], pinnedCards, hiddenCards,
     [...attachments].map(([k, v]) => [k, v.length]),
     recentClosed, backgroundJobs, [...backgroundNotes], agentPick.active, closedOpen, [...closedNotes], [...planForms], [...freeModes],
@@ -123,7 +125,7 @@ function renderActive(skipKey, force) {
   const focused = document.activeElement && document.activeElement.tagName === "TEXTAREA"
     && grid.contains(document.activeElement) ? document.activeElement : null;
   const caret = focused && { id: focused.dataset.id, start: focused.selectionStart,
-                             end: focused.selectionEnd, top: focused.scrollTop };
+                             end: focused.selectionEnd, direction: focused.selectionDirection, top: focused.scrollTop };
   const scroll = grid.scrollTop;
   // A dialog blocks the session: such cards get their own section on top, shown only when there are any.
   const standard = !openCode.length || decide.length || waitingYou.length || working.length;
@@ -173,7 +175,8 @@ function renderActive(skipKey, force) {
     const area = grid.querySelector(`.answer textarea[data-id="${CSS.escape(caret.id)}"]`);
     if (area && !area.disabled) {
       area.focus({ preventScroll: true });
-      area.setSelectionRange(caret.start, caret.end);
+      area.setSelectionRange(caret.start, caret.end, caret.direction);
+      if (loadingPicker) area.dispatchEvent(new Event("input", { bubbles: true }));
       area.scrollTop = caret.top;
     }
   }

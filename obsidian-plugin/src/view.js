@@ -1,6 +1,7 @@
 // Catalog tab: an iframe on the local server.
 import { ItemView } from "obsidian";
 import { atlasTitle } from "./notify";
+import { catalogHash } from "./view-state";
 import {
   VIEW_TYPE,
   HOST_SOURCE,
@@ -24,15 +25,20 @@ class AtlasView extends ItemView {
     this.plugin.addGroupItems(menu, this.leaf);
   }
 
-  /** The tab is restored with the selected session: the state lives in the hash. */
+  /** Restore the catalog view and layout from the saved hash. */
   async setState(state, result) {
-    if (state && typeof state.hash === "string") this.hash = state.hash;
+    if (state && typeof state.hash === "string") {
+      // A group launch uses a one-time URL parameter alongside the saved layout.
+      this.groupRequest = new URLSearchParams(state.hash.slice(1)).get("wg");
+      this.hash = catalogHash(state.hash);
+      state = { ...state, hash: this.hash };
+    }
     await super.setState(state, result);
     this.render();          // the single render point; onOpen does not duplicate it
   }
 
   getState() {
-    const hash = this.frame && this.frame.contentWindow
+    const hash = this.frameLoaded && this.frame?.contentWindow
       ? this.readHash()
       : this.hash;
     return { hash: hash || "" };
@@ -40,7 +46,7 @@ class AtlasView extends ItemView {
 
   readHash() {
     try {
-      return this.frame.contentWindow.location.hash || "";
+      return catalogHash(this.frame.contentWindow.location.hash);
     } catch {
       return this.hash;   // a foreign origin cannot be read: keep the last known value
     }
@@ -48,8 +54,10 @@ class AtlasView extends ItemView {
 
   /** The parent cannot read the catalog's cross-origin URL. Save the state reported by our iframe. */
   rememberHash(hash) {
-    if (typeof hash !== "string" || !hash.startsWith("#") || hash.length > 65536 || hash === this.hash) return;
-    this.hash = hash;
+    if (typeof hash !== "string" || !hash.startsWith("#") || hash.length > 65536) return;
+    const saved = catalogHash(hash);
+    if (saved === this.hash) return;
+    this.hash = saved;
     this.app.workspace.requestSaveLayout?.();
   }
 
@@ -89,6 +97,7 @@ class AtlasView extends ItemView {
   async renderOnce() {
     const container = this.contentEl;
     this.terminalMirrors.forEach(close => close());
+    this.frameLoaded = false;
     container.empty();
     // The catalog scrolls inside the page; an outer scrollbar would only get in the way.
     container.addClass("session-atlas-view");
@@ -106,15 +115,18 @@ class AtlasView extends ItemView {
     const frame = this.frame = container.createEl("iframe", { cls: "session-atlas-frame" });
     // The clipboard button runs inside the cross-origin catalog frame.
     frame.allow = `clipboard-write ${this.plugin.atlasOrigin()}`;
-    this.frameLoaded = false;
     frame.addEventListener("load", () => {
       if (this.frame !== frame) return;
       this.frameLoaded = true;
       this.visibilityChanged(container.clientWidth > 0, true);
     });
     // The page language matches the plugin: Obsidian's language or the one chosen in settings.
+    const params = new URLSearchParams(this.hash.slice(1));
+    if (this.groupRequest) params.set("wg", this.groupRequest);
+    this.groupRequest = null;
+    const hash = params.toString();
     frame.src = this.plugin.atlasOrigin() + "/?lang=" + this.plugin.lang() + "&host_visibility=1"
-      + "&host=" + encodeURIComponent(this.plugin.hostId()) + (this.hash || "");
+      + "&host=" + encodeURIComponent(this.plugin.hostId()) + (hash ? "#" + hash : "");
   }
 }
 

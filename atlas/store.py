@@ -197,9 +197,10 @@ def continuation_of(conn, session_id: str) -> tuple[str | None, str | None]:
 
 def _converted(conn, session_id: str, facts: SessionFacts) -> None:
     """A converted session nobody has typed in yet holds only copies: it dates from the conversion
-    and, until its agent names it, carries the source's title."""
+    and uses the allocated title until its agent supplies one."""
     row = conn.execute(
-        "SELECT COALESCE(u.title, s.title) AS title FROM conversions c "
+        "SELECT COALESCE(t.title, u.title, s.title) AS title FROM conversions c "
+        "LEFT JOIN conversion_titles t ON t.session_id = c.session_id "
         "LEFT JOIN sessions s ON s.session_id = c.source_session_id "
         "LEFT JOIN user_overrides u ON u.session_id = c.source_session_id "
         "WHERE c.session_id=?", (session_id,)).fetchone()

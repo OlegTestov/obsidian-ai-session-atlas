@@ -13,8 +13,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from atlas import actions, active, convert, db, index, parse, search, store
-from tests.conftest import rec
+from atlas import actions, active, convert, db, forks, index, parse, search, store
+from tests.conftest import rec, user_text
 
 CWD = "/Users/u/Code/demo"
 A = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -157,12 +157,14 @@ def test_a_copy_that_is_gone_leaves_no_row(atlas_env, write_session):
     assert [r[0] for r in conn.execute("SELECT session_id FROM session_forks")] == [B]
 
 
-def test_resume_with_writes_the_name_without_the_number(atlas_env, write_session, tmp_path, monkeypatch):
+def test_resume_with_reserves_the_catalog_fork_number(atlas_env, write_session, tmp_path, monkeypatch):
     write_session("p", original(), session_id=A)
-    write_session("p", copy(B, A, "2026-09-02T10:00:00.000Z"), session_id=B)
+    write_session("p", [*copy(B, A, "2026-09-02T10:00:00.000Z"),
+                        user_text("A prompt to convert", uuid="copied-prompt")], session_id=B)
     conn = _index(atlas_env)
     monkeypatch.setattr(convert.actions, "resume_cwd", lambda conn, sid: str(tmp_path))
     assert convert._source(conn, B, "codex")["title"] == TITLE
+    assert convert.resume_with(conn, B, "codex")["title"] == f"{TITLE} (3)"
     # The card of the new session names its source as the list does.
     conn.execute("INSERT INTO conversions VALUES (?,?,?,?,?,?)",
                  ("0199a1b2-c3d4-7e5f-8a6b-00000000ffff", B, "claude", "codex", "x", "2026-09-03T00:00:00Z"))
@@ -263,3 +265,57 @@ def test_the_copy_check_reads_past_the_metadata_and_stops_at_the_first_prompt(tm
     own.write_text("".join([_user("mine", "2026-09-01T10:00:00.000Z", C),
                             _user("pasted", "2026-09-01T10:01:00.000Z", C, source=A)]))
     assert not index.is_copy_head(str(own))
+
+
+def test_fork_of_a_numbered_title_replaces_the_suffix(atlas_env, write_session):
+    title = f"{TITLE} (2)"
+    write_session("p", [*original(), _title(A, title)], session_id=A)
+    write_session("p", [*copy(B, A, "2026-09-02T10:00:00.000Z"), _title(B, title)], session_id=B)
+    write_session("p", original(C, "Title overridden in Atlas"), session_id=C)
+    conn = _index(atlas_env)
+    actions.rename_session(conn, C, TITLE, write_to_transcript=False)
+    assert _titles(conn) == {A: title, B: f"{TITLE} (3)", C: TITLE}
+    assert search.load_session(conn, A)["forks"] == [{"session_id": B, "title": f"{TITLE} (3)"}]
+    found = {r["session_id"]: r for r in search.search(conn, "Billing")}
+    assert "".join(s["t"] for s in found[B]["title_segments"]) == f"{TITLE} (3)"
+
+
+@pytest.mark.parametrize("title,query", [("Budget (2026)", "2026"), ("Fix error (404)", "404")])
+def test_fork_keeps_a_literal_number(atlas_env, write_session, title, query):
+    write_session("p", original(A, title), session_id=A)
+    write_session("p", copy(B, A, "2026-09-02T10:00:00.000Z", title=title), session_id=B)
+    write_session("p", copy(C, B, "2026-09-03T10:00:00.000Z", title=title, older=[A]), session_id=C)
+    conn = _index(atlas_env)
+    expected = f"{title} (2)"
+    assert _titles(conn) == {A: title, B: expected, C: f"{title} (3)"}
+    assert search.load_session(conn, C)["forked_from"] == {"session_id": B, "title": expected}
+    found = {r["session_id"]: r for r in search.search(conn, query)}
+    segments = found[B]["title_segments"]
+    assert "".join(s["t"] for s in segments) == expected
+    assert {"t": query, "hit": True} in segments
+
+
+def test_label_appends_to_the_supplied_base():
+    assert forks.label("Budget (2026)", 2) == "Budget (2026) (2)"
+
+
+def test_conversion_recognizes_the_exact_native_base_before_formatting(atlas_env, write_session):
+    base = "Budget  review"
+    write_session("p", original(A, base), session_id=A)
+    write_session("p", original(B, f"{base} (2)"), session_id=B)
+    conn = _index(atlas_env)
+    assert convert._free_title(conn, f"{base} (2)") == "Budget review (3)"
+
+
+def test_fork_number_skips_conversion_and_existing_catalog_titles(atlas_env, write_session):
+    write_session("p", original(), session_id=A)
+    write_session("p", copy(B, A, "2026-09-02T10:00:00.000Z"), session_id=B)
+    conn = _index(atlas_env)
+    conn.execute("INSERT INTO conversions VALUES (?,?,?,?,?,?)",
+                 (C, A, "claude", "codex", "/synthetic/rollout.jsonl", "2026-09-01T12:00:00Z"))
+    conn.execute("INSERT INTO conversion_titles VALUES (?,?)", (C, f"{TITLE} (2)"))
+    conn.commit()
+    assert _titles(conn) == {A: TITLE, B: f"{TITLE} (3)"}
+    write_session("p", original(D, f"{TITLE} (3)"), session_id=D)
+    conn = _index(atlas_env)
+    assert _titles(conn) == {A: TITLE, B: f"{TITLE} (4)", D: f"{TITLE} (3)"}

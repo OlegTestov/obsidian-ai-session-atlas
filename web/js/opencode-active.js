@@ -24,8 +24,8 @@ function openCodeAnswerValid(fields, answer) {
   });
 }
 
-function openCodeRequest(s, operation, body = {}) {
-  return api("/api/opencode/active/" + operation, { session_id: s.session_id, ...body, generation: s.opencode_generation });
+function openCodeRequest(s, operation, body = {}, signal) {
+  return api("/api/opencode/active/" + operation, { session_id: s.session_id, ...body, generation: s.opencode_generation }, signal);
 }
 
 function redrawOpenCode() {
@@ -237,6 +237,7 @@ async function stopOpenCode(s) {
 
 const openCodePickers = new Map();
 const openCodePickerTTL = 30_000;
+const openCodePickerTimeout = 10_000;
 
 function openCodePickerCatalog(s) {
   const key = JSON.stringify([s.opencode_generation, s.cwd]);
@@ -246,10 +247,12 @@ function openCodePickerCatalog(s) {
   }
   const cached = openCodePickers.get(key);
   if (cached) return cached.promise;
-  const entry = { at: now, promise: openCodeRequest(s, "pickers").catch(error => {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), openCodePickerTimeout);
+  const entry = { at: now, promise: openCodeRequest(s, "pickers", {}, controller.signal).catch(error => {
     if (openCodePickers.get(key) === entry) openCodePickers.delete(key);
     throw error;
-  }) };
+  }).finally(() => window.clearTimeout(timeout)) };
   openCodePickers.set(key, entry);
   return entry.promise;
 }

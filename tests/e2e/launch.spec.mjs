@@ -6,6 +6,7 @@ import path from "node:path";
 import { expect, ids, run, test } from "./fixtures.mjs";
 import { ago, writeRollout } from "./corpus.mjs";
 import { codex } from "./records.mjs";
+/* global hostAgents -- the catalog page owns this binding */
 
 const HOST = `${run.base}/e2e-launch-host.html`;
 const CONFIG = path.join(run.corpus.atlasHome, "config.json");
@@ -53,12 +54,17 @@ function hostPage(src, agents) {
 window.sent = [];
 const tabs = ${JSON.stringify(tabs)};
 const extra = ${JSON.stringify(extra)};
+const tabReply = () => Object.assign({ source: "session-atlas-host", type: "tabs", tabs, health: { ok: true } }, extra);
+window.updateAgents = agents => {
+  extra.agents = agents;
+  document.querySelector("#atlas").contentWindow.postMessage(tabReply(), "*");
+};
 window.addEventListener("message", e => {
   const d = e.data;
   if (!d || d.source !== "session-atlas") return;
   window.sent.push(d);
   const reply = m => e.source.postMessage(Object.assign({ source: "session-atlas-host" }, m), "*");
-  if (d.type === "list-tabs") reply(Object.assign({ type: "tabs", tabs, health: { ok: true } }, extra));
+  if (d.type === "list-tabs") reply(tabReply());
   if (d.type === "send-text") reply({ type: "sent", nonce: d.nonce, ok: true });
 });
 </script></body></html>`;
@@ -131,6 +137,33 @@ test.describe("+ Session", () => {
       expect(sent.command).toBe(`cd ${quote(cwd)} && codex ${arg}`);
       expect(words(sent.command).slice(3)).toEqual(["codex", " " + prompt]);
     }
+  });
+
+  test("a tabs reply disabling Codex during launch refreshes the agent choice after launch", async ({ page, lang }) => {
+    const frame = await openHost(page, lang, "view=active&am=full", BOTH);
+    await hostAnswered(page, frame);
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/new-session", async route => {
+      await gate;
+      await route.continue();
+    });
+    await frame.locator("#active-filters .newsess").click();
+    const agentOptions = frame.locator("#ns-agent option");
+    await expect(agentOptions).toHaveText(["Claude Code", "Codex"]);
+    await frame.locator("#ns-dir").fill(run.corpus.cwds.billing);
+    const go = frame.locator("#ns-go");
+    try {
+      await go.click();
+      await expect(go).toBeDisabled();
+      await page.evaluate(() => window.updateAgents({ claude: true, codex: false }));
+      await expect.poll(() => frame.locator("html").evaluate(() => hostAgents?.codex)).toBe(false);
+      await expect(agentOptions).toHaveText(["Claude Code", "Codex"]);
+    } finally {
+      release();
+    }
+    await expect(go).toBeEnabled();
+    await expect(agentOptions).toHaveText(["Claude Code"]);
   });
 
   test("the host reports Claude Code only: no agent choice, a claude command", async ({ page, lang }) => {

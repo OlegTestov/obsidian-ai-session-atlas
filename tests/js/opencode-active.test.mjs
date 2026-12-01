@@ -12,6 +12,26 @@ test("OpenCode permission decisions only include once and reject", () => {
   assert.equal(vm.runInContext("openCodePermissionDecisions.join(',')", page), "once,reject");
 });
 
+test("the OpenCode picker aborts on timeout and can be retried", async () => {
+  const page = loadPage(["opencode-active.js"]);
+  let timeout;
+  let calls = 0;
+  page.setTimeout = (expire, ms) => { timeout = expire; assert.ok(ms > 0 && ms < 30_000); };
+  page.api = async (_, _body, signal) => {
+    calls++;
+    assert.ok(signal instanceof AbortSignal);
+    if (calls > 1) return { commands: [], models: [], skills: [] };
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  };
+  const search = () => page.openCodePickerMatches({ opencode_generation: "fixture", cwd: "/test" }, "/model x");
+  const pending = search();
+  assert.equal(typeof timeout, "function");
+  timeout();
+  assert.equal((await pending).length, 0);
+  assert.equal((await search()).length, 0);
+  assert.equal(calls, 2);
+});
+
 test("OpenCode form validation keeps required and custom multi-choice rules", () => {
   const page = loadPage(["opencode-active.js"]);
   page.fields = field;

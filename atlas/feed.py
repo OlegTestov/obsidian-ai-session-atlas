@@ -2,7 +2,7 @@
 
 A turn starts with your message (see `active.is_message`). Tool calls collapse into short
 lines: "edited 3 files", "commands: 2". The transcript tail is read with a growing window
-until it holds enough turns; for a live session that is usually the last few hundred KB.
+until it holds enough turns; a prompt outside that window may have a continued turn in the tail.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import json
 import os
 from collections import OrderedDict
 
-from . import active, agents, codex_feed, codex_parse, codex_rollouts, steps as stepmod
+from . import active, agents, codex_feed, codex_parse, codex_rollouts, feed_seek, steps as stepmod
 from .messages import msg, plural as nplural
 
 DEFAULT_TURNS = 8
@@ -21,6 +21,7 @@ MAX_WINDOW = 16 * 1024 * 1024
 PROMPT_CHARS = 2000
 REPLY_CHARS = 4000
 DETAIL_ITEMS = 6
+CONTINUED_ID = "continued"
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SEARCH_TOOLS = {"Grep", "Glob"}
@@ -112,17 +113,24 @@ def _new_turn(rec: dict, full_text: bool) -> dict:
             "collector": stepmod.Collector()}
 
 
-def build(records, with_events: bool = False, *, full_text: bool = False) -> list[dict]:
-    """Turns in order. Records before your first message in the window are an earlier turn's tail; skipped."""
+def build(records, with_events: bool = False, *, full_text: bool = False, continued: bool = False) -> list[dict]:
+    """Turns in order, optionally including a prompt-less tail of earlier work."""
     turns: list[dict] = []
     for rec in records:
         kind = rec.get("type")
         if kind == "user" and active.is_message(rec):
             turns.append(_new_turn(rec, full_text))
             continue
+        if not turns and continued and _agent_activity(rec):
+            turns.append({"id": CONTINUED_ID, "continued": True, "prompt": None, "prompt_len": 0,
+                          "prompt_at": None, "started_at": rec.get("timestamp"), "images": 0,
+                          "calls": [], "reply": None, "reply_at": None, "interrupted": False,
+                          "collector": stepmod.Collector()})
         if not turns:
             continue
         turn = turns[-1]
+        if kind == "goal_continuation" and turn.get("continued"):
+            turn["goal"] = True
         content = (rec.get("message") or {}).get("content")
         if kind == "user" and active._text_of(content).startswith(active.INTERRUPTED):
             turn["interrupted"] = True
@@ -157,12 +165,27 @@ def build(records, with_events: bool = False, *, full_text: bool = False) -> lis
     return turns
 
 
+def _agent_activity(rec: dict) -> bool:
+    if rec.get("type") == "goal_continuation":
+        return True
+    if rec.get("type") != "assistant" or rec.get("isSidechain") or rec.get("isMeta"):
+        return False
+    content = (rec.get("message") or {}).get("content")
+    return isinstance(content, list) and any(
+        isinstance(block, dict) and block.get("type") in ("tool_use", "text", "thinking") for block in content
+    )
+
+
 def _window(path: str, size: int, window: int, agent: str = agents.CLAUDE) -> list[dict]:
+    start = max(0, size - window)
     with open(path, "rb") as fh:
-        fh.seek(max(0, size - window))
-        lines = fh.read().split(b"\n")
-    if window < size:
-        lines = lines[1:]                 # the window's first line is cut
+        if start:
+            fh.seek(start - 1)
+        cut = start and fh.read(1) != b"\n"
+        lines = fh.read(size - start).split(b"\n")
+    lines.pop()                            # leave an uncommitted final line for the next poll
+    if cut:
+        lines = lines[1:]
     if agent == agents.CODEX:
         return codex_feed.records(lines)  # a Codex rollout, in the records `build` reads
     out = []
@@ -190,6 +213,72 @@ def _codex_history(lineage, stat, previous) -> dict:
     return page
 
 
+def _continued_offset(cursor: str | None) -> int | None:
+    prefix, _, offset = (cursor or "").partition(":")
+    if prefix == CONTINUED_ID and 0 < len(offset) <= 20 and offset.isascii() and offset.isdecimal():
+        return int(offset)
+    return None
+
+
+def _flat_prompt_window(path, end, window, agent, prompt):
+    if prompt.start >= max(0, end - window):
+        return _window(path, end, window, agent), window >= end
+    # A single prompt can exceed the byte cap. The seek has retained its text and image count.
+    records = [prompt.record, *_window(path, end, end - prompt.end, agent)]
+    with open(path, "rb") as fh:
+        whole = feed_seek.last_prompt(fh, prompt.start, agent) is None
+    return records, whole
+
+
+def _continued_turns(path, records, agent, snapshot, prompt, gap, with_events, full_text):
+    tail = build(records, with_events, full_text=full_text, continued=True)
+    if not tail or not tail[0].get("continued"):
+        return []
+    tail[0]["id"] = f"{CONTINUED_ID}:{snapshot}"
+    if gap:
+        tail[0]["gap_before"] = True
+    if agent == agents.CODEX and prompt is not None and not tail[0].get("goal"):
+        with open(path, "rb") as fh:
+            if feed_seek.has_goal(fh, prompt.end, snapshot):
+                tail[0]["goal"] = True
+    return tail
+
+
+def _continued_page(path, agent, lineage, size, turns, groups, with_events, full_text, before_id, since_id):
+    """Resume from the snapshot that first exposed the continued turn."""
+    previous = _continued_offset(before_id)
+    snapshot = previous if previous is not None else _continued_offset(since_id)
+    if snapshot is None or not 0 < snapshot <= size:
+        return None
+    prompt = None
+    if lineage:
+        if not previous:
+            live_records, _, _ = codex_feed.lineage_window(lineage, groups, anchor=snapshot)
+            if not live_records:
+                return None
+        frozen = lineage if snapshot == size else [*lineage[:-1], codex_rollouts.Part(path, snapshot)]
+        records, whole, skipped = codex_feed.lineage_window(frozen, groups if previous else 1, seek_prompt=True)
+        gap = skipped > groups
+        if not previous:
+            records = live_records
+    else:
+        if not previous and size - snapshot > MAX_WINDOW:
+            return None  # The ordinary bounded refresh will reset a stale cursor.
+        prompt, end, gap = feed_seek.flat_join(path, snapshot, agent, FIRST_WINDOW, MAX_WINDOW,
+                                             with_record=previous is not None)
+        if prompt is None:
+            return None
+        if previous:
+            records, whole = _flat_prompt_window(path, end, MAX_WINDOW, agent, prompt)
+        else:
+            records = _window(path, size, size - max(0, snapshot - MAX_WINDOW), agent)
+    if previous:
+        built = build(records, with_events, full_text=full_text)
+        return {"turns": built[-turns:], "has_more": len(built) > turns or not whole}
+    tail = _continued_turns(path, records, agent, snapshot, prompt, gap, with_events, full_text)
+    return {"turns": tail, "has_more": None} if tail else None
+
+
 def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = False,
               before: str | None = None, since: str | None = None,
               before_id: str | None = None, since_id: str | None = None, *,
@@ -198,7 +287,8 @@ def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = 
     the turns from that time/turn on, inclusive, because a live turn keeps growing (the open feed's live end).
     Keyed by turn id or time, not by index from the end: a live session's end keeps growing, so indexes
     would shift. An id works for turns without a time; one that is gone answers `reset` with the last page.
-    A stale Codex history token answers `history_changed` with the last page, even if its cursor survives."""
+    A stale Codex history token answers `history_changed` with the last page, even if its cursor survives.
+    A continuation cursor reads the prompt page that preceded the displayed activity."""
     agent = agents.transcript_agent(path) if agent is None else agent
     agent = agents.require(agent, (agents.CLAUDE, agents.CODEX), "conversation feed")
     if not path:
@@ -215,16 +305,51 @@ def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = 
         before = before_id = since = since_id = None
     rollout = codex_parse.rollout_ids(path) if lineage else None
     projected = len(lineage) > 1 or bool(rollout and rollout[0] != rollout[1])
-    cap = None if (projected or before or since or before_id) else MAX_WINDOW
-    window = FIRST_WINDOW
     groups = max(12, turns + 2)
+    if _continued_offset(before_id) is not None or _continued_offset(since_id) is not None:
+        page = _continued_page(path, agent, lineage if projected else [], size, turns, groups,
+                               with_events, full_text, before_id, since_id)
+        if page is not None:
+            return {**page, **history_state}
+        if _continued_offset(before_id) is not None:
+            before_id = before = None
+        elif _continued_offset(since_id) is not None:
+            history_state.update(reset=True, replaces=since_id)
+            since_id = since = None
+    cap = None if (projected or before or since or before_id) else MAX_WINDOW
+    seek_prompt = False
+    window = FIRST_WINDOW
+    prompt = None
     while True:
         if projected:
-            records, whole = codex_feed.lineage_window(lineage, groups)
+            records, whole, _ = codex_feed.lineage_window(lineage, groups, seek_prompt=seek_prompt)
+        elif seek_prompt:
+            records, whole = _flat_prompt_window(path, size, window, agent, prompt)
         else:
             records = _window(path, size, window, agent)
             whole = window >= size
         built = build(records, with_events, full_text=full_text)
+        if not built and not whole and (projected or window >= MAX_WINDOW) and not seek_prompt:
+            if projected:
+                previous, _, skipped = codex_feed.lineage_window(lineage, 1, seek_prompt=True)
+                found = bool(build(previous))
+                gap = skipped > groups
+            else:
+                prompt, previous, gap = feed_seek.flat_join(path, size, agent, FIRST_WINDOW, MAX_WINDOW)
+                found = prompt is not None
+            if found and not (before or before_id or since):
+                tail = _continued_turns(path, records, agent, size, prompt, gap, with_events, full_text)
+                if tail:
+                    return {"turns": tail, "has_more": True,
+                            **({"reset": True} if since_id else {}), **history_state}
+            if not found:
+                whole = True
+            else:
+                if not projected:
+                    size = previous
+                seek_prompt = True
+                window = FIRST_WINDOW
+                continue
 
         def at(t: dict) -> str:
             return t.get("prompt_at") or ""
@@ -250,7 +375,9 @@ def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = 
                     return {"turns": pool[-turns:], "has_more": len(pool) > turns, **history_state}
             else:
                 pool = built[:ids.index(before_id)] if before_id else [t for t in built if not before or at(t) < before]
-                if len(pool) > turns or whole or (cap and window >= cap):
+                if len(pool) > turns or whole or (cap and window >= cap) or (projected and history_state.get("replaces")):
                     return {"turns": pool[-turns:], "has_more": len(pool) > turns or not whole, **history_state}
         window *= 4
+        if window > MAX_WINDOW and window // 4 < MAX_WINDOW:
+            window = MAX_WINDOW
         groups *= 4

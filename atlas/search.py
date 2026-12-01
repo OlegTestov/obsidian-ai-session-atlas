@@ -316,9 +316,21 @@ def _highlight(conn, parsed: q.Parsed, session_ids: list[str],
     return out
 
 
-def _whole(marked: str) -> list[dict]:
+def _whole(marked: str, title: str, fork_no: int | None = None) -> list[dict]:
     """The title is short: returned whole, highlighted in place."""
-    return q.segments(marked, width=len(marked) + 1)[0]
+    segments = q.segments(marked, width=None)[0]
+    if fork_no and segments:
+        # Apply the indexed highlights to the base already chosen by the allocator.
+        suffix = f" ({fork_no})"
+        remaining = len(title) - len(suffix)
+        visible = []
+        for segment in segments:
+            visible.append(dict(segment, t=segment["t"][:remaining]))
+            remaining -= len(visible[-1]["t"])
+            if not remaining:
+                break
+        return [*visible, {"t": suffix, "hit": False}]
+    return segments
 
 
 def run(conn: sqlite3.Connection, query: str, limit: int = 20,
@@ -381,9 +393,8 @@ def _run(conn, query, limit, projects, domains, kinds, since, include_automation
         title = next((m for m in matches if m["field"] == "title"), None)
         body = [m for m in matches if m["field"] != "title"] or matches
         meta["score"] = round(-score, 4) if score else 0.0
-        meta["title_segments"] = _whole(title["marked"]) if title and title.get("marked") else None
-        if meta["title_segments"] and meta.get("fork_no"):
-            meta["title_segments"].append({"t": f" ({meta['fork_no']})", "hit": False})
+        meta["title_segments"] = (_whole(title["marked"], meta["title"], meta.get("fork_no"))
+                                  if title and title.get("marked") else None)
         meta["hits"] = sum(m["hits"] for m in body)
         meta["hit_fields"] = {m["field"]: m["hits"] for m in matches}
         meta["matches"] = [{k: v for k, v in m.items() if k != "marked"}
@@ -404,7 +415,7 @@ def search(conn: sqlite3.Connection, query: str, limit: int = 20, **kw) -> list[
     return run(conn, query, limit=limit, **kw)["results"]
 
 
-def _load_session(conn: sqlite3.Connection, session_id: str) -> dict | None:
+def _load_session(conn: sqlite3.Connection, session_id: str, *, native_title: str | None = None) -> dict | None:
     row = conn.execute("SELECT * FROM sessions WHERE session_id=?", (session_id,)).fetchone()
     if row is None:
         return None
@@ -438,11 +449,20 @@ def _load_session(conn: sqlite3.Connection, session_id: str) -> dict | None:
     # A Claude Code copy keeps its source's title: the list numbers it while they match.
     nums = forks.numbers(conn)
     renamed = bool(override and override["title"])
+    title = row["title"]
+    fork = nums.get(session_id)
+    if renamed:
+        title, fork = override["title"], None
+    elif native_title and native_title != title:
+        # A native rename can arrive before the catalog updates the fork family.
+        title, fork = native_title, None
+    elif fork:
+        title = forks.label(*fork)
     return {
         "session_id": session_id,
         "agent": row["agent"],
-        "title": override["title"] if renamed else forks.label(row["title"], nums.get(session_id)),
-        "fork_no": None if renamed else nums.get(session_id),
+        "title": title,
+        "fork_no": fork.number if fork else None,
         "title_source": ("manual" if override and override["title"] else row["title_source"]),
         "session_kind": row["session_kind"],
         "workspace_kind": row["workspace_kind"],

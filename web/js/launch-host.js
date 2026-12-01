@@ -15,6 +15,7 @@ function requestHostLaunch(type, data, request) {
     };
     const timer = window.setTimeout(() => finish(null), 17000);
     window.addEventListener("message", reply);
-    tellHost(type, { ...data, launchRequest:request });
+    const launch = type === "resume" ? {attempt:request,lease:null,...data} : data;
+    tellHost(type, { ...launch, launchRequest:request });
   });
 }

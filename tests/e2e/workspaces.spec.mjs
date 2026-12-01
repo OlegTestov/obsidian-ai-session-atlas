@@ -32,10 +32,9 @@ async function clean(page) {
   const frame = page.frames().find(one => one.url().includes("/?lang="));
   if (!frame) return;
   await frame.evaluate(async () => {
-    const stored = await fetch("/api/workspaces").then(response => response.json());
-    if (!stored.boards.length) return;
-    await fetch("/api/workspaces", { method:"POST", headers:{"Content-Type":"application/json","X-Atlas-Token":window.ATLAS_TOKEN},
-      body:JSON.stringify({revision:stored.revision,boards:[]}) });
+    const current = await window.api("/api/workspaces?cleanup=1");
+    const ops = current.boards.map(({id}) => ({op:"delete",board:id}));
+    if (ops.length) await window.api("/api/workspaces/ops",{generation:current.generation,ops});
   });
 }
 
@@ -45,7 +44,8 @@ test("a long workspace strip scrolls without a visible scrollbar", async ({page,
   const boards = Array.from({length:12}, (_, index) => ({
     id:`workspace-${index}`, name:`Workspace ${index + 1}`, columns:1, rows:1, slots:[null],
   }));
-  await page.route("**/api/workspaces", route => route.fulfill({json:{revision:1,boards}}));
+  const {build} = await api("/api/workspaces");
+  await page.route("**/api/workspaces", route => route.fulfill({json:{revision:1,boards,build}}));
   await page.setViewportSize({width:720,height:900});
   await open("active");
   const strip = page.locator("#workspace-tabs");
@@ -68,9 +68,12 @@ test("the workspace tab menu asks before deleting and keeps its sessions", async
   const words = copy[lang];
   await open("active");
   await create(page,words,"To review","1 × 1");
-  await page.evaluate(sid => window.saveWorkspaces(boards => {
-    boards.find(board => board.name === "To review").slots[0] = sid;
-  }), ids.claudeLive);
+  await page.evaluate(async sid => {
+    const layout = await window.api("/api/workspaces");
+    await window.commitWorkspaceOps([{op:"assign",changes:[{
+      board:layout.boards.find(b => b.name === "To review").id,index:0,expect:null,value:{new:{session:sid}},
+    }]}]);
+  }, ids.claudeLive);
   const tab = boardButton(page,"To review");
   const menu = page.getByRole("menu", {name:"To review"});
   const remove = menu.getByRole("menuitem", {name:words.removeBoard});
@@ -246,7 +249,8 @@ test("a group uses its tab order and a new session fills only available workspac
         const d = e.data;
         const send = payload => e.source.postMessage({source:"session-atlas-host",...payload},location.origin);
         if (d.type === "list-tabs") send({type:"tabs",tabs:configured,groups:true,agents:{claude:true,codex:true},
-          workspaceReservations:[${JSON.stringify(restoring)}]});
+          workspaceHost:"test-vault",workspaceInstances:configured.map(t => t.instance).filter(Boolean),
+          launchAttempts:1,restoreCandidates:[${JSON.stringify(restoring)}]});
         if (d.type === "view-state") {
           window.savedAtlasHash = d.hash;
           window.atlasHashWrites = (window.atlasHashWrites || 0) + 1;
@@ -274,6 +278,10 @@ test("a group uses its tab order and a new session fills only available workspac
     await frame.locator("#ns-agent").selectOption("codex");
     await frame.locator("#ns-prompt").fill(`Workspace launch ${n}`);
     await frame.locator("#ns-go").click();
+    if (n === 2) {
+      await expect(frame.locator("#ns-note")).toContainText(/Launch unassigned|Запустить без воркспейса/);
+      await frame.locator("#ns-go").click();
+    }
     await expect(frame.locator("#newsess")).toBeHidden();
     const session = {...initial.find(s => s.agent === "codex"),session_id:`workspace-session-${n}`,
       ancestors:[42000+n], title:`Workspace launch ${n}`};
@@ -285,26 +293,29 @@ test("a group uses its tab order and a new session fills only available workspac
   const third = await launch(1);
   await expect(card(frame,third)).toHaveAttribute("data-workspace-slot","2");
   const fourth = await launch(2);
-  await expect(frame.locator("#workspace-notice")).toHaveText(words.full);
   await expect(card(frame,fourth)).toHaveCount(0);
   await boardButton(frame,words.all).click();
   await expect(frame.locator(`[data-id="${fourth}"]`).first()).toBeVisible();
 
   await create(frame,words,"Two launches","3 × 1");
   await frame.locator("body").evaluate(async (_, restoringId) => {
-    await window.saveWorkspaces(boards => {
-      boards.find(board => board.name === "Two launches").slots = [restoringId,"old-closed","atlas-tab:gone"];
-    });
+    const layout = await window.api("/api/workspaces");
+    const board = layout.boards.find(b => b.name === "Two launches").id;
+    await window.commitWorkspaceOps([{op:"assign",changes:[
+      {board,index:0,expect:null,value:{new:{session:restoringId}}},
+      {board,index:1,expect:null,value:{new:{session:"old-closed"}}},
+      {board,index:2,expect:null,value:{new:{tab:"gone"}}},
+    ]}]);
   }, restoring);
   const occupied = frame.locator('.workspace-grid [data-workspace-slot="0"]');
-  await expect(occupied).toContainText(lang === "ru" ? "Ожидаем сессию…" : "Waiting for the session…");
-  const layouts = /\/api\/workspaces$/;
+  await expect(occupied).toContainText(lang === "ru" ? "Ожидает восстановления" : "Waiting to restore");
+  const layouts = /\/api\/workspaces\/ops$/;
   page.expectHttpError(layouts);
   let writeConflicts = 0;
   await page.route(layouts, route => {
-    if (route.request().method() !== "POST" || writeConflicts) return route.fallback();
+    if (route.request().postDataJSON().ops[0].op !== "lease" || writeConflicts) return route.fallback();
     writeConflicts++;
-    return route.fulfill({status:409, json:{error:"The layout has changed."}});
+    return route.fulfill({status:409,json:{error:"The layout has changed."}});
   });
   const go = frame.locator("#ns-go");
   let pendingLaunches = 0;
@@ -319,6 +330,11 @@ test("a group uses its tab order and a new session fills only available workspac
     await frame.locator(".newsess").click();
     await frame.locator("#ns-dir").fill(run.corpus.cwds.billing);
     await frame.locator("#ns-agent").selectOption(agent);
+    if (agent === "claude") {
+      await go.click();
+      await expect(frame.locator("#ns-note")).toContainText(/confirm again|подтвердите ещё раз/);
+      expect(pendingLaunches).toBe(0);
+    }
     const prepared = page.waitForResponse(response => response.url().endsWith("/api/new-session"));
     await go.click();
     if (agent === "claude") {
@@ -330,13 +346,13 @@ test("a group uses its tab order and a new session fills only available workspac
     await expect(frame.locator("#newsess")).toBeHidden();
     return (await prepared).json();
   };
-  const first = await start("claude");
+  await start("claude");
   expect(pendingLaunches).toBe(1);
   expect(writeConflicts).toBe(1);
   await start("codex");
   const stored = await api("/api/workspaces");
-  expect(stored.boards.find(board => board.name === "Two launches").slots)
-    .toEqual([restoring,first.session_id,"atlas-tab:codex-test-4"]);
+  expect(stored.boards.find(board => board.name === "Two launches").slots.map(s => s.session ?? s.tab))
+    .toEqual([restoring,"codex-test-3","codex-test-4"]);
   const writes = await page.evaluate(() => window.atlasHashWrites);
   const loaded = page.frames().find(candidate => candidate.url().includes("/?lang="));
   await loaded.evaluate(() => {

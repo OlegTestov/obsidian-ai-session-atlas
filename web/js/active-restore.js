@@ -77,6 +77,7 @@ function renderRestoreBanner() {
   skip.disabled = restoring;
   skip.addEventListener("click", () => {
     tellTabHost("forget-restorable", {});
+    forgetWorkspaceRestore(restorable.map(row => row.session_id));
     restorable = [];
     restoreNote = "";
     renderRestoreBanner();
@@ -109,19 +110,24 @@ async function restoreAll() {
       if (!a.resume_command || (card.agent !== "opencode" && !a.can_open_terminal)) {
         throw new Error(a.resume_error || i18n("active.restoreNoCommand"));
       }
-      const launch = await requestHostLaunch("resume", { session_id: x.session_id, cwd: a.resume_cwd,
-        command: a.resume_command, title: x.title || card.title || agentShort(card) }, crypto.randomUUID());
-      if (!launch?.ok) throw new Error(i18n(launch ? "active.restoreTabFailed" : "active.restoreNoReply"));
+      const attempt = pendingWorkspaceLaunch()?.resume === x.session_id
+        ? pendingWorkspaceLaunch().attempt : crypto.randomUUID();
+      const opened = await runWorkspaceLaunch("resume",{session_id:x.session_id,cwd:a.resume_cwd,
+        command:a.resume_command,title:x.title || card.title || agentShort(card)},
+      {attempt,resume:x.session_id,generation:workspaceState.generation});
+      if (!opened) throw new Error(i18n(opened === false ? "active.restoreTabFailed" : "active.restoreNoReply"));
       done.push(x.session_id);
       if (x !== candidates.at(-1)) await new Promise(r => window.setTimeout(r, RESTORE_GAP_MS));
     } catch (error) {
       failed.push(`${x.title || x.session_id} (${error.message})`);
+      if (pendingWorkspaceLaunch()) break;
     }
   }
   restoring = false;
   const settled = done.concat(elsewhere.map(x => x.session_id));
   if (settled.length) tellTabHost("forget-restorable", { sessionIds: settled });
   restorable = restorable.filter(x => !settled.includes(x.session_id));
+  forgetWorkspaceRestore(settled);
   const notes = done.length ? [i18n("active.restoreDone", { n: done.length })] : [];
   if (elsewhere.length) {
     notes.push(i18n("active.restoreElsewhere", { names: elsewhere.map(x => i18n("active.quoted",

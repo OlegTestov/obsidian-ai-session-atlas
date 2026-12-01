@@ -12,8 +12,9 @@ import os
 import sqlite3
 import uuid
 from datetime import datetime, timezone
+from itertools import count
 
-from . import actions, agents, codex_procs, convert_read, convert_write, index
+from . import actions, agents, codex_procs, convert_read, convert_write, forks, index
 from .convert_write import ConvertError
 from .messages import msg
 
@@ -36,7 +37,6 @@ def _source(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     cwd = actions.resume_cwd(conn, session_id)
     if not cwd:
         raise ConvertError(msg("server.no_workdir"))
-    # The name as given, not the list's "(2)": it is written into the new transcript.
     named = conn.execute("SELECT COALESCE(NULLIF(u.title, ''), s.title) AS title FROM sessions s "
                          "LEFT JOIN user_overrides u ON u.session_id = s.session_id WHERE s.session_id=?",
                          (session_id,)).fetchone()
@@ -77,6 +77,23 @@ def _target_dir(target: str, cwd: str) -> str:
     return os.path.join(index.codex_home(), "sessions")
 
 
+def _free_title(conn: sqlite3.Connection, title: str | None) -> str | None:
+    if not title:
+        return title
+    nums = forks.numbers(conn)
+    catalog = list(forks.catalog_titles(conn))
+    pending, conversion_bases = forks.conversion_names(conn)
+    taken = {forks.shown(row, nums) for row in catalog} | pending
+    bases = {row["title"] for row in catalog} | conversion_bases
+    base, first = forks.numbering(title, bases)
+    base = " ".join(base.split())
+    for number in count(first):
+        suffix = f" ({number})"
+        candidate = base[:actions.MAX_TITLE - len(suffix)].rstrip() + suffix
+        if candidate not in taken:
+            return candidate
+
+
 def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     """Writes the new session and returns how to open it. The own agent is an ordinary resume."""
     src = _source(conn, session_id, target)
@@ -91,7 +108,7 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     if target == agents.CLAUDE:
         new_id = str(uuid.uuid4())
         path = os.path.join(_target_dir(target, cwd), new_id + ".jsonl")
-        records = convert_write.claude_records(messages, new_id, cwd, src["title"], at)
+        records = convert_write.claude_records(messages, new_id, cwd, None, at)
     else:
         new_id = convert_write.uuid7()
         path = convert_write.codex_path(index.codex_home(), new_id, at)
@@ -101,12 +118,17 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     # Share the indexer lock: a large indexing transaction can exceed SQLite's busy timeout.
     # Prepare history above, then publish the link before the discoverable transcript.
     with index.writer_lock():
+        title = _free_title(conn, src["title"])
+        trailer = (convert_write.serialize([convert_write.claude_title(new_id, title)])
+                   if target == agents.CLAUDE and title else "")
         # The link goes first: an index pass between the two writes must already skip the copies.
-        conn.execute("INSERT INTO conversions (session_id, source_session_id, source_agent, agent, path, at) "
-                     "VALUES (?,?,?,?,?,?)", (new_id, session_id, src["agent"], target, path, stamp))
-        conn.commit()
+        with conn:
+            conn.execute("INSERT INTO conversions (session_id, source_session_id, source_agent, agent, path, at) "
+                         "VALUES (?,?,?,?,?,?)", (new_id, session_id, src["agent"], target, path, stamp))
+            if title:
+                conn.execute("INSERT INTO conversion_titles (session_id, title) VALUES (?,?)", (new_id, title))
         try:
-            convert_write.write_new(path, text)
+            convert_write.write_new(path, text + trailer)
         except OSError:
             try:
                 with conn:
@@ -116,10 +138,10 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
             raise
     result = {"agent": target, "session_id": new_id, "cwd": cwd, "converted": True, "path": path,
               "source_session_id": session_id, "omitted": omitted, "messages": len(messages),
-              "title": src["title"], "command": actions.resume_command(cwd, new_id, agent=target)}
-    if target == agents.CODEX and src["title"]:
+              "title": title, "command": actions.resume_command(cwd, new_id, agent=target)}
+    if target == agents.CODEX and title:
         # Codex finds the new rollout by its id. Run the native rename outside the indexer's lock.
-        _, warning = actions.rename_in_codex(new_id, src["title"])
+        _, warning = actions.rename_in_codex(new_id, title)
         if warning:
             result["title_warning"] = warning
     return result

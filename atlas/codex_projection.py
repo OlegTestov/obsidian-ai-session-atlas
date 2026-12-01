@@ -29,6 +29,8 @@ _build_lock = Lock()
 class Group(NamedTuple):
     turn_id: str | None
     lines: Iterable[tuple[int, bytes]]
+    start: int
+    has_prompt: bool = False
 
 
 def decoded(raw: bytes) -> dict | None:
@@ -81,36 +83,43 @@ class Projection:
         db.executescript("""
             PRAGMA journal_mode=OFF;
             PRAGMA cache_size=0;
-            CREATE TABLE groups (id INTEGER PRIMARY KEY, turn_id TEXT);
+            CREATE TABLE groups (id INTEGER PRIMARY KEY, turn_id TEXT, start INTEGER NOT NULL,
+                                 has_prompt INTEGER NOT NULL DEFAULT 0);
             CREATE INDEX turn_ids ON groups (turn_id);
             CREATE TABLE lines (group_id INTEGER, offset INTEGER, raw BLOB,
                                 PRIMARY KEY (group_id, offset)) WITHOUT ROWID;
             BEGIN;
         """)
         for i, group in enumerate(self._groups):
-            db.execute("INSERT INTO groups VALUES (?, ?)", (i, group.turn_id))
+            db.execute("INSERT INTO groups VALUES (?, ?, ?, ?)", (i, group.turn_id, group.start, group.has_prompt))
             db.executemany("INSERT INTO lines VALUES (?, ?, ?)", ((i, *line) for line in group.lines))
         self._groups.clear()
         self._ids.clear()
         self._release()
 
-    def start(self):
+    def start(self, offset):
         if self._db is None and not self._reserve(180):
             self._spill()
         self._index += 1
         if self._db is None:
-            self._groups.append(Group(None, []))
+            self._groups.append(Group(None, [], offset))
         else:
-            self._db.execute("INSERT INTO groups VALUES (?, NULL)", (self._index,))
+            self._db.execute("INSERT INTO groups (id, start) VALUES (?, ?)", (self._index, offset))
 
     def identify(self, turn_id):
         if self._db is None and not self._reserve(len(turn_id) * 4 + 120):
             self._spill()
         if self._db is None:
-            self._groups[-1] = Group(turn_id, self._groups[-1].lines)
+            self._groups[-1] = self._groups[-1]._replace(turn_id=turn_id)
             self._ids.add(turn_id)
         else:
             self._db.execute("UPDATE groups SET turn_id=? WHERE id=?", (turn_id, self._index))
+
+    def prompt(self):
+        if self._db is None:
+            self._groups[-1] = self._groups[-1]._replace(has_prompt=True)
+        else:
+            self._db.execute("UPDATE groups SET has_prompt=1 WHERE id=?", (self._index,))
 
     def append(self, offset, raw):
         if self._db is None and not self._reserve(len(raw) + 150):
@@ -131,12 +140,12 @@ class Projection:
     def groups(self, reverse=False, reverse_lines=False):
         if self._db is None:
             for group in reversed(self._groups) if reverse else self._groups:
-                yield Group(group.turn_id, reversed(group.lines)) if reverse_lines else group
+                yield group._replace(lines=reversed(group.lines)) if reverse_lines else group
         else:
             order = "DESC" if reverse else "ASC"
-            with closing(self._rows(f"SELECT id, turn_id FROM groups ORDER BY id {order}")) as rows:
-                for index, turn in rows:
-                    yield Group(turn, self._lines(index, reverse_lines))
+            with closing(self._rows(f"SELECT id, turn_id, start, has_prompt FROM groups ORDER BY id {order}")) as rows:
+                for index, turn, start, has_prompt in rows:
+                    yield Group(turn, self._lines(index, reverse_lines), start, bool(has_prompt))
 
     def _lines(self, index, reverse):
         order = "DESC" if reverse else "ASC"
@@ -165,6 +174,8 @@ class Projection:
 
 
 def _read(part, keep) -> Projection:
+    from .codex_feed import prompt_record
+
     projection = Projection()
     turn_id = None
     in_turn = finished = has_prompt = False
@@ -183,14 +194,14 @@ def _read(part, keep) -> Projection:
         starts_turn = (event == "task_started" or kind == "turn_context") and tid and tid != turn_id
         late_start = turn_id is None and has_prompt and not finished
         if kind == "session_meta":
-            projection.start()
+            projection.start(offset)
             if kept is not None:
                 projection.append(offset, kept)
             in_turn = finished = has_prompt = False
             turn_id = None
             continue
         if not in_turn or (starts_turn and not late_start) or (finished and event == "user_message"):
-            projection.start()
+            projection.start(offset)
             in_turn = True
             turn_id = None
             finished = has_prompt = False
@@ -199,7 +210,10 @@ def _read(part, keep) -> Projection:
             projection.identify(tid)
         if kept is not None:
             projection.append(offset, kept)
-        has_prompt |= event == "user_message"
+        if event == "user_message":
+            has_prompt = True
+        if kept is not None and event in ("user_message", "item_completed") and prompt_record(rec):
+            projection.prompt()
         if event in ("task_complete", "turn_aborted"):
             finished = True
     projection.finish()

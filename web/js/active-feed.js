@@ -28,14 +28,21 @@ function removeConversationSend(sid, nonce) {
 function reconcileConversationSends(sid, turns) {
   const sends = conversationSends.get(sid);
   if (!sends) return;
-  for (const turn of turns) {
-    if (sends.matched.has(turn.id)) continue;
+  function match(id, prompt) {
+    if (sends.matched.has(id)) return;
     for (const [nonce, message] of sends.messages) {
-      if (AtlasLogic.sentTurnMatches(message, turn)) {
-        sends.messages.delete(nonce);
-        sends.matched.add(turn.id);
-        break;
-      }
+      if (!AtlasLogic.sentTurnMatches(message, prompt)) continue;
+      sends.messages.delete(nonce);
+      sends.matched.add(id);
+      break;
+    }
+  }
+  for (const turn of turns) {
+    match(turn.id, turn);
+    for (const entry of turn.timeline || []) {
+      if (entry.kind === "user") match(`${turn.id}/${entry.id}`, {
+        prompt: entry.text, prompt_len: entry.text_len, prompt_at: entry.at, images: entry.images,
+      });
     }
     if (!sends.messages.size) {
       conversationSends.delete(sid);
@@ -383,35 +390,61 @@ function conversationPanel(session, view) {
   return panel;
 }
 
-function feedTurn(t, last, session) {
-  const box = el("section", "fturn");
-  feedGap(box, t);
-  box.appendChild(el("div", "fwho", feedPromptLabel(t)));
-  if (!t.continued) {
-    const prompt = el("div", "ftxt md mine");
-    prompt.appendChild(renderMarkdown(t.prompt || ""));
-    if (t.images) prompt.appendChild(el("p", "cutmark", i18nN("feed.images", t.images)));
-    box.appendChild(prompt);
-  }
-  if (t.steps.length) {
+function feedSteps(box, items) {
+  if (items.length) {
     const steps = el("div", "fsteps");
-    t.steps.forEach(st => {
+    items.forEach(st => {
       const chip = el("span", "pill fstep " + st.kind, st.text);
       if (st.detail.length) chip.title = st.detail.join("\n");
       steps.appendChild(chip);
     });
     box.appendChild(steps);
   }
-  if (t.interrupted && !t.reply) box.appendChild(el("div", "fwho bad", i18n("feed.interrupted")));
-  if (t.reply) {
-    const who = agentShort(session);
-    box.appendChild(el("div", "fwho", `${who} · ${fmtShort(t.reply_at)}`
-      + (t.interrupted ? " · " + i18n("feed.interrupted") : "")));
-    const reply = el("div", "ftxt md");
-    if (t.reply_len > t.reply.length) reply.appendChild(el("p", "cutmark", i18n("feed.replyCut")));
-    reply.appendChild(renderMarkdown(t.reply));
-    box.appendChild(reply);
-  } else if (!t.interrupted && last) {
+}
+
+function feedPrompt(box, text, images, length = 0) {
+  const prompt = el("div", "ftxt md mine");
+  prompt.appendChild(renderMarkdown(text));
+  if (length > 0 && length > [...text].length) prompt.appendChild(el("p", "cutmark", i18n("feed.promptCut")));
+  if (images) prompt.appendChild(el("p", "cutmark", i18nN("feed.images", images)));
+  box.appendChild(prompt);
+}
+
+function feedReply(box, session, text, at, length, interrupted = false) {
+  box.appendChild(el("div", "fwho", `${agentShort(session)} · ${fmtShort(at)}`
+    + (interrupted ? " · " + i18n("feed.interrupted") : "")));
+  const reply = el("div", "ftxt md");
+  if (length > 0 && length > [...text].length) reply.appendChild(el("p", "cutmark", i18n("feed.replyCut")));
+  reply.appendChild(renderMarkdown(text));
+  box.appendChild(reply);
+}
+
+function feedTurn(t, last, session) {
+  const box = el("section", "fturn conversation");
+  feedGap(box, t);
+  box.appendChild(el("div", "fwho", feedPromptLabel(t)));
+  if (!t.continued) feedPrompt(box, t.prompt || "", t.images);
+  if (t.timeline) {
+    for (const entry of t.timeline) {
+      if (entry.kind === "omitted") {
+        const messages = i18nN("feed.omittedMessages", entry.messages);
+        const steps = entry.steps ? " · " + i18nN("feed.omittedSteps", entry.steps) : "";
+        box.appendChild(el("p", "fwho", messages + steps));
+      }
+      if (entry.kind === "steps") feedSteps(box, entry.steps);
+      if (entry.kind === "user") {
+        box.appendChild(el("div", "fwho", i18n("feed.you", { time: fmtShort(entry.at) })));
+        feedPrompt(box, entry.text, entry.images, entry.text_len);
+      }
+      if (entry.kind === "assistant") feedReply(box, session, entry.text, entry.at, entry.text_len);
+      if (entry.kind === "reply") feedReply(box, session, t.reply, t.reply_at, t.reply_len);
+    }
+  } else {
+    feedSteps(box, t.steps);
+    if (t.reply) feedReply(box, session, t.reply, t.reply_at, t.reply_len, t.interrupted);
+  }
+  if (t.interrupted && (t.timeline || !t.reply)) box.appendChild(el("div", "fwho bad", i18n("feed.interrupted")));
+  if (!t.reply && !t.interrupted && last) {
     // Past turns without a reply are commands like /mcp: they need no answer.
     box.appendChild(el("div", "fwho", i18n("feed.noReply")));
   }

@@ -18,11 +18,11 @@ def _tools(row, data):
         args = parse.tool_args(item)
         path = parse.tool_path(args) if name in {"read", "write", "edit"} else None
         command = parse.text_value(args.get("command")) if name in {"bash", "shell"} else None
-        yield {"type": "tool_use", "id": f"{row['id']}:{index}", "name": TOOLS.get(name, name),
-               "input": {"file_path": path} if path else {"command": command} if command else {}}, item
+        yield index, {"type": "tool_use", "id": f"{row['id']}:{index}", "name": TOOLS.get(name, name),
+                      "input": {"file_path": path} if path else {"command": command} if command else {}}, item
 
 
-def _records(rows):
+def _records(rows, with_events=False):
     for row in rows:
         data = _data(row)
         stamp = parse._when(row["time_created"])
@@ -31,13 +31,21 @@ def _records(rows):
             if text := parse.text_value(data.get("text")):
                 yield {"type": kind, "uuid": row["id"], "timestamp": stamp, "message": {"content": text}}
         elif kind == "assistant":
-            tools = list(_tools(row, data))
-            text = parse.assistant_text(data) if _settled(row, data) else ""
-            content = [block for block, _ in tools]
-            if text:
-                content.append({"type": "text", "text": text})
+            tools = {index: (block, item) for index, block, item in _tools(row, data)}
+            settled = _settled(row, data)
+            if with_events:
+                content = [block for block, _ in tools.values()]
+                if settled and (text := parse.assistant_text(data)):
+                    content.append({"type": "text", "text": text})
+            else:
+                content = []
+                for index, item in enumerate(parse.content_items(data.get("content"))):
+                    if index in tools:
+                        content.append(tools[index][0])
+                    elif settled and item.get("type") == "text" and (text := parse.text_value(item.get("text"))):
+                        content.append({"type": "text", "text": text})
             yield {"type": kind, "timestamp": stamp, "message": {"content": content}}
-            for tool, item in tools:
+            for tool, item in tools.values():
                 status = parse._object(item.get("state")).get("status")
                 if status in {"completed", "error", "aborted", "failed"}:
                     time = parse._object(item.get("time"))
@@ -87,7 +95,8 @@ def _turns(db, sid, view, turns, *, before_id, since_id, before, since):
     rows = db.execute("SELECT id,type,seq,time_created,data FROM session_message "
                       "WHERE session_id=? AND seq>=? AND (? IS NULL OR seq<?) ORDER BY seq",
                       (sid, start, end, end))
-    items = feed.build(_records(rows), view == "steps", full_text=view == "turns")
+    with_events = view == "steps"
+    items = feed.build(_records(rows, with_events), with_events, full_text=view == "turns")
     result = {"turns": items, "has_more": None if forwards else older}
     if reset:
         result["reset"] = True
@@ -107,7 +116,7 @@ def _files(db, sid, cwd):
     """, (sid,))
     files = {}
     for row in rows:
-        for block, _ in _tools(row, _data(row)):
+        for _, block, _ in _tools(row, _data(row)):
             name = block["name"]
             path = block["input"].get("file_path")
             if path:

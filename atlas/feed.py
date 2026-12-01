@@ -9,9 +9,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections import OrderedDict
+from collections import OrderedDict, deque
 
-from . import active, agents, codex_feed, codex_parse, codex_rollouts, feed_seek, steps as stepmod
+from . import active, agents, codex_feed, codex_parse, codex_rollouts, feed_seek, prompt_queue, steps as stepmod
 from .messages import msg, plural as nplural
 
 DEFAULT_TURNS = 8
@@ -20,6 +20,7 @@ FIRST_WINDOW = 512 * 1024
 MAX_WINDOW = 16 * 1024 * 1024
 PROMPT_CHARS = 2000
 REPLY_CHARS = 4000
+CONVERSATION_MESSAGES = 16
 DETAIL_ITEMS = 6
 CONTINUED_ID = "continued"
 
@@ -100,28 +101,88 @@ def summarize(calls: list[tuple[str, dict]]) -> list[dict]:
     return out
 
 
-def _new_turn(rec: dict, full_text: bool) -> dict:
+def _prompt(rec: dict):
     content = (rec.get("message") or {}).get("content")
-    prompt = active.prompt_text(content)
+    return active.prompt_text(content), active._images_in(content)
+
+
+def _prompt_stamp(rec: dict, prompt: str) -> str:
+    return f"{rec.get('timestamp') or ''}:{hashlib.sha1(prompt.encode('utf-8', 'replace')).hexdigest()[:8]}"
+
+
+def _new_turn(rec: dict, full_text: bool) -> dict:
+    prompt, images = _prompt(rec)
     # `id` is the key clients merge on, so it must not depend on the read window: the record's uuid, else
     # the time plus a short hash of the text (Codex records carry no uuid).
-    stamp = f"{rec.get('timestamp') or ''}:{hashlib.sha1(prompt.encode('utf-8', 'replace')).hexdigest()[:8]}"
+    stamp = _prompt_stamp(rec, prompt)
     return {"id": rec.get("uuid") or stamp, "prompt": prompt if full_text else prompt[:PROMPT_CHARS],
             "prompt_len": len(prompt),
-            "prompt_at": rec.get("timestamp"), "images": active._images_in(content),
+            "prompt_at": rec.get("timestamp"), "images": images,
             "calls": [], "reply": None, "reply_at": None, "interrupted": False,
             "collector": stepmod.Collector()}
+
+
+class Conversation:
+    """Keep the newest utterances and the call ranges between them."""
+
+    def __init__(self):
+        self.messages = deque(maxlen=CONVERSATION_MESSAGES)
+        self.total = self.calls_at = 0
+        self.reply = None
+
+    def add(self, entry, calls):
+        message = (self.total, self.calls_at, calls, entry)
+        self.messages.append(message)
+        self.calls_at = calls
+        self.total += 1
+        return message
+
+    def assistant(self, text, at, calls):
+        self.reply = self.add({"kind": "assistant", "at": at, "text": active.markdown_tail(text, REPLY_CHARS),
+                               "text_len": len(text)}, calls)
+
+    def user(self, rec, calls):
+        text, images = _prompt(rec)
+        self.add({"kind": "user", "id": rec.get("uuid") or _prompt_stamp(rec, text),
+                  "at": rec.get("timestamp"), "text": text[:PROMPT_CHARS],
+                  "text_len": len(text), "images": images}, calls)
+
+    def finish(self, turn, calls):
+        if not self.messages or (self.total == 1 and self.reply is not None and self.calls_at == len(calls)):
+            return  # The existing prompt, steps and reply fields cover this turn.
+        messages = list(self.messages)
+        if self.reply is not None and not any(message is self.reply for message in messages):
+            messages = [self.reply, *messages[1:]]
+        timeline = []
+        next_message = previous_end = 0
+        for message in messages:
+            number, start, end, entry = message
+            if number > next_message:
+                timeline.append({"kind": "omitted", "messages": number - next_message,
+                                 "steps": start - previous_end})
+            if start != end:
+                timeline.append({"kind": "steps", "steps": summarize(calls[start:end])})
+            timeline.append({"kind": "reply"} if message is self.reply else entry)
+            next_message, previous_end = number + 1, end
+        if self.calls_at < len(calls):
+            timeline.append({"kind": "steps", "steps": summarize(calls[self.calls_at:])})
+        turn["timeline"] = timeline
 
 
 def build(records, with_events: bool = False, *, full_text: bool = False, continued: bool = False) -> list[dict]:
     """Turns in order, optionally including a prompt-less tail of earlier work."""
     turns: list[dict] = []
     for rec in records:
+        delivered = prompt_queue.delivered_prompt(rec)
+        rec = delivered or rec
         kind = rec.get("type")
+        mid_turn = False
         if kind == "user" and active.is_message(rec):
-            turns.append(_new_turn(rec, full_text))
-            continue
-        if not turns and continued and _agent_activity(rec):
+            mid_turn = bool(rec.get("mid_turn"))
+            if not mid_turn or (with_events and delivered is None):
+                turns.append(_new_turn(rec, full_text))
+                continue
+        if not turns and continued and ((mid_turn and not with_events) or _agent_activity(rec)):
             turns.append({"id": CONTINUED_ID, "continued": True, "prompt": None, "prompt_len": 0,
                           "prompt_at": None, "started_at": rec.get("timestamp"), "images": 0,
                           "calls": [], "reply": None, "reply_at": None, "interrupted": False,
@@ -129,6 +190,12 @@ def build(records, with_events: bool = False, *, full_text: bool = False, contin
         if not turns:
             continue
         turn = turns[-1]
+        if not with_events:
+            conversation = turn.get("conversation")
+            if conversation is None:
+                turn["conversation"] = conversation = Conversation()
+            if mid_turn:
+                conversation.user(rec, len(turn["calls"]))
         if kind == "goal_continuation" and turn.get("continued"):
             turn["goal"] = True
         content = (rec.get("message") or {}).get("content")
@@ -147,6 +214,8 @@ def build(records, with_events: bool = False, *, full_text: bool = False, contin
             elif block.get("type") == "text" and (block.get("text") or "").strip():
                 turn["reply"] = block["text"].strip()
                 turn["reply_at"] = rec.get("timestamp")
+                if not with_events:
+                    conversation.assistant(turn["reply"], turn["reply_at"], len(turn["calls"]))
     seen: dict = {}
     for turn in turns:
         # Only an identical time and text repeats an id; it would make since_id/before_id pick the first turn.
@@ -159,6 +228,8 @@ def build(records, with_events: bool = False, *, full_text: bool = False, contin
         reply = turn["reply"] or ""
         if with_events:
             turn["events"] = collector.finish(reply)
+        elif conversation := turn.pop("conversation", None):
+            conversation.finish(turn, calls)
         turn["reply_len"] = len(reply)
         if reply and not full_text:
             turn["reply"] = active.markdown_tail(reply, REPLY_CHARS)
@@ -176,18 +247,22 @@ def _agent_activity(rec: dict) -> bool:
     )
 
 
-def _window(path: str, size: int, window: int, agent: str = agents.CLAUDE) -> list[dict]:
+def _window(path: str, size: int, window: int, agent: str = agents.CLAUDE, *,
+            with_events=False, first_prompt=None) -> list[dict]:
     start = max(0, size - window)
     with open(path, "rb") as fh:
         if start:
             fh.seek(start - 1)
         cut = start and fh.read(1) != b"\n"
         lines = fh.read(size - start).split(b"\n")
-    lines.pop()                            # leave an uncommitted final line for the next poll
-    if cut:
-        lines = lines[1:]
-    if agent == agents.CODEX:
-        return codex_feed.records(lines)  # a Codex rollout, in the records `build` reads
+        lines.pop()                        # leave an uncommitted final line for the next poll
+        if cut and lines:
+            start += len(lines[0]) + 1
+            lines = lines[1:]
+        if agent == agents.CODEX:
+            # A partial window can start after Codex has already accepted the task's first prompt.
+            prior = (lambda: feed_seek.inside_codex_task(fh, start)) if start and not with_events else None
+            return codex_feed.records(lines, prior, first_prompt=first_prompt)
     out = []
     for raw in lines:
         try:
@@ -220,11 +295,12 @@ def _continued_offset(cursor: str | None) -> int | None:
     return None
 
 
-def _flat_prompt_window(path, end, window, agent, prompt):
+def _flat_prompt_window(path, end, window, agent, prompt, with_events=False):
     if prompt.start >= max(0, end - window):
-        return _window(path, end, window, agent), window >= end
+        return _window(path, end, window, agent, with_events=with_events), window >= end
     # A single prompt can exceed the byte cap. The seek has retained its text and image count.
-    records = [prompt.record, *_window(path, end, end - prompt.end, agent)]
+    rest = _window(path, end, end - prompt.end, agent, with_events=with_events, first_prompt=prompt.record)
+    records = [prompt.record, *rest]
     with open(path, "rb") as fh:
         whole = feed_seek.last_prompt(fh, prompt.start, agent) is None
     return records, whole
@@ -265,13 +341,13 @@ def _continued_page(path, agent, lineage, size, turns, groups, with_events, full
         if not previous and size - snapshot > MAX_WINDOW:
             return None  # The ordinary bounded refresh will reset a stale cursor.
         prompt, end, gap = feed_seek.flat_join(path, snapshot, agent, FIRST_WINDOW, MAX_WINDOW,
-                                             with_record=previous is not None)
+                                             with_record=previous is not None, with_events=with_events)
         if prompt is None:
             return None
         if previous:
-            records, whole = _flat_prompt_window(path, end, MAX_WINDOW, agent, prompt)
+            records, whole = _flat_prompt_window(path, end, MAX_WINDOW, agent, prompt, with_events)
         else:
-            records = _window(path, size, size - max(0, snapshot - MAX_WINDOW), agent)
+            records = _window(path, size, size - max(0, snapshot - MAX_WINDOW), agent, with_events=with_events)
     if previous:
         built = build(records, with_events, full_text=full_text)
         return {"turns": built[-turns:], "has_more": len(built) > turns or not whole}
@@ -324,9 +400,9 @@ def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = 
         if projected:
             records, whole, _ = codex_feed.lineage_window(lineage, groups, seek_prompt=seek_prompt)
         elif seek_prompt:
-            records, whole = _flat_prompt_window(path, size, window, agent, prompt)
+            records, whole = _flat_prompt_window(path, size, window, agent, prompt, with_events)
         else:
-            records = _window(path, size, window, agent)
+            records = _window(path, size, window, agent, with_events=with_events)
             whole = window >= size
         built = build(records, with_events, full_text=full_text)
         if not built and not whole and (projected or window >= MAX_WINDOW) and not seek_prompt:
@@ -335,7 +411,8 @@ def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = 
                 found = bool(build(previous))
                 gap = skipped > groups
             else:
-                prompt, previous, gap = feed_seek.flat_join(path, size, agent, FIRST_WINDOW, MAX_WINDOW)
+                prompt, previous, gap = feed_seek.flat_join(path, size, agent, FIRST_WINDOW, MAX_WINDOW,
+                                                           with_events=with_events)
                 found = prompt is not None
             if found and not (before or before_id or since):
                 tail = _continued_turns(path, records, agent, size, prompt, gap, with_events, full_text)

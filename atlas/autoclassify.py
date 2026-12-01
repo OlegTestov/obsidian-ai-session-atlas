@@ -104,17 +104,19 @@ def _mark(conn: sqlite3.Connection, session_id: str, sig: str) -> None:
 
 
 def candidates(conn: sqlite3.Connection, now: float | None = None) -> list[tuple[str, str]]:
-    """[(id, signature)]: unclassified or with new messages. Most recently active first."""
+    """Unclassified sessions and changed turn counts, excluding queued human prompts."""
     _ensure_marks(conn)
     # Transcript timestamps look like `2026-09-27T18:42:01.304Z`: strings are compared in that form.
     cutoff = datetime.fromtimestamp((now or time.time()) - MIN_AGE_SECONDS,
                                     timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     rows = conn.execute(
         """SELECT s.session_id AS sid,
-                  COALESCE(s.human_turns, 0) || ':' || COALESCE(s.machine_turns, 0) AS sig,
+                  (COALESCE(s.human_turns, 0) - COALESCE(q.count, 0))
+                      || ':' || COALESCE(s.machine_turns, 0) AS sig,
                   EXISTS (SELECT 1 FROM classification c WHERE c.session_id = s.session_id) AS done,
                   m.turns_sig AS seen
              FROM sessions s LEFT JOIN auto_marks m ON m.session_id = s.session_id
+             LEFT JOIN session_queued_prompts q ON q.session_id = s.session_id
             WHERE s.session_kind = 'interactive' AND s.agent <> 'opencode' AND s.started_at <= ?
               AND COALESCE((SELECT sensitivity FROM user_overrides u
                              WHERE u.session_id = s.session_id), s.sensitivity_rule,

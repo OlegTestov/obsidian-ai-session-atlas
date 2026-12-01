@@ -101,9 +101,12 @@ def test_prompt_twice_as_event_and_item_counts_once_but_a_real_repeat_stays(writ
                                                   "content": [{"type": "text", "text": "дальше"}]}},
               "2026-09-01T10:00:02.000Z")
     lines = [cx_meta(TID), cx_user("дальше"), item, cx_agent("шаг 1"),
-             cx_user("дальше", ts="2026-09-01T10:01:00.000Z"), cx_agent("шаг 2", ts="2026-09-01T10:01:30.000Z")]
+             cx_user("дальше", ts="2026-09-01T10:01:00.000Z"), cx_agent("шаг 2", ts="2026-09-01T10:01:30.000Z"),
+             item.replace("10:00:02.000Z", "10:02:00.000Z"), cx_agent("шаг 3", ts="2026-09-01T10:02:30.000Z")]
     turns = feed.feed_page(write_rollout(lines, thread_id=TID))["turns"]
-    assert [(t["prompt"], t["reply"]) for t in turns] == [("дальше", "шаг 1"), ("дальше", "шаг 2")]
+    assert [(t["prompt"], t["reply"]) for t in turns] == [
+        ("дальше", "шаг 1"), ("дальше", "шаг 2"), ("дальше", "шаг 3"),
+    ]
 
 
 def test_aborted_turn_is_interrupted(write_rollout):

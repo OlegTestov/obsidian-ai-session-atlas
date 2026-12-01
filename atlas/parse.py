@@ -5,7 +5,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from . import activity, config
+from . import activity, config, prompt_queue
 
 # The first user message after compaction is a summary of earlier context, not a human prompt.
 COMPACT_PREFIX = "This session is being continued from a previous conversation"
@@ -33,7 +33,8 @@ FILE_TOOL_INPUTS = {
 }
 
 # What goes into the index. Everything else (tool_result, image, document, thinking,
-# attachment, snapshot) never does: it holds megabytes of base64 and raw tool output.
+# snapshot) never does: it holds megabytes of base64 and raw tool output. Delivered queue attachments
+# are projected onto user text before indexing.
 _TEXT_BLOCK = "text"
 
 
@@ -50,6 +51,7 @@ class SessionFacts:
     started_at: str | None = None
     last_activity_at: str | None = None
     human_turns: int = 0
+    queued_prompts: int = 0
     machine_turns: int = 0
     subagent_turns: int = 0
     cost_usd: float | None = None
@@ -57,6 +59,7 @@ class SessionFacts:
     lines_removed: int | None = None
     models: list[str] = field(default_factory=list)
     last_prompt: str | None = None
+    last_prompt_delivered: bool = False
     leaf_uuid: str | None = None
     cwds: list[str] = field(default_factory=list)
     branches: list[str] = field(default_factory=list)
@@ -169,12 +172,19 @@ def _handle_user(facts: SessionFacts, rec: dict) -> None:
         if rec.get("isMeta"):
             continue
         prompt = readable_prompt(text)
+        _add_prompt(facts, prompt)
+        _harvest_tickets(facts, text)
+        if facts.last_prompt_delivered:
+            facts.last_prompt, facts.last_prompt_delivered = prompt, False
+
+
+def _add_prompt(facts: SessionFacts, prompt: str) -> None:
+    facts.human_turns += 1
+    if prompt:
         facts.user_text.append(prompt)
         _turn(facts, start_new=True)["user_text"].append(prompt)
         if facts.first_user_text is None:
             facts.first_user_text = prompt
-        facts.human_turns += 1
-        _harvest_tickets(facts, text)
 
 
 def _handle_assistant(facts: SessionFacts, rec: dict) -> None:
@@ -239,7 +249,8 @@ def _handle_meta(facts: SessionFacts, rec: dict, kind: str) -> None:
         facts.title = rec.get("customTitle") or rec.get("agentName")
         facts.title_source = "manual"
     elif kind == "last-prompt":
-        facts.last_prompt = rec.get("lastPrompt")
+        if not facts.last_prompt_delivered:
+            facts.last_prompt = rec.get("lastPrompt")
         facts.leaf_uuid = rec.get("leafUuid")
     elif kind == "pr-link":
         facts.links.append(("pr", rec.get("prUrl") or "", rec.get("prRepository") or ""))
@@ -289,6 +300,9 @@ def parse_range(path: str, facts: SessionFacts, start: int) -> None:
             kind = rec.get("type")
             _note_fork(facts, rec)
 
+            delivered = prompt_queue.delivered_prompt(rec)
+            if delivered:
+                rec, kind = {**rec, **delivered}, "user"
             ts = rec.get("timestamp")
             if _is_copy(facts, rec, kind, ts):
                 facts.copied += 1
@@ -296,14 +310,16 @@ def parse_range(path: str, facts: SessionFacts, start: int) -> None:
             if ts and kind in ("user", "assistant", "system"):
                 if facts.started_at is None:
                     facts.started_at = ts
-                facts.last_activity_at = ts
+                if not delivered or ts >= (facts.last_activity_at or ""):
+                    facts.last_activity_at = ts
 
             _add_seen(facts.cwds, rec.get("cwd"))
             _add_seen(facts.branches, rec.get("gitBranch"))
             facts.entrypoint = rec.get("entrypoint") or facts.entrypoint
             facts.version = rec.get("version") or facts.version
 
-            if ts and kind in ("user", "assistant", "system") and not rec.get("isSidechain"):
+            if (ts and kind in ("user", "assistant", "system") and not rec.get("isSidechain")
+                    and (not delivered or ts >= (facts.last_main_ts or ""))):
                 facts.pending_active += activity.active_part(
                     activity.seconds_between(facts.last_main_ts, ts))
                 facts.last_main_ts = ts
@@ -312,7 +328,15 @@ def parse_range(path: str, facts: SessionFacts, start: int) -> None:
                 facts.continued_in = None     # the conversation went on here after all
             if kind == "user":
                 prompts = facts.human_turns
-                _handle_user(facts, rec)
+                if delivered:
+                    text = readable_prompt(prompt_queue.prompt_text(rec["message"]["content"]))
+                    _add_prompt(facts, text)
+                    facts.queued_prompts += 1
+                    if text:
+                        facts.last_prompt, facts.last_prompt_delivered = text, True
+                        _harvest_tickets(facts, text)
+                else:
+                    _handle_user(facts, rec)
                 if facts.human_turns > prompts:
                     activity.note_prompt(facts, rec)
             elif kind == "assistant":

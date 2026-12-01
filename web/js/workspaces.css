@@ -13,7 +13,8 @@
 .ws-tab-menu{position:fixed;inset:auto;margin:0;padding:2px;width:max-content;max-width:calc(100vw - 8px);color:var(--ink);
   border:1px solid var(--line);border-radius:6px;background:var(--panel);box-shadow:0 3px 12px #0003}
 .ws-tab-menu button{display:block;max-width:100%;min-height:24px;padding:3px 7px;border:0;border-radius:4px;
-  text-align:start;overflow-wrap:anywhere;background:transparent;color:var(--warn)}
+  text-align:start;overflow-wrap:anywhere;background:transparent;color:var(--ink)}
+.ws-tab-menu button.ws-menu-delete{color:var(--warn)}
 .ws-tab-menu button:is(:hover,:focus-visible){background:var(--accent-soft)}
 #workspace-notice,#workspace-recovery{margin:0;padding:3px 12px;color:var(--dim);font-size:12px}
 #workspace-recovery{color:var(--warn)}

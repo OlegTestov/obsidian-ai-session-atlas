@@ -47,6 +47,8 @@ def _index_refs(conn, refs, _home, known, present, stats, full, paced, protected
         discover_subagents,
     )
 
+    outdated_paths = {row[0] for row in conn.execute(
+        "SELECT path FROM parse_state WHERE version<>?", (store.STATE_VERSION,))}
     for ref in refs:
         path = ref.locator
         present.add(path)
@@ -60,16 +62,18 @@ def _index_refs(conn, refs, _home, known, present, stats, full, paced, protected
         subagents = discover_subagents(path)
         stats["subagent_files"] += len(subagents)
         sig = _signature(path, subagents)
-        if not full and not _changed(known.get(path), sig):
+        source = known.get(path)
+        stale = path in outdated_paths
+        if not (full or stale or _changed(source, sig)):
             stats["skipped"] += 1
             continue
         sub_sig = _files_signature(subagents)
         try:
+            session_id = os.path.splitext(os.path.basename(path))[0]
             # An appended file is read from where the last pass stopped; otherwise in full.
-            if full or known.get(path) is None \
+            if full or stale or source is None \
                     or not store.store_tail(conn, path, st, sig, sub_sig):
-                session_id = os.path.splitext(os.path.basename(path))[0]
-                if paced and not full and known.get(path) is not None and _deferred(conn, session_id):
+                if paced and not (full or stale) and source is not None and _deferred(conn, session_id):
                     stats["deferred"] += 1        # its sources row is kept: seen as changed again
                     continue
                 started = time.monotonic()
@@ -84,5 +88,6 @@ def _index_refs(conn, refs, _home, known, present, stats, full, paced, protected
             conn.rollback()
             stats["errors"] += 1
             print(f"atlas index: {path}: {type(exc).__name__}: {exc}", file=sys.stderr)
-            _retry_full(conn, path)
+            if not stale:
+                _retry_full(conn, path)
     _relink_continuations(conn, stats)

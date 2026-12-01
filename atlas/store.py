@@ -17,7 +17,7 @@ from .parse import SessionFacts, facts_state, fork_source
 
 META_TURN = -2        # title, tickets, paths from file history
 SUBAGENT_TURN = -1    # subagent texts: change only together with their files
-STATE_VERSION = 4     # bump on any parser change: old states get discarded
+STATE_VERSION = 6     # Claude parser revision: old states need a full parse
 TAIL_SIG_BYTES = 4096
 
 
@@ -36,7 +36,7 @@ def purge(conn: sqlite3.Connection, session_id: str, keep_text: bool = False, go
     """gone: the session itself is removed. A re-read keeps its copy row: when the copy was made
     must not move with the reading."""
     with search_rows.writing(conn):
-        for table in ("sessions", "session_projects", "session_domains",
+        for table in ("sessions", "session_projects", "session_domains", "session_queued_prompts",
                       "session_tickets", "session_files", "session_links", "session_continuations"):
             conn.execute(f"DELETE FROM {table} WHERE session_id=?", (session_id,))
         if gone:
@@ -102,6 +102,8 @@ def _write_meta(conn, session_id: str, path: str, st, sig: str, facts: SessionFa
          hashlib.sha256(sig.encode()).hexdigest()[:32], facts.agent, facts.continued_from,
          facts.continued_in),
     )
+    if facts.queued_prompts:
+        conn.execute("INSERT INTO session_queued_prompts VALUES (?,?)", (session_id, facts.queued_prompts))
     conn.executemany("INSERT INTO session_continuations VALUES (?,?,?)",
                      [(session_id, child, at) for child, at in facts.continuations])
     _write_fork(conn, session_id, st, facts)

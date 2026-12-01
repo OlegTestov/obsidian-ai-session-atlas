@@ -16,6 +16,24 @@ function fixture() {
   return page;
 }
 
+test("delivered mid-turn messages reconcile one pending send per transcript entry", () => {
+  const page = fixture();
+  const run = code => vm.runInContext(code, page);
+  run(`
+    var earlier = "2026-09-01T10:00:00Z", at = "2026-09-01T10:00:01Z";
+    var text = "Check " + "🧪".repeat(2200);
+    var turn = { id: "original", prompt: "Start here", prompt_at: earlier, timeline: [
+      { kind: "user", id: "steer", text: [...text].slice(0, 2000).join(""), text_len: 2206, images: 0, at },
+    ] };
+    showConversationSend("s", "first", { text, at, paths: [] });
+    showConversationSend("s", "second", { text, at, paths: [] });
+    reconcileConversationSends("s", [turn]);
+  `);
+  assert.equal(run('conversationSends.get("s").messages.size'), 1);
+  run('reconcileConversationSends("s", [turn])');
+  assert.equal(run('conversationSends.get("s").messages.size'), 1);
+});
+
 for (const includesCursor of [true, false]) {
   test(`Active polling keeps the continuation when it receives ${includesCursor ? "a rebuilt tail and" : "only"} the new prompt`, async () => {
     const page = fixture();
@@ -141,4 +159,20 @@ test("the omitted-work marker appears before the continuation in Dialogue and St
     assert.equal(run('feedTurn(tail, true, {}).children[0].textContent'), message);
     assert.equal(run('stepsTurn(tail, true, false, {}, "all").children[0].textContent'), message);
   }
+});
+
+test("the message omission marker counts steps between the kept reply and next message", () => {
+  const page = fixture();
+  page.I18N.setLang("en");
+  const labels = vm.runInContext(`
+    renderMarkdown = text => ({ textContent: text });
+    feedTurn({ prompt: "Root", reply: "Final reply", timeline: [
+      { kind: "reply" },
+      { kind: "omitted", messages: 2, steps: 3 },
+      { kind: "user", text: "Next kept message" },
+    ] }, true, {}).children.map(node => node.children[0]?.textContent || node.textContent)
+  `, page);
+  assert.deepEqual(Array.from(labels).filter(text => [
+    "Final reply", "2 earlier messages hidden · 3 steps hidden", "Next kept message",
+  ].includes(text)), ["Final reply", "2 earlier messages hidden · 3 steps hidden", "Next kept message"]);
 });

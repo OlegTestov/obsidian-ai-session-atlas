@@ -7,6 +7,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.23.1] - 2026-12-01
+
+### Added
+
+- Rename a workspace from its tab menu: right-click the workspace tab and choose Rename workspace.
+
+### Changed
+
+- The Conversation view shows the whole turn: every agent message in order, with the steps done between them, and the messages you send while the agent is working. This applies to Claude Code, Codex and OpenCode.
+- Your messages in the Conversation view start at the same edge as the agent's.
+- Choosing a grid size for the current workspace applies it at once. The workspace settings open only when the smaller grid would move sessions out.
+
+### Fixed
+
+- Messages sent while the agent is working count as prompts in search and on cards, without starting a new automatic classification.
+
 ## [2.23.0] - 2026-12-01
 
 ### Added

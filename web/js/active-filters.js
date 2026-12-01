@@ -87,7 +87,9 @@ function buildLayoutPicker() {
     closeFilters();
     const board = currentWorkspace();
     if (board) {
-      openWorkspaceEditor(board.id, {size});
+      // Ask only when the smaller grid would push sessions out; otherwise resize at once.
+      if (board.slots.slice(size.c * size.r).some(Boolean)) openWorkspaceEditor(board.id, {size});
+      else void resizeWorkspace(board, size).then(() => btn.focus({ preventScroll: true }));
       return;
     }
     layout[activeMode] = size;

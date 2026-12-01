@@ -375,6 +375,7 @@ def last_messages(path: str | None) -> dict:
                         continue      # first line of the window is cut; the last may be mid-write
                     if not isinstance(rec, dict):
                         continue
+                    rec = prompt_queue.delivered_prompt(rec) or rec
                     # Opus 5.5 writes notes between tool calls as thinking blocks with text:
                     # for a working session this is "what it is doing now".
                     if out["progress"] is None:
@@ -387,14 +388,17 @@ def last_messages(path: str | None) -> dict:
                         out["interrupted_at"] = rec.get("timestamp")
                     if not is_message(rec):
                         continue
-                    if out["last_at"] is None:
+                    if out["last_at"] is None or _as_datetime(rec["timestamp"]) > _as_datetime(out["last_at"]):
                         out["last_at"] = rec["timestamp"]
                     # Your message after Claude's last reply: Claude has not answered it yet.
                     if rec["type"] == "user" and out["prompt"] is None:
                         content = (rec.get("message") or {}).get("content")
                         out["prompt"] = prompt_text(content)
-                        out["prompt_at"] = rec["timestamp"]
                         out["prompt_images"] = _images_in(content)
+                    if out["prompt"] is not None:
+                        # The attachment keeps its typing time in Conversation. The card clock
+                        # is bounded by the utterances already visible before it.
+                        out["prompt_at"] = out["last_at"]
                     if rec["type"] == "assistant":
                         out["reply"] = _text_of((rec.get("message") or {}).get("content")).strip()
                         out["reply_at"] = rec["timestamp"]

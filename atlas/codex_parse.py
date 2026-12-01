@@ -99,6 +99,19 @@ def _diff_lines(change: dict) -> tuple[int, int]:
     return added, removed
 
 
+def _first_copy(waiting: dict, channel: str, text: str) -> bool:
+    other = waiting.setdefault("item" if channel == "event" else "event", {})
+    if count := other.get(text):
+        if count == 1:
+            del other[text]
+        else:
+            other[text] = count - 1
+        return False
+    mine = waiting.setdefault(channel, {})
+    mine[text] = mine.get(text, 0) + 1
+    return True
+
+
 class _Rollout:
     """Per-file reading state that does not belong in SessionFacts."""
 
@@ -143,19 +156,9 @@ class _Rollout:
         if not copied:
             _add_seen(self.facts.raw_files, path)
 
-    def _first_copy(self, what: str, channel: str, text: str) -> bool:
-        waiting = self.pending[what]
-        other = waiting.setdefault("item" if channel == "event" else "event", {})
-        if other.get(text):
-            other[text] -= 1
-            return False
-        mine = waiting.setdefault(channel, {})
-        mine[text] = mine.get(text, 0) + 1
-        return True
-
     def prompt(self, text: str, ts: str | None, channel: str) -> None:
         text = (text or "").strip()
-        if not text or not self._first_copy("prompt", channel, text):
+        if not text or not _first_copy(self.pending["prompt"], channel, text):
             return
         f = self.facts
         self.turn_skills = set()              # rollouts without turn ids: a prompt starts the turn
@@ -175,7 +178,7 @@ class _Rollout:
 
     def answer(self, text: str, channel: str) -> None:
         text = (text or "").strip()
-        if not text or not self._first_copy("answer", channel, text):
+        if not text or not _first_copy(self.pending["answer"], channel, text):
             return
         f = self.facts
         f.machine_turns += 1

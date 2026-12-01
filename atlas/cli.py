@@ -31,7 +31,7 @@ def _refresh(conn, args) -> None:
     """search and show refresh the index themselves: an agent must not read a stale catalog."""
     if getattr(args, "no_refresh", False):
         return
-    index.ensure_indexed(conn)
+    index.reindex_due(conn)
     stats = index.index_all(conn)
     if stats["errors"]:
         print(f"warning: {stats['errors']} files failed to parse", file=sys.stderr)
@@ -39,7 +39,8 @@ def _refresh(conn, args) -> None:
 
 def cmd_index(conn, args) -> int:
     # The server's background pass is this command: it also runs a full pass that is due.
-    stats = index.ensure_indexed(conn) or index.index_all(conn, full=args.full, paced=args.paced)
+    index.reindex_due(conn)
+    stats = index.index_all(conn, full=args.full, paced=args.paced)
     _emit(_envelope(conn, {"command": "index", "stats": stats}))
     return EXIT_OK
 

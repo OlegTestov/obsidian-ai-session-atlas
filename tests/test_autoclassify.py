@@ -4,8 +4,11 @@ from __future__ import annotations
 import calendar
 import time
 
-from atlas import autoclassify, db, index
-from tests.conftest import assistant_text, user_text
+import pytest
+
+from atlas import autoclassify, config, db, index, prompt_queue
+from tests.conftest import assistant_text, cx_agent, cx_meta, cx_user, rec, user_text
+from tests.test_full_conversation import queued
 
 OLD = "11111111-1111-1111-1111-111111111111"
 FRESH = "22222222-2222-2222-2222-222222222222"
@@ -83,6 +86,65 @@ def test_new_messages_bring_a_session_back(atlas_env, write_session):
                   session_id=DONE)
     index.index_all(conn, root=str(atlas_env["projects"]))
     assert DONE in [sid for sid, _ in autoclassify.candidates(conn, now=NOW)]
+
+
+@pytest.mark.parametrize("rename", [False, True])
+def test_claude_parser_upgrade_preserves_classification_signatures(
+        atlas_env, write_session, write_rollout, monkeypatch, rename):
+    root = str(atlas_env["projects"])
+    paths = {}
+    for sid in (OLD, DONE, FRESH):
+        paths[sid] = write_session("p", [user_text("Root", ts="2026-09-27T09:00:00.000Z"),
+                                         assistant_text("Working"), queued("Follow up")], session_id=sid)
+    tid = "019e0000-cccc-7000-8000-000000000003"
+    write_rollout([cx_meta(tid), cx_user("Codex root"), cx_agent("Reply")], thread_id=tid)
+    conn = db.connect()
+    with monkeypatch.context() as old:
+        old.setattr(prompt_queue, "delivered_prompt", lambda rec: None)
+        index.index_all(conn, root=root)
+    db.set_meta(conn, "config_fingerprint", config.index_fingerprint())
+    conn.execute("DELETE FROM meta WHERE key='claude_parser_revision'")
+    conn.execute("UPDATE parse_state SET version=4")
+    conn.commit()
+    Recorder()(conn, [OLD, DONE, FRESH, tid])
+    assert autoclassify.candidates(conn, now=NOW) == []
+    if rename:
+        with open(paths[OLD], "a") as fh:
+            fh.write(rec(type="custom-title", customTitle="Renamed", sessionId=OLD))
+    with open(paths[DONE], "a") as fh:
+        fh.write(queued("New mid-turn message"))
+    with open(paths[FRESH], "a") as fh:
+        fh.write(user_text("New turn", ts="2026-09-27T11:00:00.000Z"))
+    with monkeypatch.context() as scoped:
+        for kind in ("codex", "opencode"):
+            scoped.setattr(index.agents.adapter(kind), "discover",
+                           lambda *args: (_ for _ in ()).throw(AssertionError("unrelated parser")))
+        stats = index.ensure_indexed(conn, root=root)
+    assert stats and stats["errors"] == 0 and stats["full"] == 3
+    assert dict(autoclassify.candidates(conn, now=NOW)) == {FRESH: "2:1"}
+    assert conn.execute("SELECT human_turns FROM sessions WHERE session_id=?", (DONE,)).fetchone()[0] == 3
+    if rename:
+        assert conn.execute("SELECT title FROM sessions WHERE session_id=?", (OLD,)).fetchone()[0] == "Renamed"
+    assert index.ensure_indexed(conn, root=root) is None
+
+
+def test_appended_mid_turn_message_keeps_classification_signature(atlas_env, write_session):
+    root = str(atlas_env["projects"])
+    path = write_session("p", [user_text("Root"), assistant_text("Working"), queued("Follow up")],
+                         session_id=OLD)
+    conn = db.connect()
+    index.index_all(conn, root=root)
+    Recorder()(conn, [OLD])
+    assert autoclassify.candidates(conn, now=NOW) == []
+    with open(path, "a") as fh:
+        fh.write(queued("Another steer"))
+    assert index.index_all(conn, root=root)["tail"] == 1
+    assert conn.execute("SELECT human_turns FROM sessions WHERE session_id=?", (OLD,)).fetchone()[0] == 3
+    assert autoclassify.candidates(conn, now=NOW) == []
+    with open(path, "a") as fh:
+        fh.write(user_text("New turn", ts="2026-09-27T11:00:00.000Z"))
+    assert index.index_all(conn, root=root)["tail"] == 1
+    assert autoclassify.candidates(conn, now=NOW) == [(OLD, "2:1")]
 
 
 def test_hourly_run_classifies_summarizes_and_marks(atlas_env, write_session):

@@ -134,6 +134,8 @@ def test_without_settings_nothing_personal_is_assumed(tmp_path):
     assert resolve.resolve_sensitivity([os.path.join(HOME, "Notes/Personal")], []) == resolve.UNCLASSIFIED
 
 
-def test_project_domain_rules_keep_their_own_keys():
+def test_project_domain_rules_keep_their_own_keys(tmp_path, monkeypatch):
     """The "project → domain" map is empty by default; user keys must not get lost."""
-    assert resolve.resolve_domains([], [os.path.join(HOME, ".claude/skills/x/SKILL.md")]) == ["tools"]
+    claude = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude))
+    assert resolve.resolve_domains([], [str(claude / "skills/x/SKILL.md")]) == ["tools"]

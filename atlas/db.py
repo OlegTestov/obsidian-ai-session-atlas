@@ -23,7 +23,7 @@ DERIVED = (
     "sources", "sessions", "session_projects", "session_files",
     "session_links", "session_tickets", "session_domains", "fts", "fts_paths", "parse_state",
     "activity", "session_continuations", "session_forks", "fts_rows", "fts_guard", "index_costs", "opencode_details",
-    "opencode_answer_times",
+    "opencode_answer_times", "session_queued_prompts",
 )
 
 SCHEMA = """
@@ -80,6 +80,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   agent            TEXT NOT NULL DEFAULT 'claude',
   continued_from   TEXT,
   continued_in     TEXT
+);
+
+-- Delivered mid-turn prompts still count in sessions.human_turns.
+CREATE TABLE IF NOT EXISTS session_queued_prompts (
+  session_id TEXT PRIMARY KEY,
+  count      INTEGER NOT NULL
 );
 
 -- A parked conversation goes on in a background job's transcript (atlas/parse.py): the parent's

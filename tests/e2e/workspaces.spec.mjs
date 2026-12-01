@@ -5,12 +5,12 @@ import { api, expect, ids, run, test, pickCardView } from "./fixtures.mjs";
 const copy = {
   en: { all:"All sessions", manager:"Workspaces", manage:"Manage workspaces", edit:"Edit workspace",
     create:"Create", name:"Name", add:"New workspace", undo:"Undo", redo:"Redo", confirm:"Swap sessions", swap:"Swap these sessions?",
-    resize:"Edit", released:"Unassigned", remove:"Return to Unassigned", removeBoard:"Delete workspace",
+    resize:"Edit", released:"Unassigned", remove:"Return to Unassigned", removeBoard:"Delete workspace", renameBoard:"Rename workspace",
     deleteAsk:"Delete this workspace?", group:"Sessions to add", full:/is full/ },
   ru: { all:"Все сессии", manager:"Воркспейсы", manage:"Настроить воркспейсы", edit:"Настройка воркспейса",
     create:"Создать", name:"Название", add:"Новый воркспейс", undo:"Отменить", redo:"Повторить", confirm:"Поменять местами",
     swap:"Поменять сессии местами?", resize:"Настроить", released:"Без воркспейса", remove:"Вернуть в «Без воркспейса»",
-    removeBoard:"Удалить воркспейс", deleteAsk:"Удалить воркспейс?", group:"Сессии для добавления", full:/нет места/ },
+    removeBoard:"Удалить воркспейс", renameBoard:"Переименовать воркспейс", deleteAsk:"Удалить воркспейс?", group:"Сессии для добавления", full:/нет места/ },
 };
 
 const action = (root, name) => root.getByRole("button", { name, exact:true });
@@ -88,13 +88,38 @@ test("the workspace tab menu asks before deleting and keeps its sessions", async
   };
   expect(await remove.evaluate(typography)).toEqual(await tab.evaluate(typography));
   const size = await remove.evaluate(button => {
-    const label = document.createRange();
-    label.selectNodeContents(button);
+    const widths = [...button.parentElement.querySelectorAll("button")].map(item => {
+      const label = document.createRange();
+      label.selectNodeContents(item);
+      return label.getBoundingClientRect().width;
+    });
     const menuRect = button.parentElement.getBoundingClientRect();
-    return {width:menuRect.width, height:menuRect.height, label:label.getBoundingClientRect().width};
+    return {width:menuRect.width, height:menuRect.height, label:Math.max(...widths)};
   });
   expect(size.width).toBeLessThanOrEqual(size.label + 28);
-  expect(size.height).toBeLessThanOrEqual(32);
+  expect(size.height).toBeLessThanOrEqual(60);
+  const rename = menu.getByRole("menuitem", {name:words.renameBoard});
+  await expect(menu.getByRole("menuitem")).toHaveText([words.renameBoard, words.removeBoard]);
+  await expect(rename).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(rename).toBeFocused();
+  await rename.click();
+  const renaming = page.getByRole("dialog", {name:words.renameBoard});
+  const field = renaming.getByRole("textbox");
+  await expect(field).toHaveValue("To review");
+  await field.fill("  Reviewed  ");
+  await field.press("Enter");
+  await expect(renaming).toHaveCount(0);
+  await expect(boardButton(page,"Reviewed")).toBeVisible();
+  expect((await page.evaluate(() => window.api("/api/workspaces"))).boards.map(b => b.name)).toContain("Reviewed");
+  await boardButton(page,"Reviewed").click({button:"right"});
+  await page.getByRole("menu", {name:"Reviewed"}).getByRole("menuitem", {name:words.renameBoard}).click();
+  await renaming.getByRole("textbox").fill("To review");
+  await renaming.getByRole("button", {name:lang === "ru" ? "Сохранить" : "Save",exact:true}).click();
+  await expect(tab).toBeVisible();
+  await tab.click({button:"right"});
   await remove.click();
   await expect(confirm).toContainText("To review");
   const cancel = confirm.getByRole("button", {name:lang === "ru" ? "Отмена" : "Cancel",exact:true});
@@ -144,6 +169,35 @@ test("long session titles and project lists fit their unassigned rows", async ({
   await list.hover();
   await page.mouse.wheel(0,480);
   await expect.poll(() => list.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+});
+
+test("the grid picker resizes a workspace at once unless sessions would be pushed out", async ({page,open,lang}) => {
+  const words = copy[lang];
+  await open("active");
+  await create(page,words,"Picker","3 × 2");
+  await page.evaluate(async sid => {
+    const layout = await window.api("/api/workspaces");
+    await window.commitWorkspaceOps([{op:"assign",changes:[{
+      board:layout.boards.find(b => b.name === "Picker").id,index:1,expect:null,value:{new:{session:sid}},
+    }]}]);
+  }, ids.claudeLive);
+  const trigger = page.locator(".lay-btn");
+  const editor = page.getByRole("dialog", {name:lang === "ru" ? "Настройка воркспейса" : "Edit workspace"});
+  await trigger.click();
+  await page.locator(".lay-grid").getByRole("button", {name:"2 × 1", exact:true}).click();
+  await expect(editor).toHaveCount(0);
+  await expect(trigger).toHaveText("2×1");
+  await expect(page.locator(".workspace-grid > [data-workspace-slot]")).toHaveCount(2);
+  await expect(card(page,ids.claudeLive)).toBeVisible();
+  const saved = await page.evaluate(() => window.api("/api/workspaces"));
+  const board = saved.boards.find(b => b.name === "Picker");
+  expect([board.columns, board.rows]).toEqual([2, 1]);
+  await trigger.click();
+  await page.locator(".lay-grid").getByRole("button", {name:"1 × 1", exact:true}).click();
+  await expect(editor).toBeVisible();
+  await expect(editor).toContainText("Make the login retry back off.");
+  await action(editor,lang === "ru" ? "Отмена" : "Cancel").click();
+  await expect(trigger).toHaveText("2×1");
 });
 
 test("workspaces keep numbered slots through status changes, mode switches and reload", async ({page,open,lang,t}) => {

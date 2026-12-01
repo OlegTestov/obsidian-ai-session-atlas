@@ -89,8 +89,11 @@
     // Match the text the terminal receives. An earlier turn may have had the same text.
     // eslint-disable-next-line no-control-regex -- the terminal strips control characters
     const text = sent.text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim();
+    const prompt = turn.prompt || "";
+    const matchesText = prompt.trim() === text || (turn.prompt_len > 0 && prompt.length > 0 && text.startsWith(prompt)
+      && [...text].length === turn.prompt_len);
     return Date.parse(turn.prompt_at) >= Date.parse(sent.at)
-      && (turn.prompt || "").trim() === text && (turn.images || 0) === sent.paths.length;
+      && matchesText && (turn.images || 0) === sent.paths.length;
   }
 
   // Where a message just sent from the card is until the transcript shows it: queued (typed

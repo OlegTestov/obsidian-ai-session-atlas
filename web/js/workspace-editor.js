@@ -1,5 +1,5 @@
 // The workspace manager edits the same fixed slots rendered by Active.
-/* exported workspaceFromGroup, bindWorkspaceTabMenu -- used by Active and the tab host */
+/* exported workspaceFromGroup, bindWorkspaceTabMenu, resizeWorkspace -- used by Active and the tab host */
 let workspaceGroupRequest = null;
 
 function workspaceAction(label, run, className) {
@@ -48,6 +48,57 @@ function confirmWorkspaceDeletion(board, {generation = workspaceState.generation
     });
 }
 
+function renameWorkspace(board, {generation = workspaceState.generation, done} = {}) {
+  board = workspaceBoard(board.id) || board;
+  const dialog = workspaceModal(workspaceText("rename"), "ws-editor");
+  const form = el("form", "ws-editor-form");
+  const label = el("label", "ws-label", workspaceText("name"));
+  const name = el("input");
+  name.required = true;
+  name.maxLength = 80;
+  name.value = board.name;
+  label.append(name);
+  const note = el("p", "ws-meta");
+  note.setAttribute("role", "status");
+  const save = el("button", "primary", i18n("common.save"));
+  save.type = "submit";
+  const actions = el("div", "ws-dialog-actions");
+  actions.append(workspaceAction(i18n("common.cancel"), () => dialog.close()), save);
+  form.append(label, note, actions);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const title = name.value.trim();
+    if (!title) { name.focus(); return; }
+    if (title === board.name) { dialog.close(); return; }
+    save.disabled = true;
+    try {
+      await recordWorkspaceOps([{op:"rename",board:board.id,name:title,from:board.name}], generation);
+      dialog.close();
+      done?.();
+    } catch (error) {
+      note.textContent = error.status === 409 || error.status === 410 ? workspaceText("reviewAgain") : error.message;
+      if (error.status === 409 || error.status === 410) {
+        board = workspaceBoard(board.id) || board;
+        generation = workspaceState.generation;
+      }
+      save.disabled = workspaceState.skew;
+    }
+  });
+  dialog.append(form);
+  dialog.showModal();
+  name.focus();
+  name.select();
+}
+
+async function resizeWorkspace(board, size) {
+  if (workspaceState.skew || (board.columns === size.c && board.rows === size.r)) return;
+  try {
+    await recordWorkspaceOps(draftWorkspaceOps(board, board.name, size, [], new Map()), workspaceState.generation);
+  } catch (error) {
+    workspaceNotice(error.message);
+  }
+}
+
 function bindWorkspaceTabMenu(tab, board) {
   tab.setAttribute("aria-haspopup", "menu");
   const open = event => {
@@ -59,20 +110,40 @@ function bindWorkspaceTabMenu(tab, board) {
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", board.name);
     menu.toggleAttribute("data-current-tab", tab.getAttribute("aria-current") === "page");
+    const refocus = () => $("#workspace-tabs [aria-current='page']")?.focus({preventScroll:true});
+    const rename = workspaceButton("rename", () => {
+      menu.hidePopover();
+      renameWorkspace(board, {done:refocus});
+    });
+    rename.disabled = workspaceState.skew;
+    rename.setAttribute("role", "menuitem");
     const remove = workspaceButton("delete", () => {
       menu.hidePopover();
       confirmWorkspaceDeletion(board, {
-        removed: () => $("#workspace-tabs [aria-current='page']")?.focus({preventScroll:true}),
+        removed: refocus,
       });
-    });
+    }, "ws-menu-delete");
     remove.disabled = workspaceState.skew;
     remove.setAttribute("role", "menuitem");
-    menu.append(remove);
+    menu.append(rename, remove);
+    const items = [rename, remove];
     const outside = new AbortController();
     document.addEventListener("pointerdown", click => {
       if (!menu.contains(click.target)) menu.hidePopover();
     }, {capture:true, signal:outside.signal});
     menu.addEventListener("keydown", key => {
+      const step = {ArrowDown:1, ArrowUp:-1}[key.key];
+      if (step) {
+        key.preventDefault();
+        const at = items.indexOf(document.activeElement);
+        items[(at + step + items.length) % items.length].focus({preventScroll:true});
+        return;
+      }
+      if (key.key === "Home" || key.key === "End") {
+        key.preventDefault();
+        items[key.key === "Home" ? 0 : items.length - 1].focus({preventScroll:true});
+        return;
+      }
       if (key.key !== "Escape" && key.key !== "Tab") return;
       if (key.key === "Escape") key.preventDefault();
       menu.hidePopover();
@@ -91,7 +162,7 @@ function bindWorkspaceTabMenu(tab, board) {
     const y = event.type === "contextmenu" ? event.clientY : bottom;
     menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;
     menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - menu.offsetHeight - 4))}px`;
-    remove.focus({preventScroll:true});
+    rename.focus({preventScroll:true});
   };
   tab.addEventListener("contextmenu", open);
   tab.addEventListener("keydown", event => {

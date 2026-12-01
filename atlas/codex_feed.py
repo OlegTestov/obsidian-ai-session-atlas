@@ -31,6 +31,27 @@ _GOAL_CONTINUATION = "Continue working toward the active thread goal."
 _EXIT = re.compile(r"Process exited with code (-?\d+)")
 INTERRUPTED = "[Request interrupted by user]"
 ERROR_TAIL = 400
+TASK_MARKS = (b'"task_started"', b'"task_complete"', b'"turn_aborted"', b'"session_meta"')
+START_CONTEXT_MARKS = (
+    *TASK_MARKS,
+    b'"user_message"', b'"UserMessage"', b'"agent_message"', b'"AgentMessage"', b'"exec_command_end"',
+    b'"patch_apply_end"', b'"CommandExecution"', b'"FileChange"', b'"function_call"',
+    b'"custom_tool_call"', b'"web_search_call"',
+)
+
+
+def task_boundary(rec):
+    payload = rec.get("payload")
+    if rec.get("type") == "session_meta":
+        return "end"
+    if rec.get("type") != "event_msg" or not isinstance(payload, dict):
+        return None
+    kind = payload.get("type")
+    if kind == "task_started" and payload.get("turn_id"):
+        return "start"
+    if kind in ("task_started", "task_complete", "turn_aborted"):
+        return "end"
+    return None
 
 def _goal_continuation(payload: dict) -> bool:
     if payload.get("role") != "user" or not isinstance(payload.get("content"), list):
@@ -106,20 +127,42 @@ def _failure(code, output) -> str | None:
 class Converter:
     """Rollout records in file order → Claude-shaped records. One instance per window."""
 
-    def __init__(self) -> None:
+    def __init__(self, continued_task=None) -> None:
         self.calls: set[str] = set()          # call ids whose start is already emitted
         self.ended: set[str] = set()
-        self.last = {"user": None, "assistant": None}   # dedupe the event and item copies
+        self.pending = {"user": {}, "assistant": {}}
+        self.last_reply = None
+        self.task_has_prompt = None
+        self.prompt_before_start = False
+        self.continued_task = continued_task
 
-    def _text(self, role: str, ts, text: str, images: int = 0) -> list[dict]:
+    def _text(self, role: str, ts, text: str, images: int = 0, *, channel="event") -> list[dict]:
         text = (text or "").strip()
-        if (not text and not images) or self.last[role] == text:
+        if not text and not images:
             return []
-        self.last[role] = text
-        self.last["assistant" if role == "user" else "user"] = None   # a real repeat comes after a reply
+        if channel != "complete" and not codex_parse._first_copy(self.pending[role], channel, text):
+            return []
         if role == "user":
             blocks = [{"type": "text", "text": text}] + [{"type": "image"}] * images
-            return [_user(ts, blocks)]
+            record = _user(ts, blocks)
+            if self.continued_task is not None:
+                self.task_has_prompt = True if self.continued_task() else None
+                self.continued_task = None
+            from .active import is_message
+            if is_message(record):
+                if self.task_has_prompt:
+                    record["mid_turn"] = True
+                else:
+                    self.pending["assistant"].clear()
+                if self.task_has_prompt is None:
+                    self.prompt_before_start = True
+                else:
+                    self.task_has_prompt = True
+            self.last_reply = None
+            return [record]
+        if self.task_has_prompt is None:
+            self.pending["user"].clear()      # legacy rollouts start their next turn at the prompt
+        self.last_reply = text
         return [_assistant(ts, [{"type": "text", "text": text}])]
 
     def _end(self, ts, call_id, error) -> list[dict]:
@@ -153,7 +196,8 @@ class Converter:
         if kind == "agent_message":
             return self._text("assistant", ts, p.get("message"))
         if kind == "task_complete":
-            return self._text("assistant", ts, p.get("last_agent_message"))
+            text = (p.get("last_agent_message") or "").strip()
+            return [] if text == self.last_reply else self._text("assistant", ts, text, channel="complete")
         if kind == "turn_aborted":
             return [_user(ts, INTERRUPTED)]
         if kind == "exec_command_end":
@@ -171,7 +215,8 @@ class Converter:
             role = "user" if itype == "UserMessage" else "assistant"
             content = item.get("content") if isinstance(item.get("content"), list) else []
             images = sum(1 for b in content if isinstance(b, dict) and str(b.get("type", "")).lower() != "text")
-            return self._text(role, ts, codex_parse._texts(content, "text"), images if role == "user" else 0)
+            return self._text(role, ts, codex_parse._texts(content, "text"), images if role == "user" else 0,
+                              channel="item")
         end = _ts(p.get("completed_at_ms")) or ts
         if itype == "CommandExecution":
             return self._shell(_ts(p.get("started_at_ms")) or end, end, str(item.get("id") or f"c{ts}"),
@@ -219,16 +264,35 @@ class Converter:
     def convert(self, rec: dict) -> list[dict]:
         ts = rec.get("timestamp") if isinstance(rec.get("timestamp"), str) else None
         p = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
+        if boundary := task_boundary(rec):
+            self.continued_task = None
+            self.task_has_prompt = self.prompt_before_start if boundary == "start" else None
+            self.prompt_before_start = False
+            if boundary == "start":
+                self.last_reply = None
+            else:
+                self.pending["user"].clear()
+                self.pending["assistant"].clear()
         if rec.get("type") == "event_msg":
-            return self.event(ts, p)
-        if rec.get("type") == "response_item":
-            return self.response(ts, p)
-        return []
+            records = self.event(ts, p)
+        elif rec.get("type") == "response_item":
+            records = self.response(ts, p)
+        else:
+            records = []
+        if any(record["type"] == "assistant" for record in records):
+            self.prompt_before_start = False
+        return records
 
 
-def records(lines: list[bytes]) -> list[dict]:
+def records(lines: list[bytes], continued_task=None, *, first_prompt=None) -> list[dict]:
     """Raw rollout lines (the window's first, cut line already dropped) → Claude-shaped records."""
-    conv = Converter()
+    conv = Converter(continued_task)
+    if first_prompt is not None:
+        from .active import prompt_text
+
+        text = prompt_text(first_prompt["message"]["content"])
+        codex_parse._first_copy(conv.pending["user"], first_prompt["codex_copy_channel"], text)
+        conv.prompt_before_start = True
     out: list[dict] = []
     for raw in lines:
         if not raw or _keep_feed_record(raw) is None:
@@ -252,7 +316,28 @@ def prompt_record(rec: dict) -> dict | None:
     item = payload.get("item")
     if kind == "user_message" or (kind == "item_completed" and isinstance(item, dict)
                                   and item.get("type") == "UserMessage"):
-        return next((record for record in Converter().convert(rec) if is_message(record)), None)
+        for record in Converter().convert(rec):
+            if is_message(record):
+                record["codex_copy_channel"] = "event" if kind == "user_message" else "item"
+                return record
+    return None
+
+
+def before_task_start(rec: dict) -> tuple[str, str] | bool | None:
+    """Identify a pending prompt copy or a boundary that ends the lookback."""
+    from .active import is_message, prompt_text
+
+    if task_boundary(rec):
+        return True
+    records = Converter().convert(rec)
+    if not records:
+        return None
+    record = records[0]
+    if record["type"] == "assistant":
+        return True
+    if is_message(record):
+        channel = "item" if rec["payload"].get("type") == "item_completed" else "event"
+        return channel, prompt_text(record["message"]["content"])
     return None
 
 

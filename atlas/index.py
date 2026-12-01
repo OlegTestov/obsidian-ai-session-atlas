@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from . import agents, codex_parse, codex_rollouts, config, costs, db, paths, search_rows, store
 
 PROJECTS_ROOT = os.environ.get("ATLAS_PROJECTS_ROOT", os.path.join(paths.claude_dir(), "projects"))
+CLAUDE_PARSER_REVISION = "claude_parser_revision"
 
 
 def codex_home() -> str:
@@ -130,7 +131,8 @@ def _reread_newly_priced(conn: sqlite3.Connection) -> None:
              f"GROUP BY session_id ORDER BY MAX(ts) DESC LIMIT {int(REPRICE_BATCH)}")
     with search_rows.writing(conn):      # a write outside the marker would look like an old indexer's
         conn.execute(f"UPDATE sources SET sig = NULL WHERE sig IS NOT NULL AND session_id IN ({stale})", models)
-        conn.execute(f"DELETE FROM parse_state WHERE session_id IN ({stale})", models)
+        conn.execute(f"DELETE FROM parse_state WHERE version=? AND session_id IN ({stale})",
+                     [store.STATE_VERSION, *models])
     conn.commit()
 
 
@@ -227,14 +229,20 @@ def index_all(conn: sqlite3.Connection, root: str = PROJECTS_ROOT,
             recovery, generation = conn.execute(
                 "SELECT recovery,generation FROM fts_guard WHERE id=1").fetchone()
         conn.commit()
-        full = full or bool(recovery)
+        settings_stale = db.get_meta(conn, "needs_reindex") == "1"
+        claude_upgrade = db.get_meta(conn, CLAUDE_PARSER_REVISION) != str(store.STATE_VERSION)
+        full = full or bool(recovery) or settings_stale
         # Recheck the flag under the lock: another process may have rebuilt while we waited.
-        if only_if_flagged and not recovery and db.get_meta(conn, "needs_reindex") != "1":
+        if only_if_flagged and not full and not claude_upgrade:
             return stats
+        parser_only = only_if_flagged and not full
         home = codex_root or codex_home()
         passes = []
         incomplete = set()
         for kind in agents.all():
+            if parser_only and kind != agents.CLAUDE:
+                incomplete.add(kind)
+                continue
             adapter = agents.adapter(kind)
             try:
                 status, refs = adapter.discover(root, home)
@@ -246,19 +254,22 @@ def index_all(conn: sqlite3.Connection, root: str = PROJECTS_ROOT,
             if status != "complete":
                 incomplete.add(kind)
                 continue
-            passes.append((adapter, refs))
+            passes.append((kind, adapter, refs))
 
-        # Repricing works by session_id, which can name sources owned by different agents.
         if not incomplete:
             _reread_newly_priced(conn)
-        _reread_copies_once(conn, incomplete)
+        if not parser_only:
+            _reread_copies_once(conn, incomplete)
         known = {r["path"]: r for r in conn.execute("SELECT * FROM sources")}
         protected, owners = _protected_sources(conn, incomplete)
         present = set()
-        passes.sort(key=lambda item: any(ref.agent == agents.OPENCODE for ref in item[1]))
-        for adapter, refs in passes:
-            getattr(adapter, "_index_refs", _index_refs)(
-                conn, refs, home, known, present, stats, full, paced, protected)
+        passes.sort(key=lambda item: item[0] == agents.OPENCODE)
+        for _, adapter, refs in passes:
+            run = getattr(adapter, "_index_refs", _index_refs)
+            run(conn, refs, home, known, present, stats, full, paced, protected)
+        if claude_upgrade:
+            # Subsequent passes retry old checkpoints without scheduling another upgrade.
+            db.set_meta(conn, CLAUDE_PARSER_REVISION, str(store.STATE_VERSION))
 
         for path, row in known.items():
             if path not in present and row["session_id"] not in protected \
@@ -272,8 +283,9 @@ def index_all(conn: sqlite3.Connection, root: str = PROJECTS_ROOT,
                     conn.execute("DELETE FROM sources WHERE path=?", (path,))
                 stats["removed"] += 1
         # Older indexers can delete the catalog row without knowing about its answer timestamp.
-        conn.execute("DELETE FROM opencode_answer_times WHERE NOT EXISTS ("
-                     "SELECT 1 FROM sessions WHERE sessions.session_id=opencode_answer_times.session_id)")
+        if not parser_only:
+            conn.execute("DELETE FROM opencode_answer_times WHERE NOT EXISTS ("
+                         "SELECT 1 FROM sessions WHERE sessions.session_id=opencode_answer_times.session_id)")
         db.set_meta(conn, "indexed_through", _now())
         with search_rows.writing(conn):
             if full and not incomplete:
@@ -363,7 +375,8 @@ def _retry_full(conn: sqlite3.Connection, path: str) -> None:
         row = conn.execute("SELECT session_id FROM sources WHERE path=?", (path,)).fetchone()
         if row:
             conn.execute("UPDATE sources SET sig=NULL WHERE path=?", (path,))
-            conn.execute("DELETE FROM parse_state WHERE session_id=?", (row["session_id"],))
+            conn.execute("DELETE FROM parse_state WHERE session_id=? AND version=?",
+                         (row["session_id"], store.STATE_VERSION))
     conn.commit()
 
 
@@ -392,20 +405,21 @@ def _relink_continuations(conn: sqlite3.Connection, stats: dict) -> None:
 
 def reindex_due(conn: sqlite3.Connection) -> bool:
     """A schema change empties the derived tables; a change to settings the index depends on
-    (projects, path domains, tickets) makes them stale. Either way a full pass is due."""
+    (projects, path domains, tickets) makes them stale. Parser revisions can refresh just their agent."""
     fingerprint = config.index_fingerprint()
     if db.get_meta(conn, "config_fingerprint") != fingerprint:
         db.set_meta(conn, "config_fingerprint", fingerprint)
         db.set_meta(conn, "needs_reindex", "1")
         conn.commit()
-    return db.get_meta(conn, "needs_reindex") == "1" or search_rows.pending(conn)
+    return (db.get_meta(conn, "needs_reindex") == "1" or search_rows.pending(conn)
+            or db.get_meta(conn, CLAUDE_PARSER_REVISION) != str(store.STATE_VERSION))
 
 
 def ensure_indexed(conn: sqlite3.Connection, root: str = PROJECTS_ROOT) -> dict | None:
-    """Runs the due full pass in this process; the server leaves it to a background pass instead."""
+    """Runs the due pass in this process; the server leaves it to a background pass instead."""
     if not reindex_due(conn):
         return None
-    return index_all(conn, root=root, full=True, only_if_flagged=True)
+    return index_all(conn, root=root, only_if_flagged=True)
 
 
 def index_age_seconds(conn: sqlite3.Connection) -> float | None:

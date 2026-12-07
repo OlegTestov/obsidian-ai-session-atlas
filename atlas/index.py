@@ -27,9 +27,9 @@ def _now() -> str:
 
 
 @contextmanager
-def writer_lock():
+def writer_lock(home=None):
     """Inter-process lock: manual index, CLI refresh and the server timer never write at once."""
-    path = os.path.join(db.atlas_home(), "index.lock")
+    path = os.path.join(db.atlas_home() if home is None else home, "index.lock")
     with open(path, "w") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         try:

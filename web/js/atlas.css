@@ -251,6 +251,8 @@ aside{border-right:1px solid var(--line);display:flex;flex-direction:column;min-
 #chips{flex:0 0 auto;padding:9px 14px;border-bottom:1px solid var(--line);display:flex;
   gap:6px;flex-wrap:wrap;align-items:center;background:var(--panel)}
 #list{flex:1 1 auto;overflow-y:auto}
+/* A list still loading for the current query fades after a short delay, so fast answers do not flicker. */
+#list.loading{opacity:.55;cursor:progress;transition:opacity .15s ease .2s}
 h1{font-size:15px;margin:0 0 12px;letter-spacing:-.01em;display:flex;align-items:center;gap:7px}
 #help-btn{border-radius:50%;width:20px;height:20px;padding:0;font-size:12px;line-height:1;
   color:var(--dim);display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}

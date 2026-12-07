@@ -55,7 +55,7 @@ runs a small Python server on `127.0.0.1`. Atlas's optional AI features send dat
   or select the session and then the slot. You can swap occupied slots, return a session to
   **Unassigned**, and create a workspace from a tab group. **+ Session** fills the first free slot
   in the current workspace or opens the session in **All sessions** if the workspace is full.
-  If `workspaces.json.bak` exists, Atlas restores the layout when `workspaces.json` is deleted. To reset layouts, delete the workspaces via **Manage workspaces** or close Obsidian and remove both files.
+  Layouts are kept in `workspaces-v2.json` in the plugin's data folder, with a backup copy `workspaces-v2.json.bak`. If the main file is damaged or deleted, Atlas restores the layout from the backup and says so. To reset layouts, delete the workspaces via **Manage workspaces**, or close Obsidian and remove both files. Also remove `workspaces.json` and `workspaces.json.bak` if they are there: Atlas imports these older files when the new ones are missing.
 - **Statistics.** Tokens, active time, cost at API prices and cache hit rate over a period, broken
   down by agent (Claude Code, Codex, OpenCode), model, category, topic, session, tool, skill and
   subagent, plus a weekly rhythm heatmap. Claude Code replies are priced at Anthropic API prices,
@@ -549,6 +549,9 @@ created with permissions that only your user can read. It contains:
 | `uploads/` | Images attached to replies; removed after 7 days |
 | `handoffs/`, `payloads/`, `runner/` | AI feature output, previews of sent text, the working folder of `claude -p` |
 | `rate-limits.json` | Subscription limits, when the status line is enabled |
+
+While the catalog server is in use, it checks the search index every six hours and repairs confirmed damage automatically.
+`search-journal.jsonl` records check results and index writes with session IDs and row counts. It contains no session text.
 
 Plugin settings (language, agents, notifications) are stored by Obsidian in
 `<vault>/.obsidian/plugins/session-atlas/data.json`. Obsidian saves OpenCode terminal tabs with its

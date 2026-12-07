@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from contextlib import suppress
 from itertools import count
 from typing import NamedTuple
 
@@ -50,6 +51,18 @@ def numbering(title: str, bases: set[str]) -> tuple[str, int]:
 
 
 def numbers(conn: sqlite3.Connection) -> dict[str, ForkTitle]:
+    """Cached per connection until any write: a list of 60 rows asked for it 60 times (1.4 s)."""
+    token = (conn.execute("PRAGMA data_version").fetchone()[0], conn.total_changes)
+    cached = getattr(conn, "_fork_numbers", None)
+    if cached is not None and cached[0] == token:
+        return cached[1]
+    result = _numbers(conn)
+    with suppress(AttributeError):      # a plain sqlite3.Connection has no attributes: it recomputes
+        conn._fork_numbers = (token, result)
+    return result
+
+
+def _numbers(conn: sqlite3.Connection) -> dict[str, ForkTitle]:
     """The display base and number of each same-title copy; the source of a family has none.
 
     Copies of one source with the same title are one family, and so is the source while its title

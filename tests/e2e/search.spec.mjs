@@ -299,3 +299,40 @@ test("search dialogue retries the initial failure and ignores a response for a c
   await expect(page.locator(".catalog-feed-body .fturn")).toHaveCount(2);
   await expect(page.locator("#card")).not.toContainText("STALE_CARD_MESSAGE");
 });
+
+test("live search: an emptied box drops the search at once, Enter skips the typing pause", async ({ page, open }) => {
+  const word = PHRASES.codexOnly.split(" ")[0];
+  let delay = 0;
+  await page.route("**/api/sessions*", async r => {
+    if (delay) await new Promise(done => setTimeout(done, delay));
+    await r.continue();
+  });
+  await open("search");
+  const all = await list(page).count();
+  const chip = page.locator("#chips .chip", { hasText: word });
+
+  // Typing waits for a pause: no request for the word goes out mid-typing.
+  const early = page.waitForRequest(r => r.url().includes(`q=${word}`), { timeout: 150 }).catch(() => null);
+  await page.locator("#q").fill(word);
+  expect(await early).toBeNull();
+  await expect(page.locator("#list")).toHaveAttribute("data-q", word);
+  await expect(chip).toHaveCount(1);
+
+  // A slow answer: the chip goes the moment the box is emptied and the list shows it is loading.
+  delay = 1500;
+  await page.locator("#q").fill("");
+  await expect(chip).toHaveCount(0, { timeout: 300 });
+  await expect(page.locator("#qplan")).toBeEmpty();
+  await expect(page.locator("#list")).toHaveClass(/loading/);
+  await expect(page.locator("#list")).toHaveAttribute("data-q", "");
+  await expect(page.locator("#list")).not.toHaveClass(/loading/);
+  await expect(list(page)).toHaveCount(all);
+
+  // Enter sends the query without waiting for the pause.
+  delay = 0;
+  await page.locator("#q").fill(word);
+  const sent = page.waitForRequest(r => r.url().includes(`q=${word}`), { timeout: 120 });
+  await page.locator("#q").press("Enter");
+  await sent;
+  await expect(page.locator("#list")).toHaveAttribute("data-q", word);
+});

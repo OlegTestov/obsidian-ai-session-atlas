@@ -4,6 +4,8 @@ from __future__ import annotations
 import sqlite3
 from contextlib import contextmanager
 
+from . import search_journal
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS fts_rows (
   index_name TEXT NOT NULL, row_id INTEGER NOT NULL,
@@ -52,6 +54,10 @@ def backfill(conn: sqlite3.Connection) -> None:
 def repair(conn: sqlite3.Connection) -> None:
     """Only a legacy write/migration scans FTS. Never trust the old mapping to repair itself."""
     backfill(conn)
+    if isinstance(conn, search_journal.Connection):
+        counts = conn.execute("SELECT session_id, count(*) FROM fts_rows WHERE session_id NOT IN "
+                              "(SELECT session_id FROM sessions) GROUP BY session_id")
+        conn.fts_writes.extend(search_journal.Write("repair", sid, count) for sid, count in counts)
     for table in ("fts", "fts_paths"):
         conn.execute(f"DELETE FROM {table} WHERE rowid IN "
                      "(SELECT row_id FROM fts_rows WHERE index_name=? AND session_id NOT IN "
@@ -62,7 +68,33 @@ def repair(conn: sqlite3.Connection) -> None:
 
 
 @contextmanager
-def writing(conn: sqlite3.Connection):
+def writing(conn: sqlite3.Connection, *, op=None, session_id=None):
+    if not isinstance(conn, search_journal.Connection):
+        with _managed_write(conn):
+            yield
+        return
+    if not conn.in_transaction:
+        conn.fts_writes.clear()
+    before = len(conn.fts_writes)
+    change = search_journal.Write(op, session_id) if op is not None and conn.fts_write is None else None
+    if change is not None:
+        conn.fts_write = change
+    try:
+        with _managed_write(conn):
+            yield
+    except BaseException:
+        del conn.fts_writes[before:]
+        raise
+    else:
+        if change is not None and conn.fts_write is change and (change.rows_inserted or change.rows_deleted):
+            conn.fts_writes.append(change)
+    finally:
+        if change is not None:
+            conn.fts_write = None
+
+
+@contextmanager
+def _managed_write(conn: sqlite3.Connection):
     """The marker is visible only inside our transaction; old writers always invalidate it.
 
     Check after taking SQLite's writer lock, including on long-lived connections. A savepoint
@@ -92,6 +124,9 @@ def writing(conn: sqlite3.Connection):
         if conn.in_transaction:
             _close(conn, "ROLLBACK TO atlas_fts_write", "RELEASE atlas_fts_write")
         else:
+            if isinstance(conn, search_journal.Connection):
+                conn.fts_writes.clear()
+                conn.fts_write = None
             _clear_committed_marker(conn)
         raise
     if not _close(conn, "UPDATE fts_guard SET managed=0 WHERE id=1", "RELEASE atlas_fts_write"):
@@ -138,6 +173,9 @@ def run_schema(conn: sqlite3.Connection, script: str) -> None:
 
 def track(conn: sqlite3.Connection, table: str, row_id: int, session_id: str, turn: int) -> None:
     conn.execute("INSERT OR REPLACE INTO fts_rows VALUES (?,?,?,?)", (table, row_id, session_id, turn))
+    change = getattr(conn, "fts_write", None)
+    if change is not None:
+        change.rows_inserted += 1
 
 
 def delete(conn: sqlite3.Connection, session_id: str, *, turn: int | None = None,
@@ -155,7 +193,10 @@ def _delete(conn: sqlite3.Connection, session_id: str, *, turn: int | None = Non
     if first is not None:
         where += " AND turn>=?"
         args.append(first)
+    change = getattr(conn, "fts_write", None)
     for table in ("fts", "fts_paths"):
-        conn.execute(f"DELETE FROM {table} WHERE rowid IN "
-                     f"(SELECT row_id FROM fts_rows WHERE {where} AND index_name=?)", [*args, table])
+        cursor = conn.execute(f"DELETE FROM {table} WHERE rowid IN "
+                              f"(SELECT row_id FROM fts_rows WHERE {where} AND index_name=?)", [*args, table])
+        if change is not None:
+            change.rows_deleted += cursor.rowcount
     conn.execute(f"DELETE FROM fts_rows WHERE {where}", args)

@@ -34,6 +34,11 @@ def test_catalog_projection(catalog):
     Path(config.path()).write_text(json.dumps({"vaults": [{"path": "/projects/atlas-fixture", "id": "fixture"}]}))
     config.reset()
     assert scan()["indexed"] == 8
+    journal = Path(db.atlas_home()) / "search-journal.jsonl"
+    entries = [json.loads(line) for line in journal.read_text().splitlines()]
+    counts = dict(conn.execute("SELECT session_id, count(*) FROM fts_rows GROUP BY session_id"))
+    assert len(entries) == 8 and all(e["op"] == "opencode" and e["rows_deleted"] == 0 for e in entries)
+    assert {e["session_id"]: e["rows_inserted"] for e in entries} == counts
     rows = titles(conn)
     plain = rows["OpenCode fixture plain"]
     assert plain["human_turns"] == 1

@@ -5,11 +5,12 @@ import argparse
 import json
 import sys
 
-from . import actions, agents, classify, db, enrich, index, runner, search as search_mod
+from . import actions, agents, classify, db, enrich, index, runner, search as search_mod, search_health
 
 SCHEMA_VERSION = 1
 
 EXIT_OK, EXIT_NOT_FOUND, EXIT_BAD_USAGE, EXIT_ERROR = 0, 1, 2, 3
+EXIT_SKIPPED = 4
 
 
 def _envelope(conn, payload: dict) -> dict:
@@ -58,6 +59,14 @@ def cmd_rebuild(conn, args) -> int:
 def cmd_purge_cache(conn, args) -> int:
     _emit(_envelope(conn, {"command": "purge-cache", "dropped": db.purge_cache(conn)}))
     return EXIT_OK
+
+
+def cmd_check_search(conn, args) -> int:
+    report = search_health.check()
+    _emit(_envelope(conn, {"command": "check-search", **report}))
+    if report["result"] == "skipped":
+        return EXIT_SKIPPED
+    return EXIT_ERROR if report["result"] == "broken" else EXIT_OK
 
 
 def cmd_search(conn, args) -> int:
@@ -208,6 +217,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("rebuild", help="rebuild derived tables")
     p.set_defaults(func=cmd_rebuild)
+
+    p = sub.add_parser("check-search", help="check and repair the full-text search index")
+    p.set_defaults(func=cmd_check_search)
 
     p = sub.add_parser("purge-cache", help="delete summaries, handoffs and classification")
     p.set_defaults(func=cmd_purge_cache)

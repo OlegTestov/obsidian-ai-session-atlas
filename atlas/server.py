@@ -51,6 +51,7 @@ from . import (
     relocate,
     runner,
     search,
+    search_health,
     stats_cache,
     touched,
     uploads,
@@ -166,14 +167,20 @@ class _Pass:
         self._done.wait(timeout)        # the waiter thread holds the process: no polling here
 
 
+def _index_pass_alive() -> bool:
+    current = _catchup_proc
+    return current is not None and current.is_alive()
+
+
 def catch_up(now: bool = False, wait: bool = True) -> bool:
     """Catch up the index. True: a pass still runs in the background, response data may be stale.
     `now` skips the pause between passes: a full pass is due. `wait` False starts a pass without
     giving it CATCHUP_WAIT to finish (stats answer from a snapshot anyway)."""
     global _catchup_proc, _catchup_at
     with _catchup_lock:
-        if _catchup_proc is not None and _catchup_proc.is_alive():
+        if _index_pass_alive():
             return True     # do not wait for another pass: each keystroke would add 0.3 s
+        search_health.maybe_start()
         if time.monotonic() - _catchup_at < (DUE_RETRY if now else CATCHUP_EVERY):
             return False
         # Passes do not run back to back: after a long one the index rests as long as it ran.
@@ -420,6 +427,7 @@ class Handler(BaseHTTPRequestHandler):
                 if url.path == "/api/index-status":           # the checks screen in settings
                     count = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
                     status = {"sessions": count, "indexing": catch_up()}
+                    status["search_index"] = search_health.status(conn)
                     status["opencode"] = agent_opencode.status(conn)
                     found = opencode_service.discover()
                     status["opencode_service"] = {"state": found.state, "version": found.version,
@@ -1088,6 +1096,7 @@ def serve(port: int = PORT) -> None:
 
     previous_term = signal.signal(signal.SIGTERM, terminate) if main_thread else None
     try:
+        search_health.cleanup()
         conn = db.connect()
         try:
             actions.interrupt_jobs(conn)

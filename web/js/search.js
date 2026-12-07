@@ -16,12 +16,14 @@ async function loadList(keepScroll) {
   listAbort = new AbortController();
   const box = $("#list");
   box.setAttribute("aria-busy", "true");
+  // Background refreshes keep the list as is; only a new request for the user dims it.
+  if (!keepScroll) box.classList.add("loading");
   $("#order-box").classList.toggle("hidden", !state.q);
   let data;
   try { data = await api("/api/sessions?" + query(), null, listAbort.signal); }
   catch (e) {
     if (seq !== listSeq || e.name === "AbortError") return;
-    box.removeAttribute("aria-busy");
+    box.removeAttribute("aria-busy"); box.classList.remove("loading");
     box.replaceChildren(el("p", "empty", i18n("common.error", { msg: e.message })));
     return;
   }
@@ -33,7 +35,7 @@ async function loadList(keepScroll) {
   const anchor = keepScroll && Array.from(box.querySelectorAll(".row"))
     .find(row => row.getBoundingClientRect().bottom > top);
   const anchorOffset = anchor ? anchor.getBoundingClientRect().top - top : 0;
-  box.removeAttribute("aria-busy");
+  box.removeAttribute("aria-busy"); box.classList.remove("loading");
   box.dataset.q = state.q;
 
   renderPlan(data.plan, data.error);
@@ -257,9 +259,23 @@ $("#filters-toggle").addEventListener("click", () => {
   $("#filters-toggle").setAttribute("aria-expanded", String(open));
 });
 
-$("#q").addEventListener("input", e => {
-  state.q = e.target.value.trim();
-  window.clearTimeout(timer); timer = window.setTimeout(loadList, 220);
+// Live search: typing waits for a short pause, an emptied box or Enter applies at once.
+const TYPE_PAUSE_MS = 250;
+function applyQuery(value, now) {
+  const q = value.trim();
+  window.clearTimeout(timer);
+  if (q === state.q && !now) return;
+  state.q = q;
+  // The chips and the query hint describe the request being made, not the last answer.
+  renderChips("…");
+  renderPlan(null);
+  $("#order-box").classList.toggle("hidden", !state.q);
+  if (now || !q) loadList();
+  else timer = window.setTimeout(loadList, TYPE_PAUSE_MS);
+}
+$("#q").addEventListener("input", e => applyQuery(e.target.value, false));
+$("#q").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); applyQuery(e.target.value, true); }
 });
 $("#project").addEventListener("change", e => { state.project = e.target.value; loadList(); });
 $("#topic").addEventListener("change", e => { state.topic = e.target.value; loadList(); });
@@ -296,7 +312,7 @@ document.addEventListener("keydown", e => {
     e.preventDefault(); $("#q").focus(); $("#q").select();
   } else if (e.key === "Escape" && document.activeElement === $("#q") && $("#q").value) {
     e.preventDefault();
-    $("#q").value = ""; state.q = ""; loadList();
+    $("#q").value = ""; applyQuery("", true);
   }
 });
 

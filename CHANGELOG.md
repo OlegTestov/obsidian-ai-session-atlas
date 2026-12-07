@@ -7,6 +7,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.23.2] - 2026-12-07
+
+### Added
+
+- The search index checks and repairs itself every six hours and keeps a local journal of index writes and check results.
+
+### Changed
+
+- The session list and search answer several times faster on large catalogs: copy numbering is computed once per request instead of once per row.
+- Search applies as you type: an emptied search box drops the search at once, Enter searches without the typing pause, and a slow list fades while it loads.
+
+### Fixed
+
+- The guide names the current workspace layout file, `workspaces-v2.json`, and lists every file to remove when resetting layouts.
+
 ## [2.23.1] - 2026-12-01
 
 ### Added

@@ -5,9 +5,10 @@ import os
 import re
 import sqlite3
 
-from . import search_rows
+from . import search_journal, search_rows
 
 SCHEMA_VERSION = 15   # OpenCode catalog rows, reasoning tokens and durable fork attempts
+DB_FILENAME = "atlas.sqlite3"
 
 # Three tiers, and they must not be mixed up.
 # 1) Edited by hand; cannot be restored from transcripts.
@@ -296,14 +297,14 @@ def atlas_home() -> str:
 
 
 def db_path() -> str:
-    return os.path.join(atlas_home(), "atlas.sqlite3")
+    return os.path.join(atlas_home(), DB_FILENAME)
 
 
 def connect(path: str | None = None) -> sqlite3.Connection:
     path = path or db_path()
     os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
     fresh = not os.path.exists(path)
-    conn = sqlite3.connect(path, timeout=30.0)
+    conn = sqlite3.connect(path, timeout=30.0, factory=search_journal.Connection)
     if fresh:
         os.chmod(path, 0o600)
     conn.row_factory = sqlite3.Row
@@ -381,45 +382,54 @@ def _migrate(conn: sqlite3.Connection) -> None:
         return
     if int(row["value"]) in (12, 13, 14):
         return                                   # additive changes preserve the existing index
-    _add_missing_columns(conn)
-    for table in DERIVED:
-        conn.execute(f"DROP TABLE IF EXISTS {table}")
-    # Dropping derived tables is not enough: something must rebuild them, or the UI stays empty.
-    conn.execute("INSERT INTO meta(key, value) VALUES('needs_reindex', '1') "
-                 "ON CONFLICT(key) DO UPDATE SET value='1'")
-    conn.commit()
+    with conn:
+        # A failed migration must leave the derived tables available for the next attempt.
+        conn.execute("BEGIN IMMEDIATE")
+        if get_meta(conn, "schema_version") != row["value"]:
+            return
+        _add_missing_columns(conn)
+        for table in DERIVED:
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        set_meta(conn, "needs_reindex", "1")
+    search_journal.drop(conn, "_migrate")
 
 
 def drop_derived(conn: sqlite3.Connection, *, keep_agent=None) -> None:
     """rebuild touches only cheap data: manual edits and paid model calls stay."""
-    if keep_agent and conn.execute("SELECT 1 FROM sessions WHERE agent=? LIMIT 1", (keep_agent,)).fetchone():
-        with search_rows.writing(conn):
-            conn.execute("DELETE FROM sessions WHERE agent<>?", (keep_agent,))
-            # Sessions may outlive a missing sources row, and old writers may leave orphaned FTS rows.
+    with conn:
+        # executescript would commit pending changes without publishing their FTS counts.
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        if keep_agent and conn.execute("SELECT 1 FROM sessions WHERE agent=? LIMIT 1", (keep_agent,)).fetchone():
+            with search_rows.writing(conn):
+                conn.execute("DELETE FROM sessions WHERE agent<>?", (keep_agent,))
+                # Sessions may outlive a missing sources row, and old writers may leave orphaned FTS rows.
+                for table in DERIVED:
+                    if table not in {"sessions", "fts", "fts_paths", "fts_rows", "fts_guard"}:
+                        conn.execute(f"DELETE FROM {table} WHERE session_id NOT IN (SELECT session_id FROM sessions)")
+                search_rows.repair(conn)
+        else:
             for table in DERIVED:
-                if table not in {"sessions", "fts", "fts_paths", "fts_rows", "fts_guard"}:
-                    conn.execute(f"DELETE FROM {table} WHERE session_id NOT IN (SELECT session_id FROM sessions)")
-            search_rows.repair(conn)
-    else:
-        for table in DERIVED:
-            conn.execute(f"DROP TABLE IF EXISTS {table}")
-        conn.executescript(SCHEMA)
-    conn.execute("INSERT INTO meta(key, value) VALUES('needs_reindex','1') "
-                 "ON CONFLICT(key) DO UPDATE SET value='1'")
-    conn.commit()
+                conn.execute(f"DROP TABLE IF EXISTS {table}")
+            search_rows.run_schema(conn, SCHEMA)
+        conn.execute("INSERT INTO meta(key, value) VALUES('needs_reindex','1') "
+                     "ON CONFLICT(key) DO UPDATE SET value='1'")
+    search_journal.drop(conn, "drop_derived")
 
 
 def purge_cache(conn: sqlite3.Connection) -> dict:
     """Explicit purge of paid data: descriptions, handoffs and classification are built again."""
     counts = {}
-    for table in EXPENSIVE:
-        try:
-            counts[table] = conn.execute(f"SELECT count(*) c FROM {table}").fetchone()["c"]
-        except sqlite3.OperationalError:
-            counts[table] = 0
-        conn.execute(f"DROP TABLE IF EXISTS {table}")
-    conn.executescript(SCHEMA)
-    conn.commit()
+    with conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        for table in EXPENSIVE:
+            try:
+                counts[table] = conn.execute(f"SELECT count(*) c FROM {table}").fetchone()["c"]
+            except sqlite3.OperationalError:
+                counts[table] = 0
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        search_rows.run_schema(conn, SCHEMA)
     return counts
 
 
@@ -432,7 +442,6 @@ def _add_missing_columns(conn: sqlite3.Connection) -> None:
         existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if existing and column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
-    conn.commit()
 
 
 def get_meta(conn: sqlite3.Connection, key: str) -> str | None:

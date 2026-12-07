@@ -32,10 +32,11 @@ def tail_sig(path: str, offset: int) -> str:
         return hashlib.sha1(fh.read(min(offset, TAIL_SIG_BYTES))).hexdigest()
 
 
-def purge(conn: sqlite3.Connection, session_id: str, keep_text: bool = False, gone: bool = False) -> None:
+def purge(conn: sqlite3.Connection, session_id: str, keep_text: bool = False, gone: bool = False,
+          *, op: str = "purge") -> None:
     """gone: the session itself is removed. A re-read keeps its copy row: when the copy was made
     must not move with the reading."""
-    with search_rows.writing(conn):
+    with search_rows.writing(conn, op=op, session_id=session_id):
         for table in ("sessions", "session_projects", "session_domains", "session_queued_prompts",
                       "session_tickets", "session_files", "session_links", "session_continuations"):
             conn.execute(f"DELETE FROM {table} WHERE session_id=?", (session_id,))
@@ -264,7 +265,8 @@ def store_snapshot(conn, path, st, sig, facts, subs, *, sub_sig=None) -> str:
             facts.cost_usd = (facts.cost_usd or 0) + sum(prices)
     else:
         resolved = _resolved(facts)
-    with search_rows.writing(conn):
+    op = "opencode" if facts.agent == agents.OPENCODE else "snapshot"
+    with search_rows.writing(conn, op=op, session_id=session_id):
         purge(conn, session_id)
         activity.store(conn, session_id, facts.activity)
         activity.store(conn, session_id, sub_rows, sub=True)
@@ -307,7 +309,7 @@ def store_tail(conn, path: str, st, sig: str, sub_sig: str) -> bool:
     if facts.subagent_text:
         return False          # a subagent wrote to the main file: its row must be rebuilt
     resolved = _resolved(facts)
-    with search_rows.writing(conn):
+    with search_rows.writing(conn, op="tail", session_id=session_id):
         purge(conn, session_id, keep_text=True)
         activity.store(conn, session_id, facts.activity)
         title = _write_meta(conn, session_id, path, st, sig, facts, resolved)

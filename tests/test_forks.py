@@ -319,3 +319,26 @@ def test_fork_number_skips_conversion_and_existing_catalog_titles(atlas_env, wri
     write_session("p", original(D, f"{TITLE} (3)"), session_id=D)
     conn = _index(atlas_env)
     assert _titles(conn) == {A: TITLE, B: f"{TITLE} (4)", D: f"{TITLE} (3)"}
+
+
+def test_a_list_numbers_copies_once_and_sees_writes_from_any_connection(atlas_env, write_session, monkeypatch):
+    """The numbering is cached per connection; a commit anywhere or a write here drops it."""
+    write_session("p", original(), session_id=A)
+    write_session("p", copy(B, A, "2026-09-02T10:00:00.000Z"), session_id=B)
+    write_session("p", copy(C, A, "2026-09-03T10:00:00.000Z"), session_id=C)
+    conn = _index(atlas_env)
+    calls = []
+    real = forks._numbers
+    monkeypatch.setattr(forks, "_numbers", lambda c: calls.append(1) or real(c))
+    rows = search.recent(conn, limit=10)
+    assert len(rows) == 3 and len(calls) == 1
+    assert _titles(conn) == {A: TITLE, B: f"{TITLE} (2)", C: f"{TITLE} (3)"}
+    assert len(calls) == 1
+    other = db.connect()
+    actions.rename_session(other, B, "Another path", write_to_transcript=False)
+    other.close()
+    assert _titles(conn) == {A: TITLE, B: "Another path", C: f"{TITLE} (2)"}
+    assert len(calls) == 2
+    actions.rename_session(conn, C, "Third path", write_to_transcript=False)
+    assert _titles(conn) == {A: TITLE, B: "Another path", C: "Third path"}
+    assert len(calls) == 3

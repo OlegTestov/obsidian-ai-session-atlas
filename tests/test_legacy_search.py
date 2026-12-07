@@ -1,6 +1,7 @@
 """Historical writers must not make new code delete another session's search rows."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sqlite3
@@ -226,6 +227,11 @@ def test_upgrade_repairs_already_corrupted_v13_catalog(write_session):
     conn.commit()
     conn.close()
     conn = db.connect()
+    journal = Path(db.atlas_home()) / "search-journal.jsonl"
+    entry = json.loads(journal.read_text().splitlines()[-1])
+    assert (entry["op"], entry["session_id"], entry["rows_deleted"], entry["rows_inserted"]) == (
+        "repair", "removed", 1, 0,
+    )
     assert index.reindex_due(conn)
     assert index.ensure_indexed(conn)["errors"] == 0
     assert conn.execute("SELECT user_text FROM fts WHERE session_id='aa' AND turn=1").fetchone()[0] == "alpharestore"

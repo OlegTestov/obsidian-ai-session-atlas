@@ -61,6 +61,7 @@ def test_preview_lists_everything_and_changes_nothing(claude):
 
 def test_delete_removes_this_session_and_only_it(claude):
     conn, home = claude["conn"], claude["home"]
+    count = conn.execute("SELECT count(*) FROM fts_rows WHERE session_id=?", (SID,)).fetchone()[0]
     result = delete.delete_session(conn, SID)
     assert result["removed"] == 7 and result["history_lines"] == 1
     assert not list(claude["projects"].glob(f"*/{SID}*"))
@@ -75,6 +76,11 @@ def test_delete_removes_this_session_and_only_it(claude):
         assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE session_id=?", (SID,)).fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM sessions WHERE session_id=?", (OTHER,)).fetchone()[0] == 1
     assert (claude["home"] / "atlas-home" / "handoffs" / f"launch-{OTHER[:8]}.md").exists()
+    journal = home / "atlas-home" / "search-journal.jsonl"
+    entry = json.loads(journal.read_text().splitlines()[-1])
+    assert (entry["op"], entry["session_id"], entry["rows_deleted"], entry["rows_inserted"]) == (
+        "delete", SID, count, 0,
+    )
 
 
 def test_reindex_does_not_bring_it_back(claude):

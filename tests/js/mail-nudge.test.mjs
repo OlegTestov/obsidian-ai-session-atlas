@@ -819,3 +819,28 @@ test("OpenCode advertises verified tabs and queues mail through the service only
     body: { owner: r.nudger.routes.instance, root: null } });
   assert.equal(fs.existsSync(snapshot), false);
 });
+
+test("a failed Active poll keeps the routes for a while but types nothing", async t => {
+  const r = rig(t);
+  const sid = "10000000-0000-0000-0000-000000000003";
+  const mailbox = "atlas-c-" + sid.replaceAll("-", "");
+  r.claude.title = "Review";
+  r.claude.sessionIds = [sid];
+  let answer = { sessions: [{ session_id: sid, agent: "claude", status: "idle", pid: 11, ancestors: [10] }] };
+  r.plugin.fetchActive = async () => answer;
+  await r.poll();
+  const snapshot = path.join(r.root, ".atlas-tabs", `${r.nudger.routes.instance}.json`);
+  assert.equal(JSON.parse(fs.readFileSync(snapshot, "utf8"))[0].mailbox, mailbox);
+
+  answer = null;                                  // timeout or server error
+  r.box(mailbox);
+  r.mail(mailbox, "codex");
+  r.clock.now += 60000;
+  await r.poll();
+  assert.equal(JSON.parse(fs.readFileSync(snapshot, "utf8"))[0].mailbox, mailbox);
+  assert.deepEqual(r.claude.writes, []);
+
+  r.clock.now += 61000;                           // past the grace period
+  await r.poll();
+  assert.equal(fs.existsSync(snapshot), false);
+});

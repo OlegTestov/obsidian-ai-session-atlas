@@ -218,6 +218,40 @@ class ReplyRoute(Base):
         self.assertIn("reply line", send["description"])
 
 
+class SendNotices(ReplyRoute):
+    """A send that will strand its reply or reach nobody says so, instead of looking like any other send."""
+
+    OTHER = "atlas-c-20000000000000000000000000000002"
+
+    def call(self, args, tabs, ancestors):
+        with patch.dict(os.environ, {"AGENT_MAIL_NAME": "claude"}), patch.object(
+            self.m, "open_tabs", return_value=tabs
+        ), patch.object(self.m, "_ancestor_pids", return_value=ancestors):
+            return self.m._call("mail_send", dict({"text": "hi"}, **args))
+
+    def other_tab(self):
+        return self.route(mailbox=self.OTHER, id="20000000-0000-0000-0000-000000000002", pid=5151, title="Other")
+
+    def test_default_sender_without_a_tab_route_is_warned(self):
+        out = self.call({"to": self.OTHER}, [self.other_tab()], [900])
+        self.assertIn("Sent from the shared mailbox claude", out)
+
+    def test_no_shared_sender_warning_with_a_route_or_an_explicit_name(self):
+        routed = self.call({"to": self.OTHER}, [self.route(), self.other_tab()], [4242])
+        named = self.call({"to": self.OTHER, "as": self.BOX}, [self.other_tab()], [900])
+        for out in (routed, named):
+            self.assertNotIn("shared mailbox", out)
+
+    def test_recipient_without_an_open_tab_or_binding_is_flagged(self):
+        out = self.call({"to": "claude", "as": self.BOX}, [self.route()], [4242])
+        self.assertIn("no open session reads claude", out)
+
+    def test_recipient_with_an_open_tab_or_a_bound_session_is_not_flagged(self):
+        self.assertNotIn("no open session", self.call({"to": self.OTHER, "as": self.BOX}, [self.other_tab()], []))
+        self.m.register("bound-box", "abcdef12-session")
+        self.assertNotIn("no open session", self.call({"to": "bound-box", "as": self.BOX}, [], []))
+
+
 class ReplyHint(Base):
     def _letter(self, sender, text, **extra):
         inbox = os.path.join(self.tmp, "b", "inbox")

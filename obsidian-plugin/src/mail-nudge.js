@@ -13,6 +13,7 @@ const FILE = /^\d{13}-[0-9a-f]{12}\.json$/;
 const SESSION = /^[A-Za-z0-9-]{8,80}$/;
 const POLL_MS = 5000;
 const COOLDOWN_MS = 60000;
+const ROUTES_GRACE_MS = 120000;   // agent_mail drops a snapshot after 30 s, so a dead plugin still expires
 const NOTICE_MS = 4000;
 // Agent Mail accepts 100,000 characters. JSON can use six bytes per escaped control character.
 const MESSAGE_BYTES = 640 * 1024;
@@ -190,10 +191,14 @@ class MailNudger {
       }
       const active = await this.plugin.fetchActive();
       if (this.closed || root !== this.currentRoot()) return;
-      const sessions = Array.isArray(active?.sessions) ? active.sessions : [];
+      const now = this.now();
+      const fresh = Array.isArray(active?.sessions);
+      if (fresh) this.lastActive = { sessions: active.sessions, at: now };
+      // A slow or failed poll is not "no tabs": dropping the routes would strip reply addresses from mail.
+      const recent = !fresh && this.lastActive && now - this.lastActive.at < ROUTES_GRACE_MS;
+      const sessions = fresh ? active.sessions : recent ? this.lastActive.sessions : [];
       const tabs = sessions.length ? await this.plugin.terminalTabs() : [];
       if (this.closed || root !== this.currentRoot()) return;
-      const now = this.now();
       const routes = tabRoutes(sessions, tabs, (id, agent, tab) =>
         this.limits.forTab(id, agent, this.plugin.screenLines(tab.leaf), now), true);
       const openCode = [...routes.values()].filter(route => route.agent === "opencode");
@@ -209,6 +214,7 @@ class MailNudger {
       } catch (error) {
         console.error("AI Session Atlas: could not advertise the open mail tabs", error);
       }
+      if (!fresh) return;               // nudges need the current busy state, not a remembered one
       const pending = scanMail(root, routes).filter(batch => {
         const prior = this.sent.get(batch.inbox);
         return !prior || (batch.files.at(-1) > prior.file && this.now() - prior.at >= COOLDOWN_MS);

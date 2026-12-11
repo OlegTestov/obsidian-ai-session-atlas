@@ -7,6 +7,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.23.3] - 2026-12-11
+
+### Fixed
+
+- Agent Mail keeps a letter's reply address when the Atlas server is slow to answer: a slow or failed check of open sessions no longer hides the open tabs for a few seconds.
+- Sending mail warns when the reply would go to the shared default mailbox, and when no open session reads the recipient's mailbox.
+
 ## [2.23.2] - 2026-12-07
 
 ### Added

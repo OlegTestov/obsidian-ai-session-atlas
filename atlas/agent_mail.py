@@ -321,6 +321,34 @@ def recipient_limit(mailbox):
     return _visible_limit(target) if target else None
 
 
+def _shared_sender_notice(msg, args):
+    # A reply to the shared default name reaches no session, and nobody notices until someone waits for it.
+    if args.get("as") or msg.get("reply_to"):
+        return ""
+    return (
+        f" Sent from the shared mailbox {msg['from']}: a reply goes there and no session is prompted to read it."
+        " If you have your own mailbox (named in your mail prompts, e.g. atlas-c-…), send again with as set to it."
+    )
+
+
+def _has_reader(mailbox):
+    if any(tab["mailbox"] == mailbox for tab in open_tabs()):
+        return True
+    try:
+        return os.path.isfile(os.path.join(HOME, _name(mailbox), "session"))
+    except ValueError:
+        return False
+
+
+def _unread_box_notice(mailbox):
+    if _has_reader(mailbox):
+        return ""
+    return (
+        f" Delivered, but no open session reads {mailbox}: nobody will be prompted."
+        " Check the address with mail_peers."
+    )
+
+
 def _limit_notice(limit):
     if not limit:
         return ""
@@ -499,6 +527,8 @@ def _call(name, args, *, before_read=None):
         return (
             f"Sent to {m['to']} at {m['at_text']} (id {m['id']})."
             + (status or " If the recipient is slow to reply, check their status with mail_peers.")
+            + _shared_sender_notice(m, args)
+            + _unread_box_notice(m["to"])
         )
     if name == "mail_inbox":
         return _fmt(inbox(_me(args), args.get("wait", 0), bool(args.get("peek")), before_read=before_read))

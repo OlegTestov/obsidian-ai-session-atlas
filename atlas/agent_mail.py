@@ -449,7 +449,10 @@ def peers():
 NO_REPLY = "(no reply needed)"
 REPLY_HINT = ("The sender can't see your screen: answer via mail_send (to: {addr}{thread}). "
               f"End your answer with {NO_REPLY!r} unless you need a reply to it.")
-REPLY_RULE = (
+INSTRUCTIONS = (
+    "Use mail_peers and mail_send to message any local agent session — Claude Code, Codex or OpenCode — "
+    "including sessions Claude Code's own session list does not show, "
+    "and find a session by its tab title in mail_peers. "
     "After reading a letter, answer its sender with mail_send at the address the letter names, "
     f"unless the letter ends with {NO_REPLY!r}. End a letter, an answer included, with {NO_REPLY!r} "
     "when you need no answer to it; otherwise two agents keep thanking each other."
@@ -492,8 +495,10 @@ def _fmt(msgs):
 TOOLS = [
     {
         "name": "mail_send",
-        "description": "Send mail to another local agent. If the user gives a terminal tab title, "
-        "copy the title into to_title (including non-English text). Use to only for a known mailbox name. "
+        "description": "Send mail to a local Claude Code, Codex or OpenCode session. "
+        "If the user gives a tab title, copy it exactly into to_title, including non-English text, "
+        'as in to_title="Review | Local". '
+        "Use to only for a known mailbox name. "
         "For multiple matching tabs, ask the user which session to use; never guess. "
         "To answer a letter, send to the address its reply line names (to), not to the sender name. "
         f"End a letter with {NO_REPLY!r} when you need no answer. "
@@ -548,7 +553,9 @@ TOOLS = [
     },
     {
         "name": "mail_peers",
-        "description": "List mailboxes and open tab titles. Check a recipient here if a reply is delayed. "
+        "description": "List mailboxes and open tab titles for Claude Code, Codex and OpenCode sessions. "
+        'Use the title with mail_send, for example to_title="Review | Local". '
+        "Check a recipient here if a reply is delayed. "
         "A status of usage_limit means to wait for the reported reset before expecting a reply.",
         "inputSchema": {"type": "object", "properties": {}},
     },
@@ -602,7 +609,7 @@ def serve(*, dispatch=None, tools=None):
                 "protocolVersion": params.get("protocolVersion", "2025-06-18"),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "agent-mail", "version": "0.1.0"},
-                "instructions": REPLY_RULE,
+                "instructions": INSTRUCTIONS,
             }
         elif method == "tools/list":
             res = {"tools": TOOLS if tools is None else tools}

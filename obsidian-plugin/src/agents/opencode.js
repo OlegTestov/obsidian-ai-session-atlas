@@ -3,6 +3,7 @@ import * as path from "path";
 import { AGENT_VIEW_TYPE } from "../constants";
 import { openCodeAttempt, openCodeChildEnv, openCodeLaunchEnded, openCodeStarting, readOpenCodeTab, sendOpenCodeFirstPrompt, waitForOpenCodeSession } from "../opencode-tab";
 import { AGENT_ICONS } from "../agent-icons";
+import { LEGACY_TUI_MODES } from "../pty-modes";
 
 function parseOpenCode(args, start) {
   const [directory, flag, value] = args;
@@ -40,6 +41,7 @@ registerAgentAdapter("opencode", {
     fields: terminalSettings, homeHint: "agentSettings.serviceHome", envHint: "agentSettings.serviceEnv",
   },
   paletteId: "new-opencode-session", icon: AGENT_ICONS.opencode, parse: openCodeLaunch,
+  legacyModes: () => LEGACY_TUI_MODES,
   mailService: "/api/opencode/mail",
   tabInfo(plugin, leaf) {
     const state = leaf.view.state;

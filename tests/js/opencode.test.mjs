@@ -6,7 +6,6 @@ import Module from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import vm from "node:vm";
 import { loadSrc } from "./helpers/load-src.mjs";
 import { compileScript, readScript } from "./helpers/page.mjs";
@@ -264,14 +263,22 @@ function terminalView(t) {
   const globals = { window: { setTimeout, clearTimeout, setInterval, clearInterval, addEventListener: noop },
     document: { body: {} }, getComputedStyle: () => ({ getPropertyValue: () => "" }),
     ResizeObserver: class { observe() {} disconnect() {} }, MutationObserver: class { observe() {} disconnect() {} } };
+  // This fixture tests the process lifecycle. Keep the stylesheet ready even on a slow launch.
+  events.ownerDocument.defaultView.getComputedStyle = () => ({
+    getPropertyValue: name => name === "--sa-terminal-styles" ? "1" : "",
+  });
   const oldGlobals = Object.fromEntries(Object.keys(globals).map(key => [key, globalThis[key]]));
   Object.assign(globalThis, globals);
   const oldZdotdir = process.env.ZDOTDIR;
   process.env.ZDOTDIR = root;
   let view;
   t.after(async () => {
-    view?.pty?.kill();
-    for (let tries = 0; view?.pty && !view.pty.exited && tries < 50; tries++) await delay(20);
+    view?.stopFit?.();
+    if (view?.pty && !view.pty.exited) {
+      const exited = new Promise(resolve => view.pty.onExit(resolve));
+      view.pty.kill();
+      await exited;
+    }
     Object.assign(globalThis, oldGlobals);
     if (oldZdotdir === undefined) delete process.env.ZDOTDIR;
     else process.env.ZDOTDIR = oldZdotdir;
@@ -292,7 +299,8 @@ function terminalView(t) {
     attachCustomKeyEventHandler() {}
     onData() {}
     onTitleChange() {}
-    write() {}
+    resize(cols, rows) { Object.assign(this, { cols, rows }); }
+    write(text, done) { done?.(); }
     dispose() {}
   }
   const load = Module._load;
@@ -310,7 +318,7 @@ function terminalView(t) {
     register: noop, registerEvent: noop };
   view = new AgentTerminalView(leaf, plugin);
   leaf.view = view;
-  Object.assign(view, { app: plugin.app, box: {}, containerEl: {}, registerDomEvent: noop, registerEvent: noop });
+  Object.assign(view, { app: plugin.app, box: events, containerEl: {}, registerDomEvent: noop, registerEvent: noop });
   const file = path.join(root, "opencode-tabs", `layout-${process.pid}.json`);
   return { view, plugin, file, root };
 }
@@ -321,15 +329,19 @@ test("the terminal view publishes its OpenCode attempt before and after spawning
   watchOpenCodeLayout(plugin);
   const save = plugin.saveOpenCodeLayout;
   const publications = [];
+  let published;
+  const exited = new Promise(resolve => { published = resolve; });
   plugin.saveOpenCodeLayout = () => {
     save();
     publications.push(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).tabs[0] : null);
+    if (view.pty?.exited) published();
   };
   const instance = "opencode-crash";
   const script = path.join(root, "fixture-launcher");
   fs.writeFileSync(script, "#!/bin/sh\nkill -KILL $$\n", { mode: 0o700 });
   plugin.pendingAgentLaunches = new Map([[instance, { script }]]);
   plugin.findPython = async () => ({ path:"/fixture/python3" });
+  const started = Date.now();
   await view.setState({ instance, kind: "opencode", focus: false, cwd: root });
   assert.equal(publications.length, 2);
   const [before, after] = publications;
@@ -340,12 +352,12 @@ test("the terminal view publishes its OpenCode attempt before and after spawning
   assert.equal(before.ptyPid, null);
   assert.equal(after.ptyPid, view.pty.pid);
   assert.equal(after.startedAt, before.startedAt);
-  assert.ok(Math.abs(after.startedAt - Date.now()) < 5000);
-  for (let tries = 0; fs.existsSync(file) && tries < 120; tries++) await delay(50);
+  assert.ok(started <= after.startedAt && after.startedAt <= Date.now());
+  await exited;
   assert.equal(fs.existsSync(file), false, "the launch child died without leaving an exit marker");
 });
 
-test("an adopted legacy OpenCode attempt expires only after its TUI dies", async t => {
+test("an adopted legacy OpenCode attempt expires only after its TUI dies", { timeout: 60000 }, async t => {
   let pty;
   t.after(() => { if (pty && !pty.exited) pty.kill(); });
   const { view, plugin, file, root } = terminalView(t);
@@ -357,10 +369,16 @@ test("an adopted legacy OpenCode attempt expires only after its TUI dies", async
   pty = spawnPty({ file: "/bin/bash", cwd: root, env: { HOME: root, PATH: "/usr/bin:/bin" },
     args: ["-c", '(exec -a opencode2 /bin/sleep 60) & child=$!; : > "$1"; read -r stop; '
       + 'kill "$child"; wait "$child"; : > "$2"; read -r hold', "fixture", ready, stopped] });
-  const waitForMarker = async marker => {
-    for (let tries = 0; !fs.existsSync(marker) && tries < 100; tries++) await delay(25);
-    assert.ok(fs.existsSync(marker), path.basename(marker));
-  };
+  const waitForMarker = marker => new Promise(resolve => {
+    const watcher = fs.watch(root, check);
+    t.after(() => watcher.close());
+    function check() {
+      if (!fs.existsSync(marker)) return;
+      watcher.close();
+      resolve();
+    }
+    check();
+  });
   await waitForMarker(ready);
   assert.ok(await pty.tty(), "the legacy wrapper has a terminal");
   pty.openCodeAttempt = attempt;
@@ -391,12 +409,14 @@ test("an adopted legacy OpenCode attempt expires only after its TUI dies", async
   assert.ok(entry.startedAt >= adoptedAt && entry.startedAt <= fresh);
 });
 
-test("a closed OpenCode leaf releases the launch wait on the next tick", async () => {
+test("a closed OpenCode leaf releases the launch wait on the next tick", async t => {
   const { waitForOpenCodeSession } = loadSrc("opencode-tab");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const leaf = {};
   let attached = true;
   const workspace = { iterateAllLeaves(visit) { if (attached) visit(leaf); } };
   const launched = waitForOpenCodeSession("/fixture", leaf, "opencode-test", source.session_id, workspace);
   attached = false;
-  assert.equal(await Promise.race([launched, delay(1500, "still waiting", { ref: false })]), false);
+  t.mock.timers.tick(120);
+  assert.equal(await launched, false);
 });

@@ -11,7 +11,8 @@ import { shellWords } from "./shell-words";
 import { agentArgs, agentTabEnv, INSTANCE_ID, terminalAgent } from "./launch-request";
 import { registry } from "./held";
 import { resolvedLaunchEnv } from "./agent-resolver";
-import { spawnPty } from "./pty";
+import { adoptPtyHistory, spawnPty } from "./pty";
+import { replayHeld } from "./term-replay";
 import { removeLaunchEnvironment, writeLaunchEnvironment } from "./runtime-files";
 
 const VERIFY_MS = 15000;
@@ -110,16 +111,16 @@ export function startPty(view, plan, term, values) {
   const { held } = plan;
   const { plugin, state: { kind } } = view;
   if (held) {
-    // Adopt the live process and replay its recent screen output.
+    // Adopt the live process without reporting the new view's provisional size.
     window.clearTimeout(held.timer);
     const { pty } = held;
     if (kind !== "shell" && !pty.agentHome) {
       pty.agentHome = agentHomeDir(plugin, kind, undefined, undefined, false);
       pty.agentProfileEnv = agentProfileEnv(plugin, kind, { ...process.env, ...plugin.shellInfo });
     }
-    if (typeof pty.recent === "function") term.write(pty.recent());
-    pty.resize(term.cols, term.rows);
+    if (!held.screen) adoptPtyHistory(pty, getAgentAdapter(kind)?.legacyModes, plugin.settings);
     view.pty = pty;
+    replayHeld(view, term, held, plan.ttySize);
     return pty;
   }
   const options = spawnOptions(view, plan);

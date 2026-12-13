@@ -16,19 +16,12 @@ import { launchPlan, layoutState, preparePty, startPty, warnHeldPrompt } from ".
 
 import * as path from "path";
 import { interactiveEnv, launchAgentSettings, resolverProblem } from "./agent-resolver";
-import { nextTail } from "./esc-tail";
+import { readPtySize } from "./pty";
+import { canFit, fitVisible, watchFit, fitMirror, writeOutput, screenForReload } from "./term-replay";
 
 const CLOSE_OSC = 7770;                 // scripts/agent-resume-terminal.zsh: "close;<tab id>"
 const CLOSE_WINDOW_MS = 60000;
 const BACKGROUND_ICON = "server";      // a Claude Code background job: it runs apart from the tab
-
-/** Fit only a visible tab. Obsidian shrinks a hidden one to zero: fitting it would report a tiny
- *  screen to the program, and on return Claude Code would redraw everything. */
-const MIN_BOX_PX = 40;
-const RESIZE_SETTLE_MS = 80;
-function canFit(box) {
-  return !!box && box.isConnected !== false && box.clientWidth >= MIN_BOX_PX && box.clientHeight >= MIN_BOX_PX;
-}
 
 /** Keys the terminal sends indistinguishably by default. Shift+Enter works as after
  *  `/terminal-setup` in iTerm2 and VS Code: ESC+Enter, which Claude Code reads as a new line. */
@@ -121,14 +114,18 @@ class AgentTerminalView extends ItemView {
     }
     const kind = this.state.kind;
     try {
+      if (plan.held && !plan.held.screen && plan.held.pty.tty) {
+        plan.ttySize = await readPtySize(plan.held.pty);
+      }
       if (kind !== "shell") {
         if (!plan.held?.pty.agentHome) await this.plugin.shellProbe?.();
         if (!plan.held) {
           plan.resolved = await launchAgentSettings(this.plugin, kind, path.dirname(path.dirname(plan.script)));
           if (plan.resolved.error) throw new Error(resolverProblem((key, vars) => this.plugin.t(key, vars), plan.resolved.error));
         }
-        if (this.closed || this.pty || this.state.kind !== kind || this.state.instance !== state.instance) return;
       }
+      if (this.closed || this.pty || this.state.kind !== kind || this.state.instance !== state.instance) return;
+      if (plan.held && registry().get(state.instance) !== plan.held) return;
       const adapter = getAgentAdapter(kind);
       if (adapter?.launch) await adapter.launch(this, plan);
       else this.start(plan);
@@ -182,7 +179,7 @@ class AgentTerminalView extends ItemView {
     const adapter = getAgentAdapter(this.state.kind);
     this.nativeTerminal = adapter?.attachTerminal?.(this, term);
     this.textContrast = followTextContrast(term);
-    if (canFit(this.box)) { try { fit.fit(); } catch { /* the tab has no size yet */ } }
+    if (!plan.held) fitVisible(this.box, fit);
     // ⌘C with a selection copies; otherwise the key goes to the terminal as is.
     term.attachCustomKeyEventHandler((e) => {
       if (isCopyKey(e) && copySelection(term)) return false;
@@ -204,14 +201,16 @@ class AgentTerminalView extends ItemView {
     else preparePty(this, pty, plan);
     this.onPtyChange?.();
     const output = (text) => {
-      term.write(text);
-      this.escTail = nextTail(this.escTail, text);
+      if (this.waitingForSize) return;
+      writeOutput(this, term, text);
       this.mirrorSubscribers.forEach(send => send({ type: "data", text }));
     };
     pty.onData(output);
     pty.onExit(() => {
       this.onPtyChange?.();
-      output(`\r\n\x1b[2m[${this.plugin.t("terminal.exited")}]\x1b[0m\r\n`);
+      const line = `\r\n\x1b[2m[${this.plugin.t("terminal.exited")}]\x1b[0m\r\n`;
+      if (this.waitingForSize) this.exitLine = line; // the PTY's recent() omits this local message
+      else output(line);
       this.mirrorSubscribers.forEach(send => send({ type: "exit" }));
     });
     term.onData((data) => {
@@ -229,19 +228,13 @@ class AgentTerminalView extends ItemView {
       return true;
     });
     term.onResize(({ cols, rows }) => {
+      if (this.replaying || this.closed) return;
       this.mirrorSubscribers.forEach(send => send({ type: "size", cols, rows }));
+      if (pty.exited) return;
+      pty.resizePending = false;
       pty.resize(cols, rows);
     });
-    // Consecutive changes (dragging the window) make one fit: each fit makes the program redraw.
-    let settle = null;
-    this.resizeObserver = new ResizeObserver(() => {
-      window.clearTimeout(settle);
-      settle = window.setTimeout(() => {
-        if (!canFit(this.box)) return;
-        try { fit.fit(); } catch { /* the tab was closed */ }
-      }, RESIZE_SETTLE_MS);
-    });
-    this.resizeObserver.observe(this.box);
+    this.stopFit = watchFit(this, fit);
     this.registerDomEvent(this.box, "contextmenu", (event) => this.showMenu(event, term));
     // A drag with ⌥ selects without giving the terminal the keyboard: the next ⌘C went to the page.
     // xterm ends a forced selection on the document, so the check runs there, after its own handlers.
@@ -318,7 +311,7 @@ class AgentTerminalView extends ItemView {
 
   /** A hidden terminal follows the card's size. */
   fitMirror(cols, rows) {
-    if (this.term && !canFit(this.box)) this.term.resize(cols, rows);
+    fitMirror(this, cols, rows);
   }
 
   /**
@@ -330,13 +323,13 @@ class AgentTerminalView extends ItemView {
     // The header outlives the view (a plugin reload keeps the tab): the mark must not stay on it.
     this.mirrorSubscribers.forEach(send => send({ type: "exit" }));
     this.setBackgroundJob(null);
-    if (this.resizeObserver) this.resizeObserver.disconnect();
+    this.stopFit?.();
     if (this.themeObserver) this.themeObserver.disconnect();
     const key = this.state.instance;
     if (this.pty) {
       const unloading = this.plugin && this.plugin._loaded === false;
       if (unloading && key && !this.pty.exited) {
-        holdForReclaim(key, this.pty, this.getState());
+        holdForReclaim(key, this.pty, this.getState(), screenForReload(this));
       } else {
         this.pty.kill();
         registry().delete(this.ptyKey);

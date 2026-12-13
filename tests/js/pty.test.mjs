@@ -12,15 +12,18 @@ import { loadSrc } from "./helpers/load-src.mjs";
 
 // pty.js uses the window timers of Obsidian's renderer.
 setGlobal("window", { setTimeout, clearTimeout, setInterval, clearInterval });
-const { spawnPty } = loadSrc("pty");
+const { spawnPty, readPtySize } = loadSrc("pty");
 
-const sleep = (ms) => delay(ms);
-async function outputReady(check, label, timeout = 6000) {
+async function outputReady(check, label, timeout = 30000) {
   const until = Date.now() + timeout;
   while (!check()) {
     if (Date.now() >= until) assert.fail(`timed out waiting for ${label}`);
-    await sleep(25);
+    await delay(25);
   }
+}
+function gone(pid) {
+  try { process.kill(pid, 0); } catch (error) { return error.code === "ESRCH"; }
+  return false;
 }
 // eslint-disable-next-line no-control-regex -- terminal output is cleaned of escape sequences
 const clean = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r/g, "");
@@ -64,7 +67,12 @@ describe("pseudo-terminal: one shell session", () => {
 
   it("joins a UTF-8 character split across chunks without broken characters", async () => {
     // A letter and a box-drawing line arrive in halves in separate output chunks.
-    pty.write("printf '\\320'; sleep 0.3; printf '\\277\\342\\224'; sleep 0.3; printf '\\200\\n'\r");
+    // Keep input out of the byte stream and release each half only after the previous chunk arrived.
+    pty.write("stty -echo; printf 'SPLIT%s\\320' -READY; read -r a; printf '\\277\\342\\224'; read -r b; printf '\\200\\n'; stty echo\r");
+    await outputReady(() => out.includes("SPLIT-READY"), "first partial character");
+    pty.write("\r");
+    await outputReady(() => out.includes("SPLIT-READYп"), "second partial character");
+    pty.write("\r");
     await outputReady(() => clean(out).includes("п─"), "split UTF-8 output");
     assert.ok(clean(out).includes("п─"), clean(out).slice(-80));
     assert.ok(!out.includes("�"));
@@ -72,26 +80,26 @@ describe("pseudo-terminal: one shell session", () => {
 
   it("changes size from outside", async () => {
     await pty.resize(100, 30);
+    assert.deepEqual(await readPtySize({ tty: pty.tty }), { cols: 100, rows: 30 });
     pty.write("stty size\r");
     await outputReady(() => clean(out).includes("30 100"), "resized terminal output");
     assert.ok(clean(out).includes("30 100"), clean(out).slice(-100));
   });
 
   it("interrupts the program on Ctrl-C", async () => {
-    pty.write("sleep 30 && echo NOT-INTERRUPTED\r");
-    await sleep(400);
+    pty.write("sh -c 'echo INTERRUPT-\"READY\"; exec sleep 60' && echo NOT-INTERRUPTED\r");
+    await outputReady(() => out.includes("INTERRUPT-READY"), "foreground child");
     pty.write("\x03");
-    await sleep(400);
+    await outputReady(() => /[$#] /.test(clean(out).split("INTERRUPT-READY").at(-1)), "prompt after Ctrl-C");
     pty.write("echo AFTER\r");
-    await sleep(500);
-    assert.ok(clean(out).includes("AFTER"), clean(out).slice(-300));
+    await outputReady(() => clean(out).includes("\nAFTER\n"), "output after Ctrl-C");
     // NOT-INTERRUPTED appears once, in the echo of the typed command; a second one would be its output.
     assert.equal(clean(out).split("NOT-INTERRUPTED").length, 2, clean(out).slice(-300));
   });
 
   it("reports the program's exit to the tab", async () => {
     pty.write("exit\r");
-    for (let i = 0; i < 30 && exitCode === undefined; i++) await sleep(200);
+    await outputReady(() => exitCode !== undefined, "exit callback");
     assert.notEqual(exitCode, undefined);
   });
 });
@@ -105,16 +113,16 @@ describe("pseudo-terminal: pick-up by a new tab", () => {
   it("gives the output tail to a new tab", async () => {
     long = spawn({ file: "/bin/sh", args: [], cwd: "/tmp", env, cols: 80, rows: 24 });
     long.onData((d) => { first += d; });
-    await sleep(400);
+    await outputReady(() => /[$#] /.test(first), "first tab prompt");
     long.write("echo BEFORE-RELOAD\r");
-    await sleep(400);
+    await outputReady(() => clean(first).includes("\nBEFORE-RELOAD\n"), "first tab output");
     long.onData((d) => { second += d; });
     assert.ok(clean(long.recent()).includes("BEFORE-RELOAD"));
   });
 
   it("sends further output to the new tab, not the old one", async () => {
     long.write("echo AFTER-RELOAD\r");
-    await sleep(400);
+    await outputReady(() => clean(second).includes("\nAFTER-RELOAD\n"), "second tab output");
     long.kill();
     assert.ok(clean(second).includes("AFTER-RELOAD"));
     assert.ok(!clean(first).includes("AFTER-RELOAD"));
@@ -136,41 +144,37 @@ describe("pseudo-terminal: closing", () => {
   });
 
   it("ends the program inside, even a busy one", async t => {
-    const busy = spawn({ file: "/bin/sh", args: ["-c", "sleep 60"], cwd: "/tmp", env, cols: 80, rows: 24 });
-    await sleep(500);
+    const busy = spawn({ file: "/bin/sh", args: ["-c", "echo BUSY; exec sleep 60"], cwd: "/tmp", env, cols: 80, rows: 24 });
+    await outputReady(() => busy.recent().includes("BUSY"), "the busy child to start");
     const inner = await busy.tty();
+    assert.ok(inner, "no tty child found");
     const kill = t.mock.method(process, "kill");
     busy.kill();
     // The input pipe can close after the wrapper exits. Close must signal the group directly.
     assert.deepEqual(kill.mock.calls[0].arguments, [-busy.pid, "SIGHUP"]);
-    await sleep(500);
-    assert.ok(inner, "no tty child found");
-    let alive = true;
-    try { process.kill(inner.pid, 0); } catch { alive = false; }
-    assert.equal(alive, false);
+    await outputReady(() => gone(inner.pid), "the busy child to exit");
   });
 });
 
 describe("pseudo-terminal: Obsidian gone without closing the tab", () => {
   // A crash or a forced quit skips the unload: the pipe from Obsidian closes, nothing is killed.
   // A program in raw mode never sees an end of input, so it must be ended for it.
-  it("ends the program inside once its owner is gone", async () => {
+  it("ends the program inside once its owner is gone", async t => {
     const pidFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-owner-")), "pid");
     const helper = path.join(path.dirname(new URL(import.meta.url).pathname), "helpers", "pty-owner.mjs");
     const owner = spawnChild(process.execPath, [helper, pidFile], { stdio: "ignore" });
     let pid = 0;
-    for (let i = 0; i < 100 && !pid; i++) {
-      await sleep(100);
-      try { pid = Number(fs.readFileSync(pidFile, "utf8")); } catch { /* not yet */ }
-    }
-    assert.ok(pid, "the program did not start");
+    t.after(() => {
+      owner.kill("SIGKILL");
+      if (pid && !gone(pid)) process.kill(pid, "SIGKILL");
+      fs.rmSync(path.dirname(pidFile), { recursive: true, force: true });
+    });
+    await outputReady(() => {
+      if (fs.existsSync(pidFile)) pid = Number(fs.readFileSync(pidFile, "utf8"));
+      return pid > 1;
+    }, "the raw terminal program to start");
     owner.kill("SIGKILL");
-    let alive = true;
-    for (let i = 0; i < 30 && alive; i++) {
-      await sleep(100);
-      try { process.kill(pid, 0); } catch { alive = false; }
-    }
-    if (alive) process.kill(pid, "SIGKILL");
-    assert.equal(alive, false, "the program outlived Obsidian");
+    await outputReady(() => gone(pid), "the raw terminal program to exit");
+    pid = 0;
   });
 });

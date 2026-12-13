@@ -54,7 +54,8 @@ test("default Claude and Codex tabs pin their launch folders through a settings 
     try {
       const plugin = { dataDir: () => data, lang: () => "en", settings: {} };
       const view = { plugin, state: { kind, instance: kind + "-fixture" } };
-      const term = { write() {}, cols: 80, rows: 24 };
+      const term = { write(text, done) { done?.(); }, resize(cols, rows) { Object.assign(this, { cols, rows }); },
+        cols: 80, rows: 24 };
       const plan = { script: "/stub/agent-resume-terminal.zsh", cwd: data, attempt: ATTEMPT };
       const pty = startPty(view, plan, term, {});
       assert.equal(pty.agentHome, path.join(os.homedir(), "." + kind));
@@ -62,7 +63,9 @@ test("default Claude and Codex tabs pin their launch folders through a settings 
       pty.resize = () => {};
       const home = path.join(data, kind);
       plugin.settings.agentSettings = { [kind]: { home } };
-      assert.equal(startPty(view, { held: { pty } }, term, {}), pty);
+      const screen = { cols: 132, rows: 40, text: "" };
+      assert.equal(startPty(view, { held: { pty, screen, pending: "" } }, term, {}), pty);
+      assert.deepEqual([term.cols, term.rows], [132, 40]);
       assert.equal(pty.agentHome, path.join(os.homedir(), "." + kind));
       const next = startPty(view, { ...plan, resolved: { launchHome: home } }, term, {});
       assert.equal(next.agentHome, home);
@@ -189,6 +192,7 @@ test("a recent held OpenCode PTY from 2.23.3 warns once without resending the fi
 test("two 2.23.3 layout entries adopt their same held PTYs across two loads", async t => {
   const { savedTab, heldTab } = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/launcher/layout-2.23.3.json")));
   const { holdForReclaim, registry } = loadSrc("held");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   global.window = { __sessionAtlasPtys: new Map(), setTimeout, clearTimeout };
   t.after(() => delete global.window);
   const started = [savedTab.state, heldTab].map((state, index) => ({
@@ -454,10 +458,7 @@ test("Codex claims clipboard image events and pastes their saved path", async t 
   handler({ clipboardData: { items: [{ type: image.type, getAsFile: () => image }] },
     preventDefault: () => claimed.push("prevent"), stopImmediatePropagation: () => claimed.push("stop") });
   assert.deepEqual(claimed, ["prevent", "stop"]);
-  const text = await Promise.race([result, new Promise(resolve => {
-    const timer = setTimeout(() => resolve(""), 500);
-    timer.unref();
-  })]);
+  const text = await result;
   assert.match(text, /^".+\.png" $/);
   const file = JSON.parse(text);
   assert.equal(path.dirname(file), path.join(root, "uploads"));

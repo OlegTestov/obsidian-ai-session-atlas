@@ -1,6 +1,9 @@
 // Shared by the live Obsidian harness and tests using fixture pages.
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// Hide only the overlay for the duration of a layout or pixel capture.
+export const captureStyle = ":root { --atlas-test-banner: none; }";
+
 export async function until(what, fn, { timeout = 30000, every = 300 } = {}) {
   const end = Date.now() + timeout;
   let last;

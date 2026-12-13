@@ -386,8 +386,17 @@ class Mcp(Base):
             ]
         )
         by = {x["id"]: x for x in r}
-        self.assertIn("mail_send", by[1]["result"]["instructions"])
-        self.assertIn(self.m.NO_REPLY, by[1]["result"]["instructions"])
+        opening, reply = by[1]["result"]["instructions"].split(". ", 1)
+        self.assertEqual(opening, "Use mail_peers and mail_send to message any local agent session — Claude Code, "
+                         "Codex or OpenCode — including sessions Claude Code's own session list does not show, "
+                         "and find a session by its tab title in mail_peers")
+        self.assertIn("answer its sender with mail_send", reply)
+        self.assertIn(self.m.NO_REPLY, reply)
+        descriptions = {tool["name"]: tool["description"] for tool in by[2]["result"]["tools"]}
+        self.assertIn("If the user gives a tab title, copy it exactly into to_title", descriptions["mail_send"])
+        for name in ("mail_send", "mail_peers"):
+            for phrase in ("Claude Code", "Codex", "OpenCode", 'to_title="Review | Local"'):
+                self.assertIn(phrase, descriptions[name])
         self.assertNotIn("can't see your screen", by[3]["result"]["content"][0]["text"])
         self.assertIn("can't see your screen", by[4]["result"]["content"][0]["text"])
         self.assertEqual(by[1]["result"]["serverInfo"]["name"], "agent-mail")

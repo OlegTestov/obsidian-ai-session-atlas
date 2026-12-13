@@ -76,4 +76,4 @@ function openTerminalMirror(plugin, event, data) {
   }).catch(() => reply(null));
 }
 
-export { openTerminalMirror };
+export { openTerminalMirror, snapshotOf };

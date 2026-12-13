@@ -6,6 +6,7 @@
 import { StringDecoder } from "string_decoder";
 import * as childProcess from "child_process";
 import { openCodeChildEnv } from "./opencode-tab";
+import { PtyModes, firstScreenSwitch } from "./pty-modes";
 
 const SCRIPT = "/usr/bin/script";
 // Inside the tty: set the size and replace itself with the program. Arguments go through "$@", unquoted.
@@ -17,11 +18,72 @@ const OUTER = '{ cat; kill -HUP 0; } | { ' + SCRIPT + ' -q /dev/null "$@"; kill 
 const LIVENESS_MS = 3000;
 const RECENT_BYTES = 256 * 1024;     // output tail: a new tab picks up the process and shows it
 
+// Across plugin versions the window registry holds {pty, state, timer, held, screen?, pending?}.
+// The live pty retains pid, startedAt, exited, agentHome, tty(), recent(), write/resize/kill
+// and replaceable onData/onExit sinks. Since 2.24.1, screen is {cols, rows, text?}, pending
+// is unparsed text and pty.history supplies replay() and current.restore(true). A measured
+// size stays on the screen with pty.resizePending until the live view sends it. For older
+// readers adoptPtyHistory wraps onData once to track output even with no view attached.
+
+// Keep state at both ends of the tail. Using the latest state at the beginning would
+// put earlier alternate-screen redraws into scrollback if the tail contains a DECRST.
+class PtyHistory {
+  current = new PtyModes();
+  before = new PtyModes();
+  recent = "";
+
+  push(text) {
+    this.current.update(text);
+    const data = this.recent + text;
+    if (data.length > RECENT_BYTES) this.before.update(data.slice(0, -RECENT_BYTES));
+    this.recent = data.slice(-RECENT_BYTES);
+  }
+
+  replay() {
+    return this.before.restore() + this.before.partial + this.recent;
+  }
+}
+
+function adoptPtyHistory(pty, legacyModes, settings) {
+  if (pty.history || !pty.recent || !pty.onData) return;
+  const history = pty.history = new PtyHistory();
+  const raw = pty.recent();
+  if (legacyModes && raw.length >= RECENT_BYTES) {
+    // A surviving exit implies only the previous buffer, never a mouse or input mode.
+    const first = firstScreenSwitch(raw);
+    const defaults = first === "h" ? "" : first === "l" ? "\x1b[?1049h" : legacyModes(settings, pty.agentHome);
+    history.before.update(defaults);
+    history.current.update(defaults);
+  }
+  history.push(raw);
+  let sink;
+  pty.onData(text => {
+    history.push(text);
+    sink?.(text);
+  });
+  pty.onData = fn => { sink = fn; };
+}
+
 function execFile(file, args) {
   return new Promise((resolve) => {
     childProcess.execFile(file, args, { timeout: 3000, encoding: "utf8", env: openCodeChildEnv() },
       (error, stdout) => resolve(error ? "" : stdout));
   });
+}
+
+// On the first update the previous plugin left only the process and its output tail.
+async function readPtySize(pty) {
+  try {
+    const child = await pty.tty();
+    if (!child?.tty) return null;
+    const size = await execFile("/bin/stty", ["-f", child.tty, "size"]);
+    const match = /^(\d+)\s+(\d+)$/.exec(size.trim());
+    if (match) {
+      const rows = Number(match[1]), cols = Number(match[2]);
+      if (rows > 0 && cols >= 2 && rows * cols <= 1000000) return { cols, rows };
+    }
+  } catch { /* the tty can disappear during the lookup */ }
+  return null;
 }
 
 /** Process table: pid → {ppid, tty}. */
@@ -67,7 +129,7 @@ function spawnPty({ file, args = [], cwd, env, cols = 80, rows = 24, cleanup }) 
   // One replaceable receiver: after a plugin reload a new tab picks up the process.
   let sink = null;
   let exitSink = null;
-  let recent = "";
+  const history = new PtyHistory();
   let tty = null;
   let exited = false;
   let exitCode = null;
@@ -78,7 +140,7 @@ function spawnPty({ file, args = [], cwd, env, cols = 80, rows = 24, cleanup }) 
     return (chunk) => {
       const text = decoder.write(chunk);
       if (!text) return;
-      recent = (recent + text).slice(-RECENT_BYTES);
+      history.push(text);
       if (typeof sink === "function") sink(text);
     };
   };
@@ -125,10 +187,11 @@ function spawnPty({ file, args = [], cwd, env, cols = 80, rows = 24, cleanup }) 
     },
     onData(fn) { sink = fn; },
     onExit(fn) { exitSink = fn; if (exited && typeof fn === "function") fn(exitCode); },
-    recent() { return recent; },
+    history,
+    recent() { return history.recent; },
     get exited() { return exited; },
     tty: findTty,
   };
 }
 
-export { spawnPty, findTtyChild, processTable };
+export { spawnPty, findTtyChild, processTable, readPtySize, adoptPtyHistory };

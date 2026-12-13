@@ -404,6 +404,7 @@ test("the fixture can register a terminal adapter and read server capabilities",
   const { getAgentAdapter, registerAgentAdapter } = fromFixture("agent-registry");
   assert.equal(getAgentAdapter("fake"), undefined);
   assert.throws(() => registerAgentAdapter("fake", { parse: true }), /Invalid terminal adapter/);
+  assert.throws(() => registerAgentAdapter("fake", { legacyModes: "inline" }), /Invalid terminal adapter/);
   assert.throws(() => registerAgentAdapter("fake", { verifyBeforeInput: "true" }), /Invalid terminal adapter/);
   const { parseLaunch } = fromFixture("agents");
   assert.equal(parseLaunch(`cd /tmp && fake resume ${ID}`).agent, "fake");

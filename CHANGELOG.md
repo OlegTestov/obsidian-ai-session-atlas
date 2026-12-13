@@ -5,7 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.24.1] - 2026-12-13
+
+### Fixed
+
+- Updating or reloading Atlas no longer garbles the scrollback of open agent tabs. Codex and OpenCode keep scrolling, mouse controls and bracketed paste.
+- Agent Mail now tells agents how to find Claude Code, Codex and OpenCode sessions by tab title, including sessions missing from Claude Code’s own list.
 
 ## [2.24.0] - 2026-12-13
 

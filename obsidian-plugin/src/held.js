@@ -13,6 +13,8 @@ const RECLAIM_MS = 120000;
 // a forgotten agent does not keep working out of sight.
 const OFFER_HOLD_MS = 30 * 60 * 1000;
 const HELD_NOTICE_MS = 15000;
+// A deferred tab can stay hidden indefinitely. Keep the size for raw replay even on overflow.
+const MAX_PENDING = 4 * 1024 * 1024;
 
 function registry() {
   if (!window.__sessionAtlasPtys) {
@@ -37,11 +39,22 @@ function wantedTabs(workspace) {
 }
 
 /** A tab closed by the plugin's unload: its process waits for the next plugin copy. */
-function holdForReclaim(key, pty, state) {
-  pty.onData(null);
+function holdForReclaim(key, pty, state, screen = null) {
   pty.onExit(null);
   const deadline = Date.now() + OFFER_HOLD_MS;
-  const held = { pty, timer: null, state: Object.assign({}, state), held: true };
+  const held = { pty, timer: null, state: Object.assign({}, state), held: true,
+    screen: screen && { cols: screen.cols, rows: screen.rows, text: screen.text }, pending: "" };
+  function append(text) {
+    if (held.pending.length + text.length > MAX_PENDING) {
+      held.screen.text = null;
+      held.pending = "";
+      pty.onData(null);
+    } else held.pending += text;
+  }
+  if (screen?.text != null) {
+    pty.onData(append);
+    append(screen.unparsed || "");
+  } else pty.onData(null);
   function reclaim() {
     // Obsidian defers layout readiness while the window is hidden.
     if (typeof document !== "undefined" && document.hidden && Date.now() < deadline) {

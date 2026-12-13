@@ -87,7 +87,7 @@ export function getAgent(kind) {
  * attachTerminal can return a disposable. Composer launch requires deliverPrompt.
  */
 const hooks = ["parse", "readBinding", "nativeEvidence", "launch", "spawnEnv",
-  "attachTerminal", "recoverBindings", "deliverPrompt", "saveImage",
+  "attachTerminal", "legacyModes", "recoverBindings", "deliverPrompt", "saveImage",
   "liveState", "pendingState", "screenState", "tabInfo", "mirrorBound",
   "mirrorTarget", "readDialog", "answerDialog", "screenCommand", "commandOutput", "imageArgument", "emptyPrompt", "revealResume", "awaitResume", "mailLaunch", "mailLimit"];
 

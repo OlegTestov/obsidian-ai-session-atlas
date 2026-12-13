@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { until } from "./obsidian-checks.mjs";
+import { captureStyle, until } from "./obsidian-checks.mjs";
 
 const HEADINGS = {
   en: ["Agents", "Catalog", "AI features", "Notifications", "Mail", "Diagnostics"],
@@ -109,7 +109,7 @@ export async function captureSettings(panel, file) {
     cdp = await page.context().newCDPSession(page);
     const width = await page.evaluate(() => window.innerWidth);
     await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: height + 2, deviceScaleFactor: 1, mobile: false });
-    const png = await snapshot.screenshot({ path: file, scale: "css", animations: "disabled" });
+    const png = await snapshot.screenshot({ path: file, scale: "css", animations: "disabled", style: captureStyle });
     assert.ok(png.readUInt32BE(20) >= height, `settings screenshot clipped: ${file}`);
   } finally {
     try {

@@ -2,6 +2,8 @@ import { registerAgentAdapter, terminalSettings, validId } from "../agent-regist
 import { AGENT_ICONS } from "../agent-icons";
 import { Notice } from "obsidian";
 import * as childProcess from "child_process";
+import * as fs from "fs";
+import * as path from "path";
 import { agentProcess } from "../agent-process";
 import { codexQueued, codexScreenState } from "../dialog-codex";
 import { saveClipboardImage } from "../term-image";
@@ -12,6 +14,9 @@ import { agentHomeDir } from "../agent-home";
 import { codexSessionIds } from "./codex-rollouts";
 import { plainPrompt } from "./prompt";
 import { codexHook } from "../codex-hook";
+import { agentSetting } from "../settings-model";
+import { LEGACY_TUI_MODES } from "../pty-modes";
+import { shellWords } from "../shell-words";
 
 function codexLaunch(args, start) {
   if (args.length === 0) return start("new", "");
@@ -25,12 +30,50 @@ const saveImage = (view, image) => saveClipboardImage(view.plugin.dataDir(), ima
 
 const CODEX_ERROR = /^■\s+You['’]ve hit your (?:usage|rate) limit\b/i;
 
+// Only an explicit "always" is evidence. Profiles and ambiguous TOML don't tell us
+// which buffer to use for a tab launched by the previous plugin.
+function configuredAltScreen(home) {
+  if (!home || !path.isAbsolute(home)) return false;
+  try {
+    const file = path.join(home, "config.toml");
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size > 1024 * 1024) return false;
+    let table = "", value;
+    for (const raw of fs.readFileSync(file, "utf8").split("\n")) {
+      const line = raw.trim();
+      if (line.startsWith("#")) continue;
+      if (/"""|'''/.test(line)) return false; // a multiline string could contain a fake [tui]
+      if (line.startsWith("[")) table = /^\[\s*tui\s*\]\s*(?:#.*)?$/.test(line) ? "tui" : "other";
+      const key = table === "tui" ? /^alternate_screen\s*=/ : /^tui\s*\.\s*alternate_screen\s*=/;
+      if (table === "other" || !key.test(line)) continue;
+      if (value !== undefined) return false;
+      value = line.replace(key, "").trim();
+    }
+    return /^(["'])always\1\s*(?:#.*)?$/.test(value || "");
+  } catch { return false; }
+}
+
+function legacyModes(settings = {}, home) {
+  const raw = agentSetting(settings, {}, "codex", "args");
+  const args = typeof raw === "string" && shellWords(raw);
+  if (!args || args.some(arg => typeof arg !== "string" || arg === "--no-alt-screen")) return "";
+  // Reload sees today's launch options. Any override of tui makes the old profile ambiguous.
+  for (let i = 0; i < args.length; i++) {
+    const option = /^(?:-q*c=?|--config(?:=|$))/.exec(args[i]);
+    if (!option) continue;
+    const entry = args[i].slice(option[0].length) || args[++i];
+    if (!entry || /^\s*(?:tui|"tui"|'tui')\s*(?:[.=]|$)/.test(entry)) return "";
+  }
+  return configuredAltScreen(home) ? LEGACY_TUI_MODES : "";
+}
+
 registerAgentAdapter("codex", {
   settings: {
     fields: terminalSettings, integrations: [codexHook], hideIntegrationInstallWhenOff: true,
     limits: { key: "codex_usage_enabled", label: "setup.codexLimits", toggle: true, default: true },
   },
   paletteId: "open-codex-terminal", icon: AGENT_ICONS.codex, parse: codexLaunch, saveImage,
+  legacyModes,
   mailLimit(rows, clockText, superseded) {
     const error = rows.findLastIndex(line => CODEX_ERROR.test(line));
     const after = rows.slice(error + 1);

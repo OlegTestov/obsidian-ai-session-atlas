@@ -407,7 +407,7 @@ never started.
 | `~/.codex/goals_1.sqlite`, `~/.codex/queue_1.sqlite` | read only, opened in read-only mode | A Codex card's `/goal` and queued messages in Active |
 | `~/.codex/history.jsonl` | read | How many input history lines a Codex session has, shown before deletion |
 | `~/.codex/skills/`, `~/.agents/skills/`, `~/.codex/models_cache.json` | read | The Codex command list and `/model` picker in Active |
-| `~/.codex/config.toml` | read | The model provider a new Codex session names (**Resume with… → Codex**); its MCP servers, which Active does not count as background commands |
+| `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`) | read | Model provider for **Resume with… → Codex**, MCP servers excluded from background commands, and `tui.alternate_screen` when restoring a tab from before 2.24.1 |
 | `~/.codex/hooks.json` | write, only when you turn on **Codex: "waiting for you" outside tabs** | Adds the AI Session Atlas hook; a copy of an existing file is kept next to it (`hooks.json.session-atlas.bak`); turning it off removes only that hook, and only while it is the last one (otherwise it stays and does nothing) |
 | `~/.local/share/opencode/opencode.db` (or `$XDG_DATA_HOME/opencode/opencode.db`, or the configured folder) | read-only | OpenCode sessions, including SQLite's write-ahead log when present. OpenCode itself writes its database when it runs or carries out native actions. |
 | `~/.config/opencode/cli.json` (or `$XDG_CONFIG_HOME/opencode/cli.json`) | read | Reads existing TUI plugin settings before adding the bundled route tracker for the launched tab through its environment. Atlas also checks for the legacy `tui.json`. |

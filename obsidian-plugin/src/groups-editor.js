@@ -3,7 +3,7 @@
 // you type or click; Escape, Enter or a click outside closes it.
 import { setIcon } from "obsidian";
 import { terminalAgent, supportsTerminal } from "./agents";
-import { agentKinds } from "./agent-registry";
+import { agentKinds, getAgent } from "./agent-registry";
 import { COLORS, MAX_NAME, cleanName, editorTop } from "./groups-model";
 
 const EDITOR = "sa-group-editor";
@@ -88,7 +88,7 @@ function openGroupEditor(plugin, id, anchor, { focusName = false } = {}) {
   };
   action("layout-grid", t("group.menu.workspace"), () => void plugin.workspaceFromGroup(id));
   for (const kind of agentKinds) {
-    if (supportsTerminal(kind) && plugin.agentEnabled(kind)) action(terminalAgent(kind).icon, t(`group.editor.new.${kind}`),
+    if (supportsTerminal(kind) && plugin.agentEnabled(kind)) action(terminalAgent(kind).icon, t("group.editor.new", { agent: getAgent(kind).label }),
                                           () => plugin.openInGroup(kind, id));
   }
   action(group().collapsed ? "chevrons-left-right" : "chevrons-right-left",

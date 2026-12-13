@@ -94,7 +94,7 @@ def test_files_count_edits_lines_and_subagents(tmp_path):
     sub.mkdir(parents=True)
     (sub / "agent-1.jsonl").write_text(call("Edit", {"file_path": "/p/a.py", "old_string": "q", "new_string": "w"},
                                             "5", "2026-09-27T10:04:00.000Z"))
-    files = touched.session_files(str(path))["files"]
+    files = touched.session_files(str(path), agent="claude")["files"]
     assert [f["path"] for f in files] == ["/p/a.py", "/p/new.py", "/p/only.md"]
     a = files[0]
     assert (a["read"], a["edit"], a["added"], a["removed"]) == (1, 2, 3, 2)
@@ -105,14 +105,14 @@ def test_files_read_only_appended_tail(tmp_path):
     touched._cache.clear()
     path = tmp_path / "s.jsonl"
     path.write_text(call("Read", {"file_path": "/p/a.py"}, "1", "2026-09-27T10:00:00.000Z"))
-    assert touched.session_files(str(path))["files"][0]["read"] == 1
+    assert touched.session_files(str(path), agent="claude")["files"][0]["read"] == 1
     with open(path, "a") as fh:
         fh.write(call("Read", {"file_path": "/p/a.py"}, "2", "2026-09-27T10:01:00.000Z"))
         fh.write('{"type":"assistant","message":{"content":[{"type":"tool_use"')   # partially written
-    assert touched.session_files(str(path))["files"][0]["read"] == 2
+    assert touched.session_files(str(path), agent="claude")["files"][0]["read"] == 2
     os.truncate(path, 0)                                     # the file was rewritten, so it is counted from scratch
     path.write_text(call("Write", {"file_path": "/p/b.py", "content": "x"}, "3", "2026-09-27T10:02:00.000Z"))
-    got = touched.session_files(str(path))["files"]
+    got = touched.session_files(str(path), agent="claude")["files"]
     assert [f["path"] for f in got] == ["/p/b.py"]
 
 
@@ -120,11 +120,12 @@ def test_files_do_not_reread_what_was_already_counted(tmp_path):
     touched._cache.clear()
     path = tmp_path / "s.jsonl"
     path.write_text(call("Read", {"file_path": "/p/a.py"}, "1", "2026-09-27T10:00:00.000Z"))
-    touched.session_files(str(path))
+    touched.session_files(str(path), agent="claude")
     with open(path, "r+") as fh:                  # same position and length: what was already read stays as is
         text = fh.read()
         fh.seek(0)
         fh.write(text.replace("/p/a.py", "/p/z.py"))
     with open(path, "a") as fh:
         fh.write(call("Read", {"file_path": "/p/b.py"}, "2", "2026-09-27T10:01:00.000Z"))
-    assert sorted(f["path"] for f in touched.session_files(str(path))["files"]) == ["/p/a.py", "/p/b.py"]
+    files = touched.session_files(str(path), agent="claude")["files"]
+    assert sorted(f["path"] for f in files) == ["/p/a.py", "/p/b.py"]

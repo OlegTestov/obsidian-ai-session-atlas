@@ -1,0 +1,274 @@
+{
+  "cards": [
+    {
+      "id": "ses_dfd3d8c3effePHVGMZ4GcPG3fh",
+      "classes": "acard waiting opencode-attached has-dialog",
+      "content": [
+        "OpenCode fixture plain",
+        "Fixture plain request",
+        "OpenCodeВ группу…",
+        "нужно твоё решение",
+        "Запрос разрешения: editprobe-once.txtРазрешить один разОтклонить"
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Закрепить вверху раздела",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "Режим отображения: Переписка",
+          "title": "Режим отображения: Переписка",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Переписка✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Терминал",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Шаги",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Файлы",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "stop mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Прервать",
+          "title": "Закрыть диалог без ответа — как Esc во вкладке",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Скрыть до следующего сообщения",
+          "title": "Убрать с экрана до следующего сообщения в этой сессии",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary hico",
+          "text": "",
+          "disabled": false,
+          "label": "Перейти",
+          "title": "Перейти во вкладку терминала этой сессии",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hico",
+          "text": "",
+          "disabled": false,
+          "label": "Закрыть",
+          "title": "Закрыть вкладку (спросит подтверждение)",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "pill grp add",
+          "text": "В группу…",
+          "disabled": false,
+          "label": null,
+          "title": "Добавить вкладку этой сессии в группу, как группы вкладок в Chrome",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary",
+          "text": "Разрешить один раз",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Отклонить",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon clip",
+          "text": "",
+          "disabled": true,
+          "label": "Прикрепить картинку",
+          "title": "Прикрепить картинку (или вставь ⌘V / перетащи в поле)",
+          "placeholder": null
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "",
+          "text": "",
+          "disabled": true,
+          "label": "Сообщение агенту",
+          "title": "",
+          "placeholder": "открыт диалог — ответь кнопкой выше"
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon send",
+          "text": "",
+          "disabled": true,
+          "label": "Отправить",
+          "title": "Отправить (Enter)",
+          "placeholder": null
+        },
+        {
+          "tag": "INPUT",
+          "class": "hidden",
+          "text": "",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "discard-reply",
+          "text": "Удалить сохранённый ответ",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        }
+      ]
+    },
+    {
+      "id": "ses_dfd3d86d1ffeNylvFovEjZ7hvh",
+      "classes": "acard waiting has-dialog",
+      "content": [
+        "OpenCode fixture tools",
+        "Fixture shell request",
+        "OpenCode",
+        "нужно твоё решение",
+        "Откройте сессию во вкладке Atlas, чтобы ответить."
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Закрепить вверху раздела",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "Режим отображения: Переписка",
+          "title": "Режим отображения: Переписка",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Переписка✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Шаги",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Файлы",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Скрыть до следующего сообщения",
+          "title": "Убрать с экрана до следующего сообщения в этой сессии",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary mini",
+          "text": "Перенести",
+          "disabled": false,
+          "label": null,
+          "title": "Открыть сессию во вкладке Atlas",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hico",
+          "text": "",
+          "disabled": true,
+          "label": "Закрыть",
+          "title": "Сессия запущена не во вкладке Obsidian",
+          "placeholder": null
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "title": "лимиты —\nЧтобы видеть лимиты подписки, подключи строку состояния Claude Code: добавь в ~/.claude/settings.json \"statusLine\": {\"type\": \"command\", \"command\": \"python3.11 ~/Code/session-atlas/tools/statusline.py\"}",
+    "entries": [
+      {
+        "text": "лимиты —",
+        "title": "",
+        "classes": "limits none"
+      }
+    ]
+  }
+}

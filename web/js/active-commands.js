@@ -19,9 +19,12 @@ const ARG_CHOICES = {
  * Claude Code: /effort, /model. Codex: /model lists its models (its own cache), "/model <slug>"
  * that model's efforts; the model alone may be sent as is (optional), Codex keeps it for the session.
  */
-function argChoices(text, agent = "claude") {
-  const picker = AtlasLogic.requireAgent(agent, { claude: claudeArgChoices, codex: codexArgChoices }, "command arguments");
-  return picker((text || "").trim());
+function argChoices(text, agent) {
+  const caps = AtlasLogic.getAgent(agent).capabilities;
+  if (caps?.commands !== "terminal") throw new Error(`Agent ${agent} does not support command arguments`);
+  const input = (text || "").trim();
+  const picker = AtlasLogic.agentPresentation({ agent }).commandArguments;
+  return picker === "models" ? codexArgChoices(input, agent) : picker === "aliases" ? claudeArgChoices(input) : null;
 }
 
 function claudeArgChoices(t) {
@@ -32,8 +35,8 @@ function claudeArgChoices(t) {
     : null;
 }
 
-function codexArgChoices(t) {
-  const models = codexModels();
+function codexArgChoices(t, agent) {
+  const models = codexModels(agent);
   if (t === "/model" && models.length) {
     return { cmd: t, label: i18n("cmd.model"),
              items: models.map(m => ({ text: `/model ${m.slug}`, label: m.name, hint: i18n("cmd.codexModel.hint"),

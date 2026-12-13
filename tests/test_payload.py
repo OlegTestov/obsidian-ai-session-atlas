@@ -41,7 +41,7 @@ def test_summaries_and_prompts_survive_a_tight_budget(atlas_env, write_session, 
     """Summaries and prompts carry the goal and decisions — they are cut last."""
     _session(write_session, answers=60)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     sid = conn.execute("SELECT session_id FROM sessions").fetchone()["session_id"]
 
     monkeypatch.setitem(runner.TOKEN_BUDGET, "handoff", int(4000 / runner.CHARS_PER_TOKEN))
@@ -58,7 +58,7 @@ def test_long_summaries_and_prompts_are_taken_before_answers(atlas_env, write_se
     first keeps them whole."""
     _session(write_session, answers=60, padding=" контекст" * 50)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     sid = conn.execute("SELECT session_id FROM sessions").fetchone()["session_id"]
 
     # Room for the header, the summary and both prompts, far less than the 60 answers.
@@ -72,7 +72,7 @@ def test_answers_are_taken_from_the_end(atlas_env, write_session, monkeypatch):
     """«The last part of the session» is the tail: the start is dropped before the end."""
     _session(write_session, answers=60)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     sid = conn.execute("SELECT session_id FROM sessions").fetchone()["session_id"]
 
     monkeypatch.setitem(runner.TOKEN_BUDGET, "handoff", int(12000 / runner.CHARS_PER_TOKEN))
@@ -84,7 +84,7 @@ def test_answers_are_taken_from_the_end(atlas_env, write_session, monkeypatch):
 def test_whole_session_fits_when_budget_allows(atlas_env, write_session, ru):
     _session(write_session, answers=10)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     sid = conn.execute("SELECT session_id FROM sessions").fetchone()["session_id"]
     p = runner.build_payload(conn, sid, "handoff")
     assert p["truncated"] is False
@@ -109,7 +109,7 @@ def test_preview_shows_head_and_tail_and_saves_the_full_text(atlas_env, write_se
     """3 MB do not fit the confirmation window — show the edges, put the full text in a file."""
     _session(write_session, answers=200)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     sid = conn.execute("SELECT session_id FROM sessions").fetchone()["session_id"]
 
     prev = runner.preview_payload(conn, sid, "handoff")
@@ -190,7 +190,7 @@ def test_summary_is_produced_end_to_end_with_only_the_model_call_faked(atlas_env
     from atlas import actions, enrich
     _session(write_session)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     sid = conn.execute("SELECT session_id FROM sessions").fetchone()["session_id"]
     sent = []
 

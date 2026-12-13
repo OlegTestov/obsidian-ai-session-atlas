@@ -12,12 +12,13 @@ import Module from "node:module";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { setInterval } from "node:timers";
+import timers, { setInterval } from "node:timers";
 import { setTimeout as delay } from "node:timers/promises";
 import { getGlobal, setGlobal } from "./helpers/globals.mjs";
 import { FIXTURES, ROOT, SRC, loadSrc, pluginClass } from "./helpers/load-src.mjs";
 
 const require = Module.createRequire(import.meta.url);
+const PAGE_PROTOCOL = require(path.join(ROOT, "atlas", "page_protocol.json"));
 
 // Everything the plugin writes lands in a temp folder: its data folder, the uploads folder under
 // HOME, test vaults. HOME is set before the sources load, since constants read it at load time.
@@ -135,12 +136,14 @@ const agents = loadSrc("agents");
 const i18n = loadSrc("i18n");
 const { AgentTerminalView, specialKey, canFit, applyTheme, isCloseRequest } = loadSrc("term-view");
 const { AtlasView } = loadSrc("view");
+const { agentHomeDir } = loadSrc("agent-home");
 const { attachProcesses } = loadSrc("terminal");
 Module._load = realLoad;
 // No plugin instance in these tests writes to the real data folder.
 SessionAtlasPlugin.prototype.dataDirOverride = TEST_DATA;
 // Nor to the real ~/.claude: a fresh install turns the status line on there.
-SessionAtlasPlugin.prototype.claudeDirOverride = path.join(TMP, "claude");
+process.env.CLAUDE_CONFIG_DIR = path.join(TMP, "claude");
+process.env.CODEX_HOME = path.join(TMP, "codex");
 
 const readJson = (name) => JSON.parse(fs.readFileSync(path.join(FIXTURES, name), "utf8"));
 const settle = (ms = 50) => delay(ms);
@@ -153,7 +156,7 @@ plugin.openCommandInTerminal = (command, cwd, label) => opened.push({ command, c
 
 const good = {
   origin: "http://127.0.0.1:8787",
-  data: { source: "session-atlas", type: "resume", command: "cd '/x' && claude --resume 1",
+  data: { pageProtocol: PAGE_PROTOCOL, source: "session-atlas", type: "resume", command: "cd '/x' && claude --resume 1",
           cwd: "/x", title: "Test" },
 };
 
@@ -367,6 +370,37 @@ describe("catalog commands run only from the catalog", () => {
     assert.equal(opened.length, before + 1, "its own page");
   });
 
+  it("requests reload before a legacy frame can mutate a terminal", () => {
+    const before = opened.length;
+    const previous = notices.length;
+    const source = {};
+    const workspace = plugin.app.workspace;
+    const getLeaves = workspace.getLeavesOfType;
+    const view = { frame: { contentWindow: source } };
+    const otherSource = {};
+    const otherView = { frame: { contentWindow: otherSource } };
+    workspace.getLeavesOfType = () => [{ view }, { view: otherView }];
+    try {
+      const old = { ...good, source, data: { ...good.data, pageProtocol: undefined } };
+      plugin.handleMessage(old);
+      plugin.handleMessage(old);
+      assert.equal(opened.length, before);
+      assert.equal(notices.length, previous + 1);
+      assert.match(String(notices.at(-1)), /reload|перезагрузи/);
+      plugin.handleMessage({ ...old, source: otherSource });
+      assert.equal(notices.length, previous + 2);
+    } finally {
+      if (getLeaves) workspace.getLeavesOfType = getLeaves;
+      else delete workspace.getLeavesOfType;
+    }
+  });
+
+  it("refuses a stale terminal action even when its catalog frame is no longer registered", () => {
+    const before = opened.length;
+    plugin.handleMessage({ ...good, source: {}, data: { ...good.data, pageProtocol: undefined } });
+    assert.equal(opened.length, before);
+  });
+
   it("passes the command unchanged", () => {
     assert.equal(opened[0].command, good.data.command);
   });
@@ -434,7 +468,7 @@ plugin.pendingCloseConfirms = new WeakSet();
 const replies = [];
 const frame = { postMessage: (msg, origin) => replies.push({ msg, origin }) };
 const msg = (data, origin = good.origin) =>
-  ({ origin, source: frame, data: { source: "session-atlas", ...data } });
+  ({ origin, source: frame, data: { source: "session-atlas", pageProtocol: PAGE_PROTOCOL, ...data } });
 const lastReply = () => replies[replies.length - 1].msg;
 const healthOf = async () => (await plugin.terminalReport()).health;
 
@@ -639,8 +673,28 @@ const sendMsg = (extra, origin) => msg(Object.assign({ type: "send-text", ptyPid
 async function exchange(message, wait) {
   typed.length = 0;
   const before = replies.length;
-  plugin.handleMessage(message);
-  await settle(wait);
+  const schedule = window.setTimeout, cancel = window.clearTimeout;
+  const timers = new Map();
+  let time = 0, id = 0;
+  window.setTimeout = (fn, ms, ...args) => {
+    timers.set(++id, { at: time + ms, run: () => fn(...args) });
+    return id;
+  };
+  window.clearTimeout = key => timers.delete(key);
+  try {
+    plugin.handleMessage(message);
+    for (;;) {
+      await new Promise(resolve => setImmediate(resolve));
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > (wait ?? 50)) break;
+      timers.delete(next[0]);
+      time = next[1].at;
+      next[1].run();
+    }
+  } finally {
+    window.setTimeout = schedule;
+    window.clearTimeout = cancel;
+  }
   return { reply: replies.length > before ? lastReply() : null, typed: typed.slice() };
 }
 /** A reply of this type with this verdict, and exactly these keys typed. */
@@ -1289,7 +1343,7 @@ describe("start server from the page", () => {
   let ensureResult = true;
   const raiseFrame = { postMessage: (m, origin) => raised.push({ m, origin }) };
   const raiseMsg = (origin = good.origin) => plugin.handleMessage({ origin, source: raiseFrame,
-    data: { source: "session-atlas", type: "ensure-server" } });
+    data: { source: "session-atlas", pageProtocol: PAGE_PROTOCOL, type: "ensure-server" } });
   before(() => {
     plugin.ensureServer = async () => { ensureCalls++; await settle(30); return ensureResult; };
   });
@@ -1341,8 +1395,8 @@ describe("restore after restart", () => {
   });
 
   it("for the first 20 s the list is not ready: tabs bring their sessions back themselves", async () => {
-    const alive = [{ session_id: "r2", title: "Жива и сейчас", ancestors: [5001] },
-                   { session_id: "r9", title: "Не во вкладке", ancestors: [] }];
+    const alive = [{ agent: "claude", session_id: "r2", title: "Жива и сейчас", ancestors: [5001] },
+                   { agent: "claude", session_id: "r9", title: "Не во вкладке", ancestors: [] }];
     restoring.fetchActive = async () => ({ sessions: alive });
     await restoring.pollActive();
     const graceReplies = [];
@@ -1377,7 +1431,7 @@ describe("restore after restart", () => {
   });
   it("not needed: forget it", () => {
     restoring.handleMessage({ origin: good.origin, source: restoreFrame,
-      data: { source: "session-atlas", type: "forget-restorable", sessionIds: ["r1"] } });
+      data: { source: "session-atlas", pageProtocol: PAGE_PROTOCOL, type: "forget-restorable", sessionIds: ["r1"] } });
     assert.equal(restoring.restorable.length, 0);
     assert.equal(restoreReplies[restoreReplies.length - 1].m.sessions.length, 0);
   });
@@ -1490,12 +1544,17 @@ describe("catalog command parsing", () => {
     const args = agents.agentArgs("/v/config/scripts/a b.zsh", "claude", "claude-x-1",
                                   { mode: "new", sessionId: ID, prompt: "it's $HOME" });
     assert.equal(args.slice(0, 3).join(" "), "-l -i -c");
-    assert.deepEqual(agents.shellWords(args[3]),
+    assert.deepEqual(loadSrc("shell-words").shellWords(args[3]),
                      ["exec", "/v/config/scripts/a b.zsh", "claude", "claude-x-1", "new", ID, "it's $HOME"]);
   });
 });
 
-// Catalog → tab through the script; an unrecognized command opens directly.
+function recordLaunch(plugin, states, state) {
+  const { kind, instance } = state.state;
+  const launch = plugin.pendingAgentLaunches.get(instance);
+  states.push({ ...state, args: agents.agentArgs(launch.script, kind, instance, launch.seed) });
+}
+
 describe("agent tabs", () => {
   const ID = "6e4043ad-81c1-49a2-87f4-47c469933cf3";
   const vault = path.join(TMP, "vault");
@@ -1507,12 +1566,13 @@ describe("agent tabs", () => {
     fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
     fs.writeFileSync(scriptPath, "#!/bin/zsh\n");
     agentPlugin.settings = { language: "ru" };
-    agentPlugin.dataDirOverride = path.join(vault, "no-runtime");   // no extracted build: the vault copy is used
+    agentPlugin.dataDirOverride = path.join(vault, "no-runtime");
+    agentPlugin.payload = null; // Exercise the repository fallback in both source and bundle runs.
     agentPlugin.registryFile = path.join(vault, "no-registry.tsv"); // never the real tab registry
     agentPlugin.app = {
       plugins: { enabledPlugins: new Set() },                      // own terminal: Terminal is not needed
       vault: { configDir: "config", adapter: { getBasePath: () => vault } },
-      workspace: { getLeaf: () => ({ setViewState: async (st) => viewStates.push(st) }),
+      workspace: { getLeaf: () => ({ setViewState: async (st) => recordLaunch(agentPlugin, viewStates, st) }),
                    getLeavesOfType: () => [], setActiveLeaf() {}, revealLeaf() {} },
     };
   });
@@ -1522,7 +1582,7 @@ describe("agent tabs", () => {
     const st = viewStates.pop();
     assert.ok(st && st.state, JSON.stringify(st));
     const term = st.state;
-    const w = agents.shellWords(term.command);
+    const w = loadSrc("shell-words").shellWords(st.args[3]);
     assert.equal(st.type, "session-atlas-terminal");
     assert.equal(term.cwd, "/Users/u/Code/p");
     assert.equal(term.title, "Demo");
@@ -1625,19 +1685,15 @@ describe("agent tabs", () => {
                 "  13 claude attach 00000000", "  14 vim claude attach abcdef12.txt", "  15 echo claude attach abcdef12"].join("\n");
     assert.deepEqual(attachProcesses(ps, "abcdef12"), [10, 11]);
   });
-  it("catalog: an unrecognized command opens in the tab as is", async () => {
+  it("catalog: an unrecognized command is refused", async () => {
     const before = viewStates.length;
-    await agentPlugin.openCommandInTerminal("cd '/x' && claude --resume 1", "/x", "old");
-    const st = viewStates[viewStates.length - 1];
-    assert.equal(viewStates.length, before + 1);
-    assert.equal(st.type, "session-atlas-terminal");
-    assert.equal(st.state.command, "cd '/x' && claude --resume 1");
-    assert.equal(st.state.instance, null);
+    assert.equal(await agentPlugin.openCommandInTerminal("cd '/x' && claude --resume 1", "/x", "old"), false);
+    assert.equal(viewStates.length, before);
   });
   it("Codex button: Codex title, vault folder, no start", async () => {
     await agentPlugin.openAgent("codex");
     const term = viewStates[viewStates.length - 1].state;
-    const w = agents.shellWords(term.command);
+    const w = loadSrc("shell-words").shellWords(viewStates.at(-1).args[3]);
     assert.equal(term.title, "Codex");
     assert.equal(term.cwd, vault);
     assert.equal(term.kind, "codex");
@@ -1979,6 +2035,10 @@ describe("languages", () => {
 const alone = new SessionAtlasPlugin();
 describe("agent settings", () => {
   const ag = new SessionAtlasPlugin();
+  const setDetection = (plugin, shell) => {
+    plugin.shellProbe = async () => shell;
+  };
+
   const argsFile = () => fs.readFileSync(path.join(TEST_DATA, "agent-args", "claude"), "utf8");
   before(async () => {
     ag.app = { plugins: { enabledPlugins: new Set() },
@@ -1990,20 +2050,79 @@ describe("agent settings", () => {
     // Obsidian's HTMLElement.toggle shows or hides through the display style.
     const ribbon = (i) => ({ style: {}, i, toggle(show) { this.style.display = show ? "" : "none"; } });
     ag.agentRibbons = { claude: ribbon(1), codex: ribbon(2) };
-    ag.shellProbe = async () => ({ PATH: "/x", claude: "/x/claude" });          // codex is not found
+    setDetection(ag, { PATH: "/x", claude: "/x/claude" });          // codex is not found
     await ag.detectAgents();
     assert.deepEqual(ag.settings.agentsFound, { claude: true, codex: false, opencode: false });
     assert.equal(ag.agentEnabled("codex"), false);
     assert.equal(ag.agentRibbons.codex.style.display, "none");
     assert.equal(ag.agentRibbons.claude.style.display, "");
   });
+  it("startup shares one eight-second login probe and skips resolver checks", async t => {
+    const root = fs.mkdtempSync(path.join(TMP, "startup-"));
+    const shell = path.join(root, "zsh");
+    const calls = path.join(root, "shell-calls");
+    fs.writeFileSync(shell, `#!/bin/sh
+printf '%s\n' "$1 $2 $3" >> '${calls}'
+printf '\n__ATLAS__\nPATH=/usr/bin:/bin\nclaude=/fixture/claude\n'
+`, { mode: 0o700 });
+    const previous = process.env.SHELL;
+    process.env.SHELL = shell;
+    t.after(() => { if (previous === undefined) delete process.env.SHELL; else process.env.SHELL = previous; });
+    const timeout = timers.setTimeout;
+    const deadlines = [];
+    t.mock.method(timers, "setTimeout", (fn, ms, ...args) => {
+      deadlines.push(ms);
+      return timeout(fn, ms, ...args);
+    });
+    const p = new SessionAtlasPlugin();
+    p.settings = { agents: {} };
+    p.dataDirOverride = root;
+    const resolved = [];
+    p.resolveAgent = async kind => { resolved.push(kind); return {}; };
+    const [found] = await Promise.all([p.detectAgents(), p.shellProbe()]);
+    assert.deepEqual(found, { claude: true, codex: false, opencode: false });
+    assert.equal(fs.readFileSync(calls, "utf8"), "-l -i -c\n");
+    assert.deepEqual(resolved, []);
+    assert.deepEqual(deadlines, [8000]);
+    p.readServerConfig = () => ({ agents: { codex: { bin: "fixture-codex" }, opencode: { bin: "fixture-opencode" } } });
+    p.settings.agentSettings = { opencode: { bin: "" } };
+    assert.deepEqual(await p.detectAgents(), { claude: true, codex: true, opencode: false });
+    assert.deepEqual(resolved, []);
+  });
+  it("plugin load removes only stale Atlas launch entries from its data folder", async () => {
+    const p = new SessionAtlasPlugin();
+    p.dataDirOverride = fs.mkdtempSync(path.join(TMP, "launch-sweep-"));
+    p.app = ag.app;
+    const make = (name, { directory = false, stale = true } = {}) => {
+      const location = path.join(p.dataDir(), name);
+      if (directory) {
+        fs.mkdirSync(location, { mode: 0o700 });
+        fs.writeFileSync(path.join(location, "env"), "fixture");
+      } else fs.writeFileSync(location, "fixture");
+      if (stale) {
+        const old = new Date(Date.now() - 2 * 60 * 60_000);
+        if (directory) fs.utimesSync(path.join(location, "env"), old, old);
+        fs.utimesSync(location, old, old);
+      }
+      return location;
+    };
+    const gone = [make("agent-launch-AB12cd"), make("agent-launch-CD34ef", { directory: true })];
+    const kept = [make("agent-launch-EF56gh", { directory: true, stale: false }), make("agent-launch-not-ours")];
+    const link = path.join(p.dataDir(), "agent-launch-Link12");
+    fs.symlinkSync(kept[1], link);
+    const old = new Date(Date.now() - 2 * 60 * 60_000);
+    fs.lutimesSync(link, old, old);
+    await p.onload();
+    assert.ok(gone.every(location => !fs.existsSync(location)));
+    assert.ok([...kept, link].every(location => fs.existsSync(location)));
+  });
   it("both found: both on; Codex installed later: on at the next start", async () => {
     const p = new SessionAtlasPlugin();
     p.settings = { agents: {} };
-    p.shellProbe = async () => ({ PATH: "/x", claude: "/x/claude" });
+    setDetection(p, { PATH: "/x", claude: "/x/claude" });
     await p.detectAgents();
     assert.equal(p.agentEnabled("codex"), false);
-    p.shellProbe = async () => ({ PATH: "/x", claude: "/x/claude", codex: "/x/codex" });
+    setDetection(p, { PATH: "/x", claude: "/x/claude", codex: "/x/codex" });
     await p.detectAgents();
     assert.equal(p.agentEnabled("claude"), true);
     assert.equal(p.agentEnabled("codex"), true);
@@ -2012,11 +2131,11 @@ describe("agent settings", () => {
   it("only Codex found: Claude Code off; nothing found: Claude Code stays on", async () => {
     const p = new SessionAtlasPlugin();
     p.settings = { agents: {} };
-    p.shellProbe = async () => ({ PATH: "/x", codex: "/x/codex" });
+    setDetection(p, { PATH: "/x", codex: "/x/codex" });
     await p.detectAgents();
     assert.equal(p.agentEnabled("claude"), false);
     assert.equal(p.agentEnabled("codex"), true);
-    p.shellProbe = async () => ({ PATH: "/x" });
+    setDetection(p, { PATH: "/x" });
     await p.detectAgents();
     assert.equal(p.agentEnabled("claude"), true);
     assert.equal(p.agentEnabled("codex"), false);
@@ -2024,7 +2143,7 @@ describe("agent settings", () => {
   it("upgrade: the Codex value older versions saved by themselves gives way to detection, once", async () => {
     const p = new SessionAtlasPlugin();
     p.settings = { agents: { codex: false, claude: true } };
-    p.shellProbe = async () => ({ PATH: "/x", claude: "/x/claude", codex: "/x/codex" });
+    setDetection(p, { PATH: "/x", claude: "/x/claude", codex: "/x/codex" });
     await p.detectAgents();
     assert.equal(p.agentEnabled("codex"), true);
     assert.equal(p.settings.agents.claude, true);                    // only Codex was ever saved by detection
@@ -2035,7 +2154,7 @@ describe("agent settings", () => {
   it("a failed shell probe keeps the last result; the user's own choice beats detection", async () => {
     const p = new SessionAtlasPlugin();
     p.settings = { agents: { claude: false }, agentsFound: { claude: true, codex: true } };
-    p.shellProbe = async () => ({});
+    setDetection(p, {});
     await p.detectAgents();
     assert.deepEqual(p.settings.agentsFound, { claude: true, codex: true });
     assert.equal(p.stored, undefined);                               // nothing rewritten
@@ -2480,7 +2599,7 @@ describe("fresh install", () => {
     const p = new SessionAtlasPlugin();
     p.settings = { agents: {}, agentsFound, language: "en" };
     p.manifest = { id: "session-atlas" };
-    p.claudeDirOverride = claudeDir || path.join(os.homedir(), ".claude");   // setStatusLine is a stand-in: nothing is written
+    p.shellInfo = { CLAUDE_CONFIG_DIR: claudeDir || path.join(TMP, "claude") };   // setStatusLine is a stand-in: nothing is written
     const opened = [];
     p.app = { setting: { open: () => opened.push("open"), openTabById: (id) => opened.push(id) } };
     const calls = [];
@@ -2491,23 +2610,14 @@ describe("fresh install", () => {
     delete doc.createDocumentFragment;
     return { p, calls, result, opened, notice: lastNotice() };
   };
-  it("no status line yet: ours goes in; the notice lists limits, AI and the agents found and stays", async () => {
-    const { calls, result, notice } = await setup();
-    assert.deepEqual(calls, [true]);
-    assert.equal(result.limits, true);
-    assert.equal(notice.duration, 0);
-    assert.equal(result.lines.length, 3);
-    assert.match(result.lines[0], /status line was added to .*settings\.json/);
-    assert.match(result.lines[0], /added to ~\/\.claude\/settings\.json$/);   // home shown as ~; no file, no copy
-    assert.match(result.lines[1], /AI features/);
-    assert.equal(result.lines[2], "agent buttons: Claude Code, Codex");
-  });
-  it("someone else's status line or ours: the file is not touched and limits are not listed", async () => {
-    for (const state of ["foreign", "ours", "broken"]) {
-      const { calls, result } = await setup({ state });
+  it("first run does not install a status line and the notice lists AI and agents", async () => {
+    for (const state of ["off", "foreign", "ours", "broken"]) {
+      const { calls, result, notice } = await setup({ state });
       assert.deepEqual(calls, [], state);
-      assert.equal(result.limits, false);
-      assert.ok(!result.lines.some((l) => /status line/.test(l)), state);
+      assert.equal(notice.duration, 0);
+      assert.equal(result.lines.length, 2);
+      assert.match(result.lines[0], /AI features/);
+      assert.equal(result.lines[1], "agent buttons: Claude Code, Codex");
     }
   });
   it("AI turned off by hand is not listed; no setting means on; only the agents found are named", async () => {
@@ -2515,24 +2625,6 @@ describe("fresh install", () => {
     assert.ok((await setup({ llm: null })).result.lines.some((l) => /AI features/.test(l)));
     const { result } = await setup({ agentsFound: { claude: false, codex: true } });
     assert.equal(result.lines[result.lines.length - 1], "agent buttons: Codex");
-  });
-  it("Claude Code not found: its settings file is not touched", async () => {
-    const { calls, result } = await setup({ agentsFound: { claude: false, codex: true } });
-    assert.deepEqual(calls, []);
-    assert.equal(result.limits, false);
-  });
-  it("the copy is named only when there was a file to copy", async () => {
-    const dir = path.join(TMP, "claude-first-run");
-    const none = await setup({ claudeDir: dir });
-    assert.equal(none.result.copied, false);
-    assert.ok(!/a copy of the file/.test(none.result.lines[0]));
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "settings.json"), "{}");
-    const some = await setup({ claudeDir: dir });
-    assert.equal(some.result.copied, true);
-    assert.match(some.result.lines[0], /a copy of the file is next to it/);
-    fs.writeFileSync(path.join(dir, "settings.json.session-atlas.bak"), "{}");
-    assert.equal((await setup({ claudeDir: dir })).result.copied, false);   // an older copy stays; none is made now
   });
   it("a click on the notice opens the plugin's settings", async () => {
     const { notice, opened } = await setup();
@@ -2559,6 +2651,22 @@ describe("one language for the plugin and the model's texts", () => {
     p.writeServerConfig();
     assert.equal(JSON.parse(fs.readFileSync(p.configPath(), "utf8")).language, "en");
   });
+});
+
+it("the existing Codex field writes the shared catalog and AI folder", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-s6-home-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const p = new SessionAtlasPlugin();
+  p.dataDirOverride = dir;
+  p.app = { vault: { adapter: { getBasePath: () => dir }, getName: () => "v" } };
+  p.settings = { codexHome: path.join(dir, "catalog") };
+  const migrated = p.writeServerConfig();
+  assert.equal(migrated.codexHome, p.settings.codexHome);
+  assert.equal(migrated.agents, undefined);
+  p.settings.codexHome = "";
+  const reset = p.writeServerConfig({ codexHome: "" });
+  assert.equal(reset.codexHome, "");
+  assert.equal(agentHomeDir(p, "codex", reset.codexHome), agentHomeDir(p, "codex"));
 });
 
 describe("development install", () => {
@@ -2742,6 +2850,13 @@ describe("Codex screens", () => {
 describe("Codex tab: answers, reply, stop", () => {
   let cscreen = cx.idle;
   let ids = [CODEX_ID];
+  const child = require("child_process");
+  const originalExec = child.execFileSync;
+  const { codexSessionIds } = loadSrc("agents/codex-rollouts");
+  const fixtureHome = fs.mkdtempSync(path.join(TMP, "codex-input-"));
+  const fixtureRollout = path.join(fixtureHome, `rollout-fixture-${CODEX_ID}.jsonl`);
+  fs.writeFileSync(fixtureRollout, "{}\n");
+  const originalHome = plugin.shellInfo;
   const codexLeaf = {
     view: {
       state: { kind: "codex" },
@@ -2765,7 +2880,14 @@ describe("Codex tab: answers, reply, stop", () => {
     parents[6003] = 900;
     plugin.parentPid = (pid) => parents[pid] || 0;
     plugin.processName = (pid) => (pid === 7101 ? "codex" : "zsh");
-    plugin.codexSessionIds = (pid) => (pid === 7101 ? ids : []);
+    plugin.shellInfo = { ...originalHome, CODEX_HOME: fixtureHome };
+    child.execFileSync = (command, args, options) => command.endsWith("/lsof") && args.includes("7101")
+      ? (ids.includes(CODEX_ID) ? `n${fixtureRollout}\n` : "")
+      : originalExec(command, args, options);
+  });
+  after(() => {
+    plugin.shellInfo = originalHome;
+    child.execFileSync = originalExec;
   });
 
   it("keeps the terminal on the canonical Codex thread when it holds a segment", async () => {
@@ -2778,19 +2900,16 @@ describe("Codex tab: answers, reply, stop", () => {
     child.execFileSync = (command, args, opts) => command.endsWith("/lsof") && args.includes("7101")
       ? `n${file}\nn${file}\n`
       : exec(command, args, opts);
-    const stub = plugin.codexSessionIds;
-    const savedHome = plugin.codexHome;
+    const savedHome = plugin.shellInfo;
     try {
-      plugin.codexHome = () => home;
-      plugin.codexSessionIds = SessionAtlasPlugin.prototype.codexSessionIds;
-      assert.deepEqual(Array.from(plugin.codexSessionIds(7101)), [CODEX_ID]);
+      plugin.shellInfo = { ...savedHome, CODEX_HOME: home };
+      assert.deepEqual(Array.from(codexSessionIds(home, 7101)), [CODEX_ID]);
       cscreen = cx.idle;
       const target = await plugin.checkTarget(base);
       assert.deepEqual(Array.from(target.state.sessionIds), [CODEX_ID]);
       assert.equal(target.tab.leaf, codexLeaf);
     } finally {
-      plugin.codexHome = savedHome;
-      plugin.codexSessionIds = stub;
+      plugin.shellInfo = savedHome;
       child.execFileSync = exec;
     }
   });
@@ -2819,11 +2938,9 @@ describe("Codex tab: answers, reply, stop", () => {
     child.execFileSync = (command, args, opts) => command.endsWith("/lsof") && args.includes("7101")
       ? `n${held}\n`
       : exec(command, args, opts);
-    const stub = plugin.codexSessionIds;
-    const savedHome = plugin.codexHome;
+    const savedHome = plugin.shellInfo;
     try {
-      plugin.codexHome = () => home;
-      plugin.codexSessionIds = SessionAtlasPlugin.prototype.codexSessionIds;
+      plugin.shellInfo = { ...savedHome, CODEX_HOME: home };
       cscreen = cx.idle;
       const target = await plugin.checkTarget(base, true); // shared by the mirror and its input verifier
       assert.equal(target.tab?.leaf, codexLeaf);
@@ -2833,8 +2950,7 @@ describe("Codex tab: answers, reply, stop", () => {
       fs.unlinkSync(root);
       assert.ok((await plugin.checkTarget(base, true)).error);
     } finally {
-      plugin.codexHome = savedHome;
-      plugin.codexSessionIds = stub;
+      plugin.shellInfo = savedHome;
       child.execFileSync = exec;
     }
   });
@@ -2842,8 +2958,7 @@ describe("Codex tab: answers, reply, stop", () => {
   it("authorizes only the newest writable root in the recursive Codex inventory", async () => {
     const child = require("child_process");
     const exec = child.execFileSync;
-    const savedHome = plugin.codexHome;
-    const stub = plugin.codexSessionIds;
+    const savedHome = plugin.shellInfo;
     const home = fs.mkdtempSync(path.join(TMP, "codex-roots-"));
     const other = "019a0000-0000-7000-8000-000000000005";
     const aKid = "019a0000-0000-7000-8000-000000000006";
@@ -2870,19 +2985,17 @@ describe("Codex tab: answers, reply, stop", () => {
       return exec(command, args, opts);
     };
     try {
-      plugin.codexHome = () => home;
-      plugin.codexSessionIds = SessionAtlasPlugin.prototype.codexSessionIds;
+      plugin.shellInfo = { ...savedHome, CODEX_HOME: home };
       for (const order of [[[a, "u"], [b, "u"]], [[b, "u"], [a, "u"]], [[cb, "w"], [ca, "w"]]]) {
         opened = order;
-        assert.deepEqual(Array.from(plugin.codexSessionIds(7101)), [other]);
+        assert.deepEqual(Array.from(codexSessionIds(home, 7101)), [other]);
         assert.ok((await plugin.checkTarget(base, true)).error, "a stale card gets no terminal target");
         assert.equal((await plugin.checkTarget({ ...base, sessionId: other }, true)).tab?.leaf, codexLeaf);
       }
       opened = [[a, "u"], [b, "r"]];
-      assert.deepEqual(Array.from(plugin.codexSessionIds(7101)), [CODEX_ID]);
+      assert.deepEqual(Array.from(codexSessionIds(home, 7101)), [CODEX_ID]);
     } finally {
-      plugin.codexHome = savedHome;
-      plugin.codexSessionIds = stub;
+      plugin.shellInfo = savedHome;
       child.execFileSync = exec;
     }
   });
@@ -2893,7 +3006,7 @@ describe("Codex tab: answers, reply, stop", () => {
     const exec = child.execFileSync;
     const previousIds = ids;
     let lstart = "Thu Sep  1 10:00:00 2026";
-    child.execFileSync = (file, args, opts) => file === "ps" && args.includes("lstart=,comm=")
+    child.execFileSync = (file, args, opts) => file === "ps" && args.includes("lstart=,command=")
       ? `${lstart} /opt/homebrew/bin/codex\n`
       : exec(file, args, opts);
     const data = { ...base, sessionId };
@@ -3088,22 +3201,22 @@ describe("Codex resume from the catalog and after a restart", () => {
     const states = [];
     p.agentScriptPath = () => SCRIPT;
     p.app = { vault: { configDir: "c", adapter: { getBasePath: () => TMP } },
-              workspace: { getLeaf: () => ({ setViewState: async (st) => states.push(st) }), revealLeaf() {} } };
+              workspace: { getLeaf: () => ({ setViewState: async (st) => recordLaunch(p, states, st) }), revealLeaf() {} } };
     p.settings = { language: "en" };
     await p.openCommandInTerminal(`cd '/Users/u/Code/p' && codex fork ${ID}`, "/Users/u/Code/p", "Probe");
-    const w = agents.shellWords(states[0].state.command);
+    const w = loadSrc("shell-words").shellWords(states[0].args[3]);
     assert.equal(states[0].state.kind, "codex");
-    assert.deepEqual(w.slice(2, 3).concat(w.slice(4)), ["codex", "resume-fork", ID]);
+    assert.deepEqual(w.slice(2, 3).concat(w.slice(4)), ["codex", "fork", ID]);
   });
   it("opens a Codex tab with the resume start", async () => {
     const p = new SessionAtlasPlugin();
     const states = [];
     p.agentScriptPath = () => SCRIPT;
     p.app = { vault: { configDir: "c", adapter: { getBasePath: () => TMP } },
-              workspace: { getLeaf: () => ({ setViewState: async (st) => states.push(st) }), revealLeaf() {} } };
+              workspace: { getLeaf: () => ({ setViewState: async (st) => recordLaunch(p, states, st) }), revealLeaf() {} } };
     p.settings = { language: "en" };
     await p.openCommandInTerminal(`cd '/Users/u/Code/p' && codex resume ${ID}`, "/Users/u/Code/p", "Probe");
-    const w = agents.shellWords(states[0].state.command);
+    const w = loadSrc("shell-words").shellWords(states[0].args[3]);
     assert.equal(states[0].state.kind, "codex");
     assert.deepEqual(w.slice(2, 3).concat(w.slice(4)), ["codex", "resume", ID]);
   });
@@ -3155,7 +3268,7 @@ describe("Codex resume from the catalog and after a restart", () => {
       cwd: work, timeout: 20000, encoding: "utf8",
       env: { PATH: `${path.join(dir, "bin")}:/usr/bin:/bin`, HOME: dir, PWD: work, CALLS: path.join(dir, "calls"),
              OBS_AGENT_TERMINAL_STATE_DIR: path.join(dir, "state"), OBS_AGENT_TERMINAL_NO_SHELL: "1",
-             OBS_AGENT_TERMINAL_CODEX_SESSIONS_DIR: path.join(dir, "sessions"),
+             OBS_AGENT_CODEX_TRACK_EVERY: "0.1", OBS_AGENT_TERMINAL_CODEX_SESSIONS_DIR: path.join(dir, "sessions"),
              OBS_AGENT_TERMINAL_ARGS_DIR: path.join(dir, "args") } });
     assert.equal(r.status, 0, r.stderr);
     return fs.readFileSync(path.join(dir, "calls"), "utf8").trim().split("\n").pop();
@@ -3165,13 +3278,18 @@ describe("Codex resume from the catalog and after a restart", () => {
     const work = path.join(dir, "work");
     fs.mkdirSync(work);
     fs.mkdirSync(path.join(dir, "bin"));
-    fs.writeFileSync(path.join(dir, "bin", "codex"), '#!/bin/zsh\nprint -r -- "$*" >> "$CALLS"\n', { mode: 0o755 });
-    fs.mkdirSync(path.join(dir, "sessions", "2026", "10", "03"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "sessions", "2026", "10", "03", `rollout-2026-10-03T17-40-56-${ID}.jsonl`),
+    const sessionDir = path.join(dir, "sessions", "2026", "10", "03");
+    fs.mkdirSync(sessionDir, { recursive: true });
+    const leaf = `rollout-2026-10-03T17-40-56-${ID}.jsonl`;
+    fs.writeFileSync(path.join(sessionDir, leaf),
                      JSON.stringify({ timestamp: "t", type: "session_meta", payload: { id: ID, cwd: work } }) + "\n");
+    fs.writeFileSync(path.join(dir, "bin", "codex"), '#!/bin/zsh\n[[ "$1" == --help ]] && exit 0\n'
+      + 'print -r -- "$*" >> "$CALLS"\n'
+      + `exec -a codex /bin/sleep 1 3>> "$OBS_AGENT_TERMINAL_CODEX_SESSIONS_DIR/2026/10/03/${leaf}"\n`,
+    { mode: 0o755 });
     assert.equal(run(dir, "codex-1", "resume", ID), `resume ${ID}`);
     // After a restart the tab runs without a seed, or with another one: the registry wins.
-    assert.equal(run(dir, "codex-1"), `resume ${ID}`);
+    assert.equal(run(dir, "codex-1", "restore"), `resume ${ID}`);
     assert.equal(run(dir, "codex-1", "resume", "019a0000-0000-7000-8000-00000000000f"), `resume ${ID}`);
   });
 });
@@ -3242,21 +3360,21 @@ describe("Codex new sessions from the catalog", () => {
   }
   it("tab arguments: an empty id keeps the prompt in its place", () => {
     const args = agents.agentArgs("/s/a.zsh", "codex", "codex-x-1", { mode: "new", sessionId: "", prompt: "it's $HOME" });
-    assert.deepEqual(agents.shellWords(args[3]), ["exec", "/s/a.zsh", "codex", "codex-x-1", "new", "", "it's $HOME"]);
+    assert.deepEqual(loadSrc("shell-words").shellWords(args[3]), ["exec", "/s/a.zsh", "codex", "codex-x-1", "new", "", "it's $HOME"]);
     const bare = agents.agentArgs("/s/a.zsh", "codex", "codex-x-2", { mode: "new", sessionId: "", prompt: "" });
-    assert.deepEqual(agents.shellWords(bare[3]), ["exec", "/s/a.zsh", "codex", "codex-x-2", "new", ""]);
+    assert.deepEqual(loadSrc("shell-words").shellWords(bare[3]), ["exec", "/s/a.zsh", "codex", "codex-x-2", "new", ""]);
   });
   it("opens a Codex tab with the new start and the prompt", async () => {
     const p = new SessionAtlasPlugin();
     const states = [];
     p.agentScriptPath = () => path.join(SRC, "..", "scripts", "agent-resume-terminal.zsh");
     p.app = { vault: { configDir: "c", adapter: { getBasePath: () => TMP } },
-              workspace: { getLeaf: () => ({ setViewState: async (st) => states.push(st) }), revealLeaf() {} } };
+              workspace: { getLeaf: () => ({ setViewState: async (st) => recordLaunch(p, states, st) }), revealLeaf() {} } };
     p.settings = { language: "en" };
     await p.openCommandInTerminal("cd '/Users/u/Code/p' && codex 'сделай отчёт'", "/Users/u/Code/p", "Probe");
     assert.equal(states[0].state.kind, "codex");
     assert.equal(states[0].state.cwd, "/Users/u/Code/p");
-    assert.deepEqual(agents.shellWords(states[0].state.command).slice(4), ["new", "", "сделай отчёт"]);
+    assert.deepEqual(loadSrc("shell-words").shellWords(states[0].args[3]).slice(4), ["new", "", "сделай отчёт"]);
   });
   it("a tab that shows a background job tells the page its job; others do not", () => {
     const p = new SessionAtlasPlugin();
@@ -3274,7 +3392,7 @@ describe("Codex new sessions from the catalog", () => {
     p.app = { workspace: { getLeavesOfType: () => [{ view: { frame } }] } };
     const requests = [];
     p.checkTarget = async data => { requests.push(data); return { error: "wrong session" }; };
-    const data = { source: "session-atlas", type: "open-card-terminal", request: "card",
+    const data = { source: "session-atlas", pageProtocol: PAGE_PROTOCOL, type: "open-card-terminal", request: "card",
       claudePid: 10, ptyPid: 9, sessionId: "expected session" };
     p.handleMessage({ origin: "http://localhost:8787", source, data });
     p.handleMessage({ origin: p.atlasOrigin(), source: {}, data });
@@ -3335,14 +3453,14 @@ describe("Resume with: the converted session opens in the target agent's tab", (
       const states = [];
       p.agentScriptPath = () => path.join(SRC, "..", "scripts", "agent-resume-terminal.zsh");
       p.app = { vault: { configDir: "c", adapter: { getBasePath: () => TMP } },
-                workspace: { getLeaf: () => ({ setViewState: async (st) => states.push(st) }), revealLeaf() {} } };
+                workspace: { getLeaf: () => ({ setViewState: async (st) => recordLaunch(p, states, st) }), revealLeaf() {} } };
       p.settings = { language: "en", agents: { claude: true, codex: true } };
       await p.openCommandInTerminal(command, CWD, "Lighthouse lamp");
       assert.equal(states.length, 1);
       assert.equal(states[0].state.kind, agent);
       assert.equal(states[0].state.cwd, CWD);
       assert.equal(states[0].state.title, "Lighthouse lamp");
-      const w = agents.shellWords(states[0].state.command);
+      const w = loadSrc("shell-words").shellWords(states[0].args[3]);
       assert.equal(w[2], agent);
       assert.deepEqual(w.slice(4), ["resume", id]);
     });
@@ -3690,8 +3808,8 @@ describe("tabs closed with the plugin: the agents are offered back", () => {
   });
   it("a held session counts as open: an Obsidian restart offers it back", async () => {
     hp.terminalTabs = async () => [];
-    await hp.trackOpenSessions([{ session_id: "s-held", title: "Fix the build", ancestors: [9, 7101] },
-                                { session_id: "s-elsewhere", title: "iTerm", ancestors: [9] }]);
+    await hp.trackOpenSessions([{ agent: "claude", session_id: "s-held", title: "Fix the build", ancestors: [9, 7101] },
+                                { agent: "claude", session_id: "s-elsewhere", title: "iTerm", ancestors: [9] }]);
     assert.deepEqual(hp.settings.openSessions.map((x) => x.session_id), ["s-held"]);
   });
   it("Go to on its card opens a tab on the same process", async () => {
@@ -3705,11 +3823,13 @@ describe("tabs closed with the plugin: the agents are offered back", () => {
   });
   it("the banner's Bring back: only held pids from the catalog", async () => {
     opened.length = 0;
-    hp.handleMessage({ origin: EVIL, source: frame, data: { source: "session-atlas", type: "reattach-held", ptyPids: [7102] } });
-    hp.handleMessage({ origin: good.origin, source: frame, data: { source: "session-atlas", type: "reattach-held", ptyPids: ["7102", 1] } });
+    const reattach = (origin, ptyPids) => hp.handleMessage({ origin, source: frame,
+      data: { source: "session-atlas", pageProtocol: PAGE_PROTOCOL, type: "reattach-held", ptyPids } });
+    reattach(EVIL, [7102]);
+    reattach(good.origin, ["7102", 1]);
     await settle(20);
     assert.equal(opened.length, 0);
-    hp.handleMessage({ origin: good.origin, source: frame, data: { source: "session-atlas", type: "reattach-held", ptyPids: [7102, 4242] } });
+    reattach(good.origin, [7102, 4242]);
     await settle(20);
     assert.deepEqual(opened.map((o) => o.state.instance), ["claude-h2"]);
   });
@@ -3731,7 +3851,7 @@ describe("tabs closed with the plugin: the agents are offered back", () => {
   });
 });
 
-it("Claude Code and Codex resume fall back to the original shell command when managed launch fails", async () => {
+it("Claude Code and Codex resume refuse shell fallback after a failed managed launch", async () => {
   const plugin = new SessionAtlasPlugin();
   const opened = [];
   plugin.settings = { language: "en" };
@@ -3744,9 +3864,7 @@ it("Claude Code and Codex resume fall back to the original shell command when ma
   for (const command of [`cd /tmp && claude --resume ${id}`, `cd /tmp && codex resume ${id}`]) {
     await plugin.openCommandInTerminal(command, "/tmp", "Retry");
   }
-  assert.deepEqual(opened.map(state => state.kind), ["shell", "shell"]);
-  assert.match(opened[0].command, /claude --resume/);
-  assert.match(opened[1].command, /codex resume/);
+  assert.deepEqual(opened, []);
 });
 
 for (const shellRemains of [false, true]) it(
@@ -3816,7 +3934,6 @@ it("OpenCode Move and Resume share a launch across plugin reload and can retry a
   const reloaded = new SessionAtlasPlugin();
   for (const instance of [plugin, reloaded]) {
     instance.app = { workspace };
-    instance.revealOpenCodeSession = () => null;
     instance.openAgent = (_agent, options) => new Promise(resolve => launches.push([options.label, resolve]));
   }
   for (const succeeded of [false, true]) {
@@ -3852,4 +3969,141 @@ it("launch attempts join across frames and an unknown check never opens a termin
   await settle(10);
   assert.equal(replies.find(row => row.request === "lost").unknown,true);
   assert.deepEqual(replies.filter(row => row.ok).map(row => row.instance),["same-instance","same-instance","same-instance"]);
+});
+
+
+it("a stale source stays silent while the healthy source notifies and marks unread", async () => {
+  const p = new SessionAtlasPlugin();
+  p.settings = { notify: true };
+  p.offerHeldTabs = () => {};
+  p.setWaitingCount = () => {};
+  p.terminalTabs = async () => [];
+  p.activeLeaf = () => null;
+  p.trackOpenSessions = async () => {};
+  p.unread = new Set();
+  p.seenAt = new Map();
+  const notified = [];
+  p.notifyWaiting = async card => notified.push(card.session_id);
+  const old = { session_id: "old", agent: "claude", status: "busy" };
+  const working = { session_id: "healthy", agent: "codex", status: "busy" };
+  p.fetchActive = async () => ({ sessions: [old, working] });
+  await p.pollActive();
+  p.lastStop.set("old", Date.parse("2026-09-11T00:00:00Z"));
+  p.fetchActive = async () => ({ sessions: [{ ...old, stale: true, status: "waiting",
+    status_at: "2026-09-11T00:01:00Z" }, { ...working, status: "waiting" }] });
+  await p.pollActive();
+  assert.deepEqual(notified, ["healthy"]);
+  assert.deepEqual(p.unreadIds(), ["healthy"]);
+  assert.equal(p.lastActivity.get("old"), "busy");
+});
+
+it("a failed first poll after a server restart preserves activity and unread history", async () => {
+  const p = new SessionAtlasPlugin();
+  p.settings = { notify: true };
+  p.offerHeldTabs = () => {};
+  p.setWaitingCount = count => { p.waitingCount = count; };
+  p.terminalTabs = async () => [];
+  p.activeLeaf = () => null;
+  p.trackOpenSessions = async () => {};
+  p.unread = new Set();
+  p.seenAt = new Map();
+  const notified = [];
+  p.notifyWaiting = async card => notified.push(card.session_id);
+  const old = { session_id: "old", agent: "claude", status: "idle", last_message_at: "2026-09-11T00:00:00Z" };
+  const working = { session_id: "working", agent: "claude", status: "busy" };
+  const healthy = { session_id: "healthy", agent: "codex", status: "idle" };
+  p.fetchActive = async () => ({ sessions: [old, working, healthy] });
+  await p.pollActive();
+  p.unread.add("old");
+  p.unread.add("healthy");
+  p.fetchActive = async () => ({ sessions: [], poll_health: { claude: false, codex: true } });
+  await p.pollActive();
+  assert.deepEqual(p.unreadIds(), ["old"]);
+  assert.equal(p.lastStop.get("old"), Date.parse(old.last_message_at));
+  assert.equal(p.lastActivity.get("working"), "busy");
+  assert.equal(p.waitingCount, 0);
+  assert.deepEqual(notified, []);
+  const recovered = { ...old, last_message_at: "2026-09-11T00:03:00Z" };
+  p.fetchActive = async () => ({ sessions: [recovered, { ...working, status: "waiting" }] });
+  await p.pollActive();
+  assert.deepEqual(p.unreadIds(), ["old", "working"]);
+  assert.deepEqual(notified, ["working"]);
+});
+
+it("stale cards do not count in the waiting badge", async () => {
+  const p = new SessionAtlasPlugin();
+  p.offerHeldTabs = () => {};
+  p.setWaitingCount = count => { p.waitingCount = count; };
+  p.trackOpenSessions = async () => {};
+  p.fetchActive = async () => ({ sessions: [
+    { session_id: "stale", agent: "claude", status: "waiting", stale: true },
+    { session_id: "fresh", agent: "claude", status: "waiting" },
+  ] });
+  await p.pollActive();
+  assert.equal(p.waitingCount, 1);
+});
+
+it("the plugin does not overlay stale cards with tab screen state", async () => {
+  const p = new SessionAtlasPlugin();
+  const leaf = {};
+  p.tabForSession = async () => ({ leaf });
+  p.screenLines = () => cx.exec;
+  const card = { session_id: CODEX_ID, agent: "codex", status: "busy" };
+  const stale = { ...card, stale: true };
+  const [unobserved, observed] = await p.withTabScreens([stale, card]);
+  assert.equal(unobserved, stale);
+  assert.equal(observed.status, "waiting");
+});
+
+const FIXTURE_CLAUDE_ID = "6e4043ad-81c1-49a2-87f4-47c469933cf3";
+
+it("restore never saves a stale card as a newly open tab", async () => {
+  const p = new SessionAtlasPlugin();
+  p.settings = { openSessions: [] };
+  p.tabForSession = async () => ({ leaf: {} });
+  p.saveData = async () => {};
+  const old = { session_id: FIXTURE_CLAUDE_ID, agent: "claude", title: "stale", stale: true };
+  const fresh = { session_id: CODEX_ID, agent: "codex", title: "healthy" };
+  await p.trackOpenSessions([old, fresh], Date.now(), { claude: false, codex: true });
+  assert.deepEqual(p.settings.openSessions.map(row => row.session_id), [CODEX_ID]);
+});
+
+it("restore keeps candidates of a failed source even when their stale cards appear", async () => {
+  const p = new SessionAtlasPlugin();
+  const now = Date.now();
+  const claude = { session_id: FIXTURE_CLAUDE_ID, agent: "claude", at: now };
+  const codex = { session_id: CODEX_ID, agent: "codex", at: now };
+  p.settings = { openSessions: [] };
+  p.restorable = [claude, codex];
+  p.restorePending = new Set([codex]);
+  p.fetchAtlasJson = async () => assert.fail("a failed source has no fresh restore evidence");
+  await p.trackOpenSessions([{ ...claude, stale: true }, { ...codex, stale: true }], now,
+    { claude: false, codex: false });
+  assert.deepEqual(p.restorable, [claude, codex]);
+  assert.deepEqual([...p.restorePending], [codex]);
+});
+
+it("restore preserves saved tabs across an empty failed poll", async () => {
+  const p = new SessionAtlasPlugin();
+  const now = Date.now();
+  const claude = { session_id: FIXTURE_CLAUDE_ID, agent: "claude", at: now };
+  const codex = { session_id: CODEX_ID, agent: "codex", at: now };
+  p.settings = { openSessions: [claude, codex] };
+  p.saveData = async () => {};
+  await p.trackOpenSessions([], now, { claude: false, codex: true });
+  assert.deepEqual(p.settings.openSessions.map(row => row.session_id), [FIXTURE_CLAUDE_ID]);
+  await p.trackOpenSessions([], now, { claude: true, codex: true });
+  assert.deepEqual(p.settings.openSessions, []);
+});
+
+it("reading an OpenCode target keeps the generic screen dialog fallback", async () => {
+  const p = new SessionAtlasPlugin();
+  p.checkTarget = async () => ({ tab: { leaf: {} }, state: { agent: "opencode", status: "waiting" } });
+  p.screenLines = () => readJson("dialog_screens.json").bash;
+  let received;
+  p.answerPage = (_target, reply) => { received = reply; };
+  await p.readDialog({}, { sessionId: "ses_" + "a".repeat(26), ptyPid: 42 });
+  assert.equal(received.dialog.agent, "opencode");
+  assert.equal(received.dialog.kind, "permission");
+  assert.equal(received.dialog.answerable, true);
 });

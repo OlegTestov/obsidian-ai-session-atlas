@@ -11,7 +11,17 @@ from datetime import datetime, timezone
 
 import pytest
 
-from atlas import active, agents, codex_live, codex_procs, codex_rollouts, codex_tail, db, index
+from atlas import (
+    active,
+    agents,
+    codex_live,
+    codex_procs,
+    codex_rollouts,
+    codex_tail,
+    db,
+    index,
+    live_processes,
+)
 from tests.conftest import cx, cx_agent, cx_context, cx_meta, cx_tokens, cx_user, user_text
 
 TID = "019e0000-aaaa-7000-8000-000000000001"
@@ -204,15 +214,16 @@ def test_long_tail_of_tool_output_is_searched_deeper(write_rollout, monkeypatch)
 # --- cards ---
 
 @pytest.fixture
-def claude_dir(tmp_path):
+def claude_dir(tmp_path, monkeypatch):
     folder = tmp_path / "claude-sessions"
     folder.mkdir()
+    monkeypatch.setenv("ATLAS_CLAUDE_SESSIONS", str(folder))
     return folder
 
 
 def _cards(atlas_env, claude_dir, t, fake, conn=None):
-    return active.list_active(conn or _conn(atlas_env), sessions_dir=str(claude_dir),
-                              projects_root=str(atlas_env["projects"]), table=t, run=fake)
+    return active.list_active(conn or _conn(atlas_env), roots={"claude": str(atlas_env["projects"])},
+                              table=t, run=fake)
 
 
 def test_pending_codex_matches_claude_before_any_transcript(atlas_env, claude_dir):
@@ -317,7 +328,7 @@ def test_indexed_thread_uses_catalog_title_and_exec_processes_get_no_card(
         atlas_env, write_rollout, claude_dir):
     path = write_rollout([cx_meta(TID), *turn()], thread_id=TID)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     conn.execute("INSERT INTO user_overrides (session_id, title, updated_at) VALUES (?, 'Мой тред', 'now')", (TID,))
     conn.commit()
     t = table((101, CODEX), (102, "codex exec go"))
@@ -340,7 +351,7 @@ def test_recent_closed_lists_codex_and_filters_by_agent(atlas_env, write_rollout
                                          assistant_text("ок", ts="2026-09-01T10:01:00.000Z")],
                   session_id=claude_id)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     now = datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc)
     got = active.recently_closed(conn, set(), now=now)
     assert {(r["session_id"], r["agent"]) for r in got} == {(TID, "codex"), (claude_id, "claude")}
@@ -384,8 +395,8 @@ def test_active_route_filters_by_agent(atlas_env, write_session, write_rollout, 
     (sessions / "201.json").write_text(json.dumps(
         {"pid": 201, "sessionId": claude_id, "kind": "interactive", "entrypoint": "cli",
          "status": "idle", "procStart": START}))
-    monkeypatch.setattr(active, "SESSIONS_DIR", str(sessions))
-    monkeypatch.setattr(active, "process_table", lambda: table((101, CODEX), (201, "claude")))
+    monkeypatch.setenv("ATLAS_CLAUDE_SESSIONS", str(sessions))
+    monkeypatch.setattr(live_processes, "process_table", lambda: table((101, CODEX), (201, "claude")))
     monkeypatch.setattr(codex_procs, "_run", FakeLsof({101: [path]}))
     monkeypatch.setitem(server._active_cached, "sessions", None)
     base, _ = live_server

@@ -4,7 +4,7 @@ const openCodeCopyRequests = new Map();
 const openCodeCopyPending = new Set();
 
 async function openCodeInTab(data, title, request) {
-  return (await requestHostLaunch("resume", { ...data, title, waitForReady:true }, request))?.ok === true;
+  return (await requestHostLaunch("resume", { ...data, title, attempt:crypto.randomUUID(), waitForReady:true }, request))?.ok === true;
 }
 
 function openCodeSessionLines(rows) {
@@ -16,8 +16,8 @@ async function openCodeLaunch(s, copy) {
   const heading = i18n(copy ? "card.exactFork" : "actions.resumeSession");
   if (!copy) {
     try {
-      const data = await api("/api/opencode/resume", { session_id: key });
-      if (!EMBEDDED) modal(heading, "", data.command);
+      const data = await sessionOperation("resume", s);
+      if (!EMBEDDED) modal(heading, i18n("actions.copySettings"), data.command);
       else if (!await openCodeInTab(data, s.title, crypto.randomUUID())) modal(heading, i18n("opencode.openFailed"), "");
     } catch (e) { modal(heading, e.message, ""); }
     return;
@@ -45,7 +45,7 @@ async function openCodeLaunch(s, copy) {
       ok.disabled = true;
       remember(requestId);
       try {
-        const data = await api("/api/opencode/fork", { session_id: key, request_id: requestId,
+        const data = await sessionOperation("fork", s, { request_id: requestId,
           confirm_unknown: confirmation });
         if (data.status === "unknown") {
           forget(requestId);
@@ -61,7 +61,7 @@ async function openCodeLaunch(s, copy) {
         }
         if (!isCurrent()) return;
         if (!EMBEDDED) {
-          modal(heading, "", data.command);
+          modal(heading, i18n("actions.copySettings"), data.command);
           forget(requestId);
           return;
         }
@@ -101,7 +101,7 @@ async function openCodeArchive(s, button) {
   const archived = !s.actions?.archived;
   button.disabled = true;
   try {
-    await api("/api/opencode/archive", { session_id: s.session_id, archived });
+    await sessionOperation("archive", s, { archived });
     if (state.current === s.session_id) {
       await openCard(s.session_id);
     }
@@ -114,7 +114,7 @@ async function openCodeArchive(s, button) {
 async function openCodeDelete(s) {
   const title = i18n("delete.title", { title: s.title || s.session_id });
   try {
-    const plan = await api("/api/delete/preview", { session_id: s.session_id });
+    const plan = await sessionOperation("delete-preview", s);
     if (plan.disabled_reason) {
       modal(title, plan.disabled_reason, "");
       $("#m-copy").classList.add("hidden");
@@ -128,7 +128,7 @@ async function openCodeDelete(s) {
     modal(title, i18n("opencode.deleteNote"), details, i18n("delete.confirm"), async () => {
       $("#m-ok").disabled = true;
       try {
-        const result = await api("/api/delete", { session_id: s.session_id, confirmed: true,
+        const result = await sessionOperation("delete", s, { confirmed: true,
           children: children.map(row => row.session_id), service_generation: plan.service_generation });
         const extras = result.extra_deleted || [];
         const notice = i18n(extras.length ? "opencode.deleteExtras" : "delete.done");
@@ -182,7 +182,7 @@ function openCodeActionBar(bar, s) {
     if (!bar.isConnected) return;
     if (!document.hidden && bar.getClientRects().length) {
       try {
-        const plan = await api("/api/delete/preview", { session_id: s.session_id, passive: true });
+        const plan = await sessionOperation("delete-preview", s, { passive: true });
         remove.disabled = Boolean(plan.disabled_reason);
         remove.title = plan.disabled_reason || "";
       } catch {

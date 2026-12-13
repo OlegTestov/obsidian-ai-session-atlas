@@ -33,10 +33,44 @@ MAX_WAIT = 50  # Codex cancels a tool call after 60 s by default
 TAB_DIR = ".atlas-tabs"
 TAB_TTL = 30  # Session Atlas refreshes its open-tab snapshots every 5 seconds.
 TAB_LIMIT = 2 * 1024 * 1024
-UUID_RE = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
-OPENCODE_ID_RE = re.compile(r"ses_[A-Za-z0-9]{20,28}")  # atlas-o-ses_ + 28 = the 40-character name limit
-TAB_PREFIX = {"claude": "c", "codex": "x", "opencode": "o"}
+UUID_PATTERN = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+UUID_RE = re.compile(UUID_PATTERN.replace("a-fA-F", "a-f"))
 TITLE_STATUS = re.compile(r"^[✳◐◓◑◒\u2800-\u28ff] ")
+
+
+def mail_registry(rows):
+    codecs, prefixes = {}, set()
+    for row in rows:
+        kind, mode = row["id"], row.get("mailDelivery", "none")
+        prefix, codec = row.get("mailPrefix"), row.get("mailCodec")
+        if mode == "none" and not {"mailPrefix", "mailCodec", "mailPattern"}.intersection(row):
+            continue
+        if (mode not in ("terminal", "service") or not isinstance(prefix, str)
+                or not re.fullmatch(r"[a-z]", prefix) or codec not in ("uuid", "lower")):
+            raise ValueError(f"Malformed mail contract for agent {kind}")
+        if prefix in prefixes:
+            raise ValueError(f"Duplicate mail prefix: {prefix}")
+        pattern = row.get("mailPattern", row["idPattern"])
+        if pattern == "uuid":
+            pattern = UUID_RE.pattern
+        if not isinstance(pattern, str) or not (pattern.startswith("^") and pattern.endswith("$")):
+            raise ValueError(f"Unanchored mail id pattern for agent {kind}")
+        codecs[kind] = (prefix, codec, re.compile(pattern, re.ASCII))
+        prefixes.add(prefix)
+    return codecs
+
+
+try:
+    with open(os.path.join(os.path.dirname(__file__), "agents.json"), encoding="utf-8") as registry_file:
+        rows = json.load(registry_file)
+        if not rows:
+            raise ValueError("Empty agent registry")
+        MAIL = mail_registry(rows)
+except (OSError, ValueError, TypeError, KeyError, re.error):
+    # Standalone copies and upgrades can start beside the previous registry, or without one.
+    print("Agent Mail: using built-in mail registry", file=sys.stderr)
+    MAIL = {"claude": ("c", "uuid", UUID_RE), "codex": ("x", "uuid", UUID_RE),
+            "opencode": ("o", "lower", re.compile(r"ses_[A-Za-z0-9]{20,28}"))}
 
 
 def _name(n):
@@ -76,12 +110,12 @@ def _ancestor_pids(pid=None, depth=8):
     return found
 
 
-def _own_route(sender):
+def _own_route(sender, routes=None):
     """The open Session Atlas tab this process runs in, so a reply can reach that very session."""
-    kind = sender if sender in TAB_PREFIX else None
+    kind = sender if sender in MAIL else None
     tabs = [
         tab
-        for tab in open_tabs()
+        for tab in (open_tabs() if routes is None else routes)
         if isinstance(tab.get("pid"), int) and tab["pid"] > 1
         and (kind is None or tab["agent"] == kind)
     ]
@@ -101,6 +135,7 @@ def send(sender, to, text, thread=None):
         thread = str(thread)  # models sometimes send a numeric label; the reader accepts text only
     if thread is not None and not isinstance(thread, str):
         raise ValueError("thread must be text")
+    routes = open_tabs(refuse=(sender, to))
     now = time.time()
     msg = {
         "id": uuid.uuid4().hex[:12],
@@ -111,7 +146,7 @@ def send(sender, to, text, thread=None):
         "thread": thread,
         "text": text,
     }
-    route = _own_route(sender)
+    route = _own_route(sender, routes)
     if route:
         msg["reply_to"], msg["from_title"] = route["mailbox"], " ".join(route["title"].split())[:100]
     inbox = _dir(to, "inbox")
@@ -152,6 +187,8 @@ def inbox(name, wait=0, peek=False, *, before_read=None):
         files = _unread(name)
     if before_read is not None:
         before_read()
+    if name.startswith("atlas-"):
+        open_tabs(refuse=(name,))
     out, src, dst = [], _dir(name, "inbox"), _dir(name, "read")
     for f in files:
         claimed = None
@@ -199,12 +236,13 @@ def _title_key(title):
 
 
 def _tab_mailbox(agent, sid):
-    if not isinstance(agent, str) or agent not in TAB_PREFIX or not isinstance(sid, str):
+    row = MAIL.get(agent) if isinstance(agent, str) else None
+    if not row or not isinstance(sid, str) or not row[2].fullmatch(sid):
         return None
-    prefix = TAB_PREFIX[agent]
-    if agent == "opencode":
-        return f"atlas-{prefix}-{sid.lower()}" if OPENCODE_ID_RE.fullmatch(sid) else None
-    return f"atlas-{prefix}-{sid.replace('-', '')}" if UUID_RE.fullmatch(sid) else None
+    prefix, codec, _ = row
+    suffix = sid.replace("-", "") if codec == "uuid" else sid.lower()
+    mailbox = f"atlas-{prefix}-{suffix}"
+    return mailbox if NAME_RE.fullmatch(mailbox) else None
 
 
 def _read_snapshot(file):
@@ -221,10 +259,11 @@ def _read_snapshot(file):
     return info.st_mtime, json.loads(raw)
 
 
-def open_tabs():
-    """Read the freshest title for each live session advertised by Session Atlas."""
-    by_mailbox = {}
-    directory = os.path.join(HOME, TAB_DIR)
+def open_tabs(root=None, owner=None, *, refuse=()):
+    """Read the freshest unambiguous binding, optionally requiring its publisher."""
+    by_mailbox, ambiguous, owned = {}, set(), set()
+    directory = os.path.join(HOME if root is None else root, TAB_DIR)
+    owner_file = None if owner is None else owner + ".json"
     try:
         if not stat.S_ISDIR(os.lstat(directory).st_mode):
             return []
@@ -248,11 +287,18 @@ def open_tabs():
                     mailbox = _tab_mailbox(agent, sid)
                     if mailbox is None or tab.get("mailbox") != mailbox:
                         continue
+                    if mailbox in by_mailbox and by_mailbox[mailbox][1]["id"] != sid:
+                        ambiguous.add(mailbox)
+                    if file.name == owner_file:
+                        owned.add(mailbox)
                     if mailbox not in by_mailbox or by_mailbox[mailbox][0] <= seen:
                         by_mailbox[mailbox] = (seen, tab)
     except OSError:
         pass
-    return [by_mailbox[name][1] for name in sorted(by_mailbox)]
+    if ambiguous.intersection(refuse):
+        raise ValueError("Multiple active sessions share this mailbox. It is disabled until only one remains.")
+    return [by_mailbox[name][1] for name in sorted(by_mailbox.keys() - ambiguous)
+            if owner is None or name in owned]
 
 
 def _matches_title(tab, key):
@@ -266,8 +312,8 @@ def _matches_title(tab, key):
 def mailbox_for_title(title, agent=None):
     if not isinstance(title, str) or not 0 < len(title) <= 1000 or not _title_key(title):
         raise ValueError("provide the terminal tab title in to_title")
-    if agent not in (None, "claude", "codex", "opencode"):
-        raise ValueError("to_agent must be claude, codex or opencode")
+    if agent is not None and not (isinstance(agent, str) and agent in MAIL):
+        raise ValueError("to_agent must be " + " or ".join(", ".join(MAIL).rsplit(", ", 1)))
     key = _title_key(title)
     matches = [tab for tab in open_tabs() if _matches_title(tab, key) and (agent is None or tab["agent"] == agent)]
     if not matches:
@@ -462,7 +508,7 @@ TOOLS = [
                 },
                 "to_agent": {
                     "type": "string",
-                    "enum": ["claude", "codex", "opencode"],
+                    "enum": list(MAIL),
                     "description": "Optional agent filter when the user names the recipient's agent type",
                 },
                 "text": {"type": "string", "description": "Message text"},

@@ -8,6 +8,7 @@ import path from "node:path";
 import process from "node:process";
 import { loadSrc, ROOT } from "./helpers/load-src.mjs";
 
+const { BACKUP_SUFFIX, integrationState, planIntegration, applyIntegration } = loadSrc("integrations");
 const S = loadSrc("statusline");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-statusline-"));
@@ -20,11 +21,16 @@ const file = path.join(claudeDir, "settings.json");
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 function makePlugin() {
-  const p = { claudeDirOverride: claudeDir, runtimeDir: () => runtime, embeddedPayload: () => null,
+  const p = { shellInfo: {CLAUDE_CONFIG_DIR: claudeDir}, runtimeDir: () => runtime, embeddedPayload: () => null,
               findPython: async () => ({ path: "/usr/bin/python3", version: "3.9" }) };
-  for (const name of Object.getOwnPropertyNames(S.StatusLineMethods.prototype)) {
-    if (name !== "constructor") p[name] = S.StatusLineMethods.prototype[name].bind(p);
-  }
+  p.settings = {};
+  p.statusLineState = () => integrationState(p, S.statusLine);
+  p.setStatusLine = async on => {
+    try {
+      await applyIntegration(p, S.statusLine, await planIntegration(p, S.statusLine, on));
+      return {ok:true};
+    } catch (error) { return {ok:false,reason:error.message}; }
+  };
   return p;
 }
 const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
@@ -49,7 +55,7 @@ describe("status line in Claude Code settings", () => {
   });
 
   it("keeps a copy of the original file alongside", () => {
-    const backup = JSON.parse(fs.readFileSync(file + S.BACKUP_SUFFIX, "utf8"));
+    const backup = JSON.parse(fs.readFileSync(file + BACKUP_SUFFIX, "utf8"));
     assert.equal(backup.model, "opus");
     assert.ok(!("statusLine" in backup));
   });
@@ -96,6 +102,8 @@ describe("status line in Claude Code settings", () => {
 
   it("a line run from the repository is ours too", () => {
     assert.ok(S.isOurStatusLine("python3.11 ~/Code/session-atlas/tools/statusline.py"));
+    assert.ok(S.isOurStatusLine("python3 '/fixture/session-atlas-dev/runtime/atlas/statusline.py'"));
+    assert.ok(S.isOurStatusLine("python3 '/fixture/session-atlas.worktrees/new-build/tools/statusline.py'"));
     assert.ok(!S.isOurStatusLine("python3 ~/statusline.py"));
   });
 });

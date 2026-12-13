@@ -12,7 +12,8 @@ const notices = [];
 Module._load = (name, ...args) => name === "obsidian"
   ? { Notice: class { constructor(...a) { notices.push(a); } } } : realLoad(name, ...args);
 const { MailNudger, scanMail } = loadSrc("mail-nudge");
-const { ROUTE, tabRoutes } = loadSrc("mail-routes");
+const { mailboxFor, isTabMailbox, validId } = loadSrc("agent-registry");
+const { tabRoutes } = loadSrc("mail-routes");
 const { TerminalMethods } = loadSrc("terminal");
 const { InputMethods } = loadSrc("input");
 const { PASTE_START, PASTE_END } = loadSrc("constants");
@@ -191,6 +192,60 @@ function rig(t, { tabless = false } = {}) {
 }
 
 const LINE = (n, from, name) => PASTE_START + `You have ${n} new ${n === 1 ? "message" : "messages"}${from ? " from " + from : ""}. Read with mail_inbox (as: ${name}), then reply to the sender unless the letter ends with "(no reply needed)".` + PASTE_END + "\r";
+
+const mailVectors = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/mail-head-vectors.json"), "utf8"));
+
+test("mailbox codec and route grammar match the Python HEAD vectors", () => {
+  for (const { agent, id, mailbox, native } of mailVectors) {
+    assert.equal(mailboxFor(agent, id), mailbox, id);
+    assert.equal(validId(agent, id), native, id);
+    assert.equal(tabRoutes([{ agent, session_id: id, ancestors: [10] }], [{ pid: 10, title: "Fixture" }]).size,
+      native && mailbox ? 1 : 0, id);
+    if (mailbox) assert.equal(isTabMailbox(mailbox), true, mailbox);
+  }
+});
+
+test("mail routes, terminal nudges and service requests match HEAD", async t => {
+  const r = rig(t);
+  const calls = [];
+  const tabs = [r.claude, r.codex, { pid: 30 }];
+  const titles = ["✳ Проверка Ёлки", "⠋ Fixture Codex", "Fixture opencode"];
+  const sessions = mailVectors.filter(row => row.native && row.mailbox).map(({ agent, id, mailbox }, i) => {
+    const tab = tabs[i];
+    tab.sessionIds = [id];
+    tab.title = titles[i];
+    r.box(mailbox);
+    r.mail(mailbox, "fixture-sender");
+    return { agent, session_id: id, ancestors: [tab.pid], pid: tab.pid + 1, status: "idle",
+      ...(agent === "opencode" && { service: { running: false } }) };
+  });
+  r.plugin.terminalTabs = async () => tabs;
+  r.plugin.tabForSession = async session => tabs.find(tab => session.ancestors.includes(tab.pid));
+  r.plugin.atlasRequest = async (method, route, { owner, root, ...body }) => {
+    assert.equal(owner, r.nudger.routes.instance);
+    calls.push({ method, route, ...(root !== undefined && { root: root && "<fixture>" }), ...body });
+    return { status: 200, data: { ready: [sessions[2].session_id], delivery: "queued" } };
+  };
+  r.plugin.t = (key, vars) => key + JSON.stringify(vars);
+  notices.length = 0;
+  r.plugin.fetchActive = async () => ({ sessions });
+  await r.poll();
+  const snapshot = path.join(r.root, ".atlas-tabs", `${r.nudger.routes.instance}.json`);
+  const routes = fs.readFileSync(snapshot, "utf8");
+  r.plugin.fetchActive = async () => null;
+  await r.poll();
+  const result = { routes, terminal: [r.claude.writes, r.codex.writes], calls,
+    afterFailedPoll: fs.readFileSync(snapshot, "utf8"), notices: [...notices] };
+  const file = path.join(ROOT, "tests/fixtures/mail-head-plugin.json");
+  const serialized = JSON.stringify(result, null, 2) + "\n";
+  if (process.env.S5_CAPTURE_HEAD === "c1902db") {
+    assert.equal(execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim(), "c1902db");
+    execFileSync("git", ["diff", "--exit-code", "HEAD", "--", "obsidian-plugin/src", "atlas/agents.json"], { cwd: ROOT });
+    fs.writeFileSync(file, serialized);
+  } else {
+    assert.equal(serialized, fs.readFileSync(file, "utf8"));
+  }
+});
 
 test("the notice names the mailbox and stays 4 s", async t => {
   const r = rig(t);
@@ -559,14 +614,14 @@ test("tab mailbox routes recognize Claude Code, Codex and opencode", () => {
     "atlas-o-ses_e452b92b8ffecjupj3ydze90bn",
     `atlas-o-ses_${"a".repeat(20)}`,
     `atlas-o-ses_${"a".repeat(28)}`,
-  ]) assert.equal(ROUTE.test(mailbox), true, mailbox);
+  ]) assert.equal(isTabMailbox(mailbox), true, mailbox);
   for (const mailbox of [
     "atlas-o-ses_e452b92b8ffeCjupJ3yDzE90bN",
     "atlas-o-2ac2350c-2c70-4ff1-a543-24733c73e16f",
     "atlas-o-2ac2350c2c704ff1a54324733c73e16f",
     `atlas-o-ses_${"a".repeat(19)}`,
     `atlas-o-ses_${"a".repeat(29)}`,
-  ]) assert.equal(ROUTE.test(mailbox), false, mailbox);
+  ]) assert.equal(isTabMailbox(mailbox), false, mailbox);
 });
 
 test("a route carries the agent pid only when it is an integer above 1", () => {
@@ -776,7 +831,7 @@ test("OpenCode advertises verified tabs and queues mail through the service only
   const id = "ses_e452b92b8ffecjupj3ydze90bn";
   const mailbox = `atlas-o-${id}`;
   const letter = "1700000000001-000000000001.json";
-  const session = { agent: "opencode", session_id: id, status: "busy", opencode_running: true,
+  const session = { agent: "opencode", session_id: id, status: "busy", service: { running: true },
     pid: 31, ancestors: [30] };
   const tab = { pid: 30, title: "Verified OpenCode tab" };
   const calls = [];
@@ -803,14 +858,14 @@ test("OpenCode advertises verified tabs and queues mail through the service only
     { mailbox, title: tab.title, id, agent: "opencode", pid: 31 },
   ]);
   session.status = "idle";
-  session.opencode_running = false;
-  session.opencode_provider_limit = { kind: "quota" };
+  session.service.running = false;
+  session.service.provider_limit = { kind: "quota" };
   await r.poll();
   assert.ok(!calls.some(call => call.route.endsWith("nudge")));
-  session.opencode_provider_limit = null;
+  session.service.provider_limit = null;
   await r.poll();
   await r.poll();
-  r.plugin.settings.wakeOnMail = false;
+  r.plugin.settings.agentSettings = { opencode: { mail: false } };
   await r.poll();
   assert.deepEqual(calls.filter(call => call.route.endsWith("nudge")), [{
     route: "/api/opencode/mail/nudge", body: { owner: r.nudger.routes.instance, session_id: id, letter },
@@ -818,6 +873,29 @@ test("OpenCode advertises verified tabs and queues mail through the service only
   assert.deepEqual(calls.at(-1), { route: "/api/opencode/mail/registration",
     body: { owner: r.nudger.routes.instance, root: null } });
   assert.equal(fs.existsSync(snapshot), false);
+});
+
+test("a failed OpenCode mail retirement is retried until the server confirms it", async t => {
+  const r = rig(t);
+  const { id } = mailVectors.find(row => row.agent === "opencode");
+  r.plugin.fetchActive = async () => ({ sessions: [
+    { agent: "opencode", session_id: id, ancestors: [30], pid: 31, status: "idle", service: { running: false } },
+  ] });
+  r.plugin.terminalTabs = async () => [{ pid: 30, title: "Verified OpenCode" }];
+  const requests = [];
+  r.plugin.atlasRequest = async (method, route, body) => {
+    requests.push({ method, route, body });
+    if (body.root === r.root) return { status: 200, data: { ready: [id] } };
+    return { status: requests.length === 2 ? 503 : 200 };
+  };
+  await r.poll();
+  r.plugin.settings.wakeOnMail = false;
+  await r.poll();
+  await r.poll();
+  await r.poll();
+  assert.deepEqual(requests, [r.root, null, null].map(root => ({
+    method: "POST", route: "/api/opencode/mail/registration", body: { owner: r.nudger.routes.instance, root },
+  })));
 });
 
 test("a failed Active poll keeps the routes for a while but types nothing", async t => {
@@ -843,4 +921,71 @@ test("a failed Active poll keeps the routes for a while but types nothing", asyn
   r.clock.now += 61000;                           // past the grace period
   await r.poll();
   assert.equal(fs.existsSync(snapshot), false);
+});
+
+test("a failed source keeps its route while the healthy source still gets nudged", async t => {
+  const r = rig(t);
+  const vector = agent => mailVectors.find(row => row.agent === agent);
+  const sessions = [r.claude, r.codex].map((tab, i) => {
+    const { agent, id, mailbox } = vector(i ? "codex" : "claude");
+    tab.sessionIds = [id];
+    tab.title = `Fixture ${agent}`;
+    r.box(mailbox);
+    return { agent, session_id: id, ancestors: [tab.pid], pid: tab.pid + 1, status: "idle" };
+  });
+  let answer = { sessions };
+  r.plugin.fetchActive = async () => answer;
+  await r.poll();
+  const snapshot = path.join(r.root, ".atlas-tabs", `${r.nudger.routes.instance}.json`);
+  const advertised = () => JSON.parse(fs.readFileSync(snapshot, "utf8")).map(route => route.mailbox).sort();
+  const claude = vector("claude").mailbox, codex = vector("codex").mailbox;
+  answer = { sessions: [{ ...sessions[0], stale: true }, sessions[1]], poll_health: { claude: false, codex: true } };
+  r.mail(claude, "fixture");
+  r.mail(codex, "fixture");
+  await r.poll();
+  assert.deepEqual(advertised(), [claude, codex]);
+  assert.deepEqual(r.claude.writes, []);
+  assert.deepEqual(r.codex.writes, [LINE(1, "fixture", codex)]);
+  answer.sessions = [sessions[1]];
+  r.clock.now += 60_000;
+  await r.poll();
+  assert.deepEqual(advertised(), [claude, codex]);
+  r.clock.now += 60_001;
+  await r.poll();
+  assert.deepEqual(advertised(), [codex]);
+});
+
+test("one mail publisher advertises both colliding sessions and nudges neither", async t => {
+  const r = rig(t);
+  const { agent, mailbox } = mailVectors.find(row => row.agent === "opencode");
+  const ids = ["ses_" + "aB".repeat(13), "ses_" + "Ab".repeat(13)];
+  const tabs = [{ pid: 30, title: "First OpenCode tab" }, { pid: 40, title: "Second OpenCode tab" }];
+  r.plugin.terminalTabs = async () => tabs;
+  r.plugin.tabForSession = async session => tabs.find(tab => session.ancestors.includes(tab.pid));
+  r.plugin.fetchActive = async () => ({ sessions: tabs.map((tab, i) => ({
+    agent, session_id: ids[i], ancestors: [tab.pid], pid: tab.pid + 1, status: "idle", service: { running: false },
+  })) });
+  const calls = [];
+  r.plugin.atlasRequest = async (method, route, body) => {
+    calls.push({ method, route, body });
+    return { status: 200, data: { ready: ids, delivery: "queued" } };
+  };
+  r.box(mailbox);
+  r.mail(mailbox, "fixture");
+  const typed = [];
+  r.plugin.typeNudge = async (...args) => { typed.push(args); return true; };
+  await r.poll();
+  const owner = r.nudger.routes.instance;
+  const snapshot = path.join(r.root, ".atlas-tabs", owner + ".json");
+  assert.deepEqual(JSON.parse(fs.readFileSync(snapshot, "utf8")), tabs.map((tab, i) => ({
+    mailbox, title: tab.title, id: ids[i], agent, pid: tab.pid + 1,
+  })));
+  const script = path.join(ROOT, "atlas", "agent_mail.py");
+  const routes = execFileSync("/usr/bin/python3", ["-I", "-S", "-c",
+    "import json, runpy, sys; print(json.dumps(runpy.run_path(sys.argv[1])['open_tabs']()))", script], {
+    cwd: r.root, encoding: "utf8", env: { ...process.env, HOME: r.root, AGENT_MAIL_HOME: r.root },
+  });
+  assert.deepEqual(JSON.parse(routes), []);
+  assert.deepEqual(typed, []);
+  assert.deepEqual(calls, [{ method: "POST", route: "/api/opencode/mail/registration", body: { owner, root: r.root } }]);
 });

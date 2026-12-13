@@ -394,7 +394,7 @@ def test_active_pass_caps_slow_http_reads_including_a_warm_connection(service, t
         assert time.monotonic() - start < 0.3
         assert not cache.available
         assert len(cards) == 31
-        assert all(card["opencode_running"] is None for card in cards)
+        assert all(card["service"]["running"] is None for card in cards)
     cache.close_poll()
 
 

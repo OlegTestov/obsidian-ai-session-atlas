@@ -39,7 +39,7 @@ def no_claude(monkeypatch):
 def _indexed(atlas_env, write_session):
     write_session("p", [user_text(TITLE)])
     conn = db.connect(os.path.join(str(atlas_env["home"]), "atlas.sqlite3"))
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return conn, conn.execute("SELECT session_id FROM sessions").fetchone()["session_id"]
 
 
@@ -378,7 +378,8 @@ def test_oversized_confirmed_prompt_retries_only_claude(atlas_env, write_session
     conn, sid = _indexed(atlas_env, write_session)
     kind = "catalog_summary"
     original = runner.budget_chars
-    monkeypatch.setattr(runner, "budget_chars", lambda kind, scale: 1 if scale < 1 else original(kind, scale))
+    monkeypatch.setattr(runner, "budget_chars",
+                        lambda kind, scale, **kwargs: 1 if scale < 1 else original(kind, scale, **kwargs))
     payload = runner.build_payload(conn, sid, kind, prepare_retry=True)
     assert payload["trimmed"] is not None
     model, _ = runner.model_for(kind, backend)
@@ -474,3 +475,51 @@ def test_changing_the_artifact_provider_invalidates_a_real_preview(atlas_env, wr
     assert "Open the preview again" in json.loads(stale.value.read())["error"]
     assert started == []
     assert conn.execute("SELECT count(*) FROM egress_grants").fetchone()[0] == 0
+
+
+def test_manual_agent_selection_and_source_eligibility_follow_the_explicit_choice(atlas_env):
+    from atlas import agents
+
+    _set(atlas_env, ai_agent="codex", opencode_ai_model="fixture/model")
+    assert runner.backend() == runner.CODEX_BACKEND
+    assert runner.artifact_backend() == runner.OPENCODE_BACKEND
+    assert runner.artifact_source_enabled(agents.OPENCODE)
+
+    _set(atlas_env, ai_agent="codex", opencode_ai_model="fixture/model", manual_ai_agent="same")
+    assert runner.artifact_backend() == runner.CODEX_BACKEND
+    assert not runner.artifact_source_enabled(agents.OPENCODE)
+
+    _set(atlas_env, ai_agent="codex", manual_ai_agent="claude")
+    assert runner.artifact_backend() == runner.CLAUDE_BACKEND
+    assert runner.backend() == runner.CODEX_BACKEND
+
+    _set(atlas_env, ai_agent="codex", manual_ai_agent="opencode", opencode_ai_model="invalid")
+    with pytest.raises(runner.EgressDenied, match="provider/model"):
+        runner.model_for("handoff", runner.artifact_backend())
+    assert not runner.artifact_source_enabled(agents.OPENCODE)
+
+
+def test_open_code_source_eligibility_does_not_probe_classification_executables(atlas_env, monkeypatch):
+    from atlas import agents
+
+    _set(atlas_env, ai_agent="auto", manual_ai_agent="same")
+    monkeypatch.setattr(runner, "backend", lambda: pytest.fail("The catalog must not probe classification binaries"))
+    assert not runner.artifact_source_enabled(agents.OPENCODE)
+
+
+def test_manual_agent_change_after_preview_refuses_the_previous_backend(atlas_env, write_session, live_server):
+    conn, sid = _indexed(atlas_env, write_session)
+    _set(atlas_env, ai_agent="claude", manual_ai_agent="codex")
+    base, token = live_server
+    headers = {"Origin": base, "X-Atlas-Token": token}
+    body = {"session_id": sid, "artifact_kind": "catalog_summary"}
+    preview = json.load(_post(base + "/api/preview", body, headers))
+    assert preview["backend"] == runner.CODEX_BACKEND
+    for value in ("same", "opencode"):
+        _set(atlas_env, ai_agent="claude", manual_ai_agent=value, opencode_ai_model="fixture/model")
+        submitted = {**body, "confirmed": True, **{key: preview[key] for key in
+                     ("backend", "model_id", "effort", "excerpt_hash", "content_hash")}}
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            _post(base + "/api/job", submitted, headers)
+        assert refused.value.code == 409
+        assert conn.execute("SELECT COUNT(*) FROM egress_grants").fetchone()[0] == 0

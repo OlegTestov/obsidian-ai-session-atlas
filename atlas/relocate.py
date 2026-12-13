@@ -7,13 +7,12 @@ by the rollout its process holds open and reopened with `codex resume <id>`.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import signal
 import time
 
-from . import active, agents, codex_procs
+from . import agents, live_processes
 from .messages import msg
 
 EXIT_WAIT_SECONDS = 8.0
@@ -31,82 +30,45 @@ def host_app(pid: int, table: dict) -> str | None:
     Closer ones can be helpers: the Terminal plugin's PTY proxy runs in Python.app.
     """
     found = None
-    for ancestor in active.ancestors(pid, table):
+    for ancestor in live_processes.ancestors(pid, table):
         m = _APP.search(_command(table, ancestor))
         if m:
             found = m.group(1)
     return found
 
 
-def _attached(session_id: str, pid: int, table: dict, sessions_dir: str) -> bool:
-    """The PID is `claude attach <job>` showing this session's running background job."""
-    from . import jobs
-    m = jobs.ATTACH_RE.match(_command(table, pid).strip())
-    job = jobs.running_jobs(active._read_files(sessions_dir), table).get(m.group(1)) if m else None
-    return bool(job) and str(job["sessionId"]) == session_id
-
-
 class RelocateError(ValueError):
     """The message is shown to the user as is."""
-
-
-def _state(pid: int, sessions_dir: str) -> dict | None:
-    try:
-        with open(os.path.join(sessions_dir, f"{pid}.json"), encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return None
 
 
 def _gone(pid: int, proc_start: str | None, table_fn) -> bool:
     """Exited: missing from the table or a zombie (`<defunct>`: the parent has not reaped it yet)."""
     table = table_fn()
-    return not active._alive(pid, proc_start, table) \
+    return not live_processes._alive(pid, proc_start, table) \
         or _command(table, pid).strip() == "<defunct>"
 
 
-def stop_for_move(session_id: str, pid, *, sessions_dir: str | None = None, table_fn=None,
+def stop_for_move(session_id: str, pid, *, table_fn=None,
                   wait: float = EXIT_WAIT_SECONDS, sleep=time.sleep, run=None,
-                  agent: str | None = None) -> dict:
+                  agent: str, roots=None) -> dict:
     """Checks that the PID is this exact live session outside Obsidian, then stops it."""
-    if agent is not None:
-        agents.require(agent, (agents.CLAUDE, agents.CODEX), "session relocation")
-        if not agents.valid_id(agent, session_id):
-            raise RelocateError(msg("session_id.invalid"))
-    sessions_dir = sessions_dir or active.SESSIONS_DIR
-    table_fn = table_fn or active.process_table
+    service_only = not agents.supports(agent, "stop_for_move") and agents.capabilities(agent)["liveSource"] == "service"
+    owner = None if service_only else agents.operation(agent, "stop_for_move")
+    if not agents.valid_id(agent, session_id):
+        raise RelocateError(msg("session_id.invalid"))
+    table_fn = table_fn or live_processes.process_table
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
         raise RelocateError(msg("relocate.bad_pid"))
-    data = _state(pid, sessions_dir) if agent in (None, agents.CLAUDE) else None
     table = table_fn()
-    extra: dict = {}
-    check_codex = False
-    if data:
-        if data.get("sessionId") != session_id or not active.is_interactive(data):
-            raise RelocateError(msg("relocate.foreign_pid"))
-        start = data.get("procStart")
-        if not active._alive(pid, start, table):
-            raise RelocateError(msg("relocate.ended"))
-    elif pid not in table:
-        raise RelocateError(msg("relocate.ended"))
-    elif agent in (None, agents.CLAUDE) and _attached(session_id, pid, table, sessions_dir):
-        start = table[pid][1]        # an attach client: stopping it leaves the job running
-    else:
-        if agent not in (None, agents.CODEX):
-            raise RelocateError(msg("relocate.foreign_pid"))
-        start = table[pid][1]
-        check_codex = True
+    if owner is None:
+        raise RelocateError(msg("relocate.foreign_pid" if pid in table else "relocate.ended"))
     app = host_app(pid, table)
+    from .active import LiveContext
+
+    context = LiveContext(table, run, roots or {})
+    start, extra = owner(session_id, pid, context, app=app)
     if app == "Obsidian":
         raise RelocateError(msg("relocate.in_obsidian"))
-    if check_codex:
-        path, other_holder = codex_procs.move_owner(pid, session_id, table, run=run)
-        if not path:
-            raise RelocateError(msg("relocate.foreign_pid"))
-        if other_holder:
-            raise RelocateError(msg("delete.running"))
-        cwd = codex_procs.session_meta(path).get("cwd")
-        extra = {"agent": "codex", "cwd": cwd if cwd and os.path.isdir(cwd) else None}
     os.kill(pid, signal.SIGTERM)
     waited = 0.0
     while waited < wait:

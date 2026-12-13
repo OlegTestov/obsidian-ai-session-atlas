@@ -50,7 +50,7 @@ def mixed(atlas_env, write_session, write_rollout):
                         answer("m2", "2026-09-01T09:04:00.000Z")], session_id=CLAUDE_ID)
     write_rollout(codex_lines(TID), thread_id=TID)
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return conn
 
 
@@ -116,7 +116,7 @@ def test_unpriced_model_is_none_not_zero(atlas_env, write_session, write_rollout
                         answer("m1", "2026-09-01T09:01:00.000Z")], session_id=CLAUDE_ID)
     write_rollout(codex_lines(TID, model="gpt-5-codex"), thread_id=TID)
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert openai_costs.reply_cost("gpt-5-codex", 1, 1, 0, 1) is None
     assert openai_costs.reply_cost(None, 0, 0, 0, 0) == 0.0       # an empty token_count is not "unpriced"
     codex = run(conn, ["codex"])
@@ -147,7 +147,7 @@ def test_previous_period_uses_the_same_filter(atlas_env, write_session, write_ro
                         answer("m1", "2026-09-01T09:01:00.000Z")], session_id=CLAUDE_ID)
     write_rollout(codex_lines(OLD_TID, day="2026-08-24"), thread_id=OLD_TID, day="2026/08/24")
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     now = datetime(2026, 9, 2, 18, 0, tzinfo=timezone.utc)
     claude = stats.summary(conn, "7d", now=now, agents=["claude"])
     codex = stats.summary(conn, "7d", now=now, agents=["codex"])

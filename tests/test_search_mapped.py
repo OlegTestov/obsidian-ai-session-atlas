@@ -36,11 +36,11 @@ def corpus(atlas_env, write_session):
             assistant_text("beta gamma alpha" if i % 2 else "alpha beta", ts=same),
         ], session_id=f"s{i:02d}"))
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     for i, path in enumerate(paths[::2]):
         _append(path, [user_text(f"alpha again {i} delta", ts="2026-09-05T10:00:00.000Z"),
                        assistant_text("alpha beta", ts="2026-09-05T10:01:00.000Z")])
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return conn
 
 

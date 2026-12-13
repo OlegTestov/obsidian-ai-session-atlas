@@ -58,7 +58,8 @@ function findTtyChild(table, root) {
  * pid is the root of the tab's process tree and the program descends from it (the Active view
  * finds a session's tab by it).
  */
-function spawnPty({ file, args = [], cwd, env, cols = 80, rows = 24 }) {
+function spawnPty({ file, args = [], cwd, env, cols = 80, rows = 24, cleanup }) {
+  const startedAt = Date.now();
   const inner = ["/bin/sh", "-c", INNER, "atlas-pty", String(rows), String(cols), file, ...args];
   const child = childProcess.spawn("/bin/sh", ["-c", OUTER, "atlas-pty", ...inner], {
     cwd, env, detached: true,          // own process group: closing the tab ends the whole tree
@@ -88,6 +89,7 @@ function spawnPty({ file, args = [], cwd, env, cols = 80, rows = 24 }) {
     if (exited) return;
     exited = true;
     exitCode = code;
+    cleanup?.();
     window.clearInterval(liveness);
     if (exitSink) exitSink(code);
   };
@@ -111,6 +113,7 @@ function spawnPty({ file, args = [], cwd, env, cols = 80, rows = 24 }) {
 
   return {
     pid: child.pid,
+    startedAt,
     write(data) { if (!exited) child.stdin.write(data); },
     async resize(newCols, newRows) {
       const t = await findTty();

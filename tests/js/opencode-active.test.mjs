@@ -2,18 +2,22 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { loadPage, ROOT } from "./helpers/page.mjs";
+import { loadPage, readScript, ROOT } from "./helpers/page.mjs";
 
 const recorded = JSON.parse(fs.readFileSync(ROOT + "/tests/fixtures/opencode/service-2.3.2-active.json"));
+const livePage = (files, settings = {}) => loadPage(files, { ...settings, setup(ctx) {
+  ctx.currentLiveControl = () => true;
+  settings.setup?.(ctx);
+} });
 const field = recorded.required.body.data.fields;
 
 test("OpenCode permission decisions only include once and reject", () => {
-  const page = loadPage(["opencode-active.js"]);
+  const page = livePage(["logic.js", "opencode-active.js", "opencode-composer.js", "opencode-reply.js"]);
   assert.equal(vm.runInContext("openCodePermissionDecisions.join(',')", page), "once,reject");
 });
 
 test("the OpenCode picker aborts on timeout and can be retried", async () => {
-  const page = loadPage(["opencode-active.js"]);
+  const page = livePage(["logic.js", "opencode-active.js", "opencode-composer.js", "opencode-reply.js"]);
   let timeout;
   let calls = 0;
   page.setTimeout = (expire, ms) => { timeout = expire; assert.ok(ms > 0 && ms < 30_000); };
@@ -23,7 +27,7 @@ test("the OpenCode picker aborts on timeout and can be retried", async () => {
     if (calls > 1) return { commands: [], models: [], skills: [] };
     return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
   };
-  const search = () => page.openCodePickerMatches({ opencode_generation: "fixture", cwd: "/test" }, "/model x");
+  const search = () => page.openCodePickerMatches({ service: { generation: "fixture" }, cwd: "/test" }, "/model x");
   const pending = search();
   assert.equal(typeof timeout, "function");
   timeout();
@@ -33,7 +37,7 @@ test("the OpenCode picker aborts on timeout and can be retried", async () => {
 });
 
 test("OpenCode form validation keeps required and custom multi-choice rules", () => {
-  const page = loadPage(["opencode-active.js"]);
+  const page = livePage(["logic.js", "opencode-active.js", "opencode-composer.js", "opencode-reply.js"]);
   page.fields = field;
   page.answer = { fixed: "blue", loose: ["green", "custom"] };
   assert.equal(vm.runInContext("openCodeAnswerValid(fields, answer)", page), true);
@@ -45,7 +49,7 @@ test("OpenCode form validation keeps required and custom multi-choice rules", ()
 });
 
 test("OpenCode stopping persists while a later poll still lists the run", () => {
-  const page = loadPage(["opencode-active.js"]);
+  const page = livePage(["logic.js", "opencode-active.js", "opencode-composer.js", "opencode-reply.js"]);
   vm.runInContext("const stopNotes = new Map([['ses_test', 'Stopping']]); openCodeStopping.add('ses_test');", page);
   assert.equal(vm.runInContext("pruneOpenCodeStops(['ses_test']); stopNotes.has('ses_test')", page), true);
   assert.equal(vm.runInContext("pruneOpenCodeStops(null); stopNotes.has('ses_test')", page), true);
@@ -53,23 +57,21 @@ test("OpenCode stopping persists while a later poll still lists the run", () => 
 });
 
 test("OpenCode prunes a form draft only after a known pending snapshot", () => {
-  const page = loadPage(["opencode-active.js"], { setup(ctx) { ctx.loadStored = () => null; } });
+  const page = livePage(["logic.js", "opencode-active.js", "opencode-composer.js", "opencode-reply.js"], { setup(ctx) { ctx.loadStored = () => null; } });
   const run = code => vm.runInContext(code, page);
   run("openCodeForms.set('form', { sid: 'owner', fields: new Map() })");
   assert.equal(run("reconcileOpenCode([], false); openCodeForms.has('form')"), true);
   assert.equal(run("reconcileOpenCode([], true); openCodeForms.has('form')"), true);
-  assert.equal(run(`reconcileOpenCode([{session_id:'other', opencode_pending_known:true},
-    {session_id:'owner', opencode_pending_known:false}], true); openCodeForms.has('form')`), true);
-  assert.equal(run(`reconcileOpenCode([{session_id:'owner', opencode_pending_known:true,
-    opencode_dialog:{id:'form', kind:'form'}}], true); openCodeForms.has('form')`), true);
-  assert.equal(run(`reconcileOpenCode([{session_id:'owner', opencode_pending_known:true,
-    opencode_dialog:{id:'permission', kind:'permission'}}], true); openCodeForms.has('form')`), true);
-  assert.equal(run(`reconcileOpenCode([{session_id:'other', opencode_pending_known:false},
-    {session_id:'owner', opencode_pending_known:true}], true); openCodeForms.has('form')`), false);
+  assert.equal(run(`reconcileOpenCode([{session_id:'other', service:{pending_known:true}},
+    {session_id:'owner', service:{pending_known:false}}], true); openCodeForms.has('form')`), true);
+  assert.equal(run(`reconcileOpenCode([{session_id:'owner', service:{pending_known:true, dialog:{id:'form', kind:'form'}}}], true); openCodeForms.has('form')`), true);
+  assert.equal(run(`reconcileOpenCode([{session_id:'owner', service:{pending_known:true, dialog:{id:'permission', kind:'permission'}}}], true); openCodeForms.has('form')`), true);
+  assert.equal(run(`reconcileOpenCode([{session_id:'other', service:{pending_known:false}},
+    {session_id:'owner', service:{pending_known:true}}], true); openCodeForms.has('form')`), false);
 });
 
 function replyPage(storage, calls, uuid, setup = () => {}) {
-  return loadPage(["active-cards.js", "opencode-active.js"], {
+  return livePage(["logic.js", "active-cards.js", "active-reply.js", "opencode-active.js", "opencode-composer.js", "opencode-reply.js"], {
     setup(ctx) {
       ctx.crypto = { randomUUID: () => uuid };
       ctx.localStorage = {
@@ -95,7 +97,7 @@ function replyPage(storage, calls, uuid, setup = () => {}) {
 
 const reply = (page, text) => {
   page.replyText = text;
-  return vm.runInContext("sendOpenCodeReply({session_id:'fixture'}, replyText)", page);
+  return vm.runInContext("sendOpenCodeReply({agent:'opencode',session_id:'fixture'}, replyText)", page);
 };
 
 const firstUUID = "01234567-89ab-cdef-abcd-ef0123456789";
@@ -191,7 +193,7 @@ test("OpenCode requires confirmation to discard an ambiguous reply and keeps a n
   });
   vm.runInContext("const drafts = new Map([['fixture', 'Newer']])", page);
   await reply(page, "Original");
-  vm.runInContext("reconcileOpenCode([{session_id:'fixture', pid:1}], true)", page);
+  vm.runInContext("reconcileOpenCode([{agent:'opencode',session_id:'fixture', pid:1}], true)", page);
   vm.runInContext("discardOpenCodeReply('fixture')", page);
   assert.equal(storage.size, 1);
   confirm();
@@ -206,7 +208,7 @@ test("the page API exposes the response status for a local refusal", async () =>
     ctx.serverStatus = () => {};
     ctx.fetch = async () => ({ ok: false, status: 403, json: async () => ({ error: "Refused" }) });
   } });
-  await assert.rejects(vm.runInContext("api('/api/opencode/active/reply', {})", page), { status: 403 });
+  await assert.rejects(vm.runInContext("api('/api/active/reply', {})", page), { status: 403 });
 });
 
 test("OpenCode persists the queue ID before POST and reuses it after an ambiguous result and reload", async () => {
@@ -263,7 +265,7 @@ test("OpenCode admission preserves the newer draft in both the composer and the 
 
 test("OpenCode Stop feedback expires after a failed request", async () => {
   let expire;
-  const page = loadPage(["opencode-active.js"], {
+  const page = livePage(["logic.js", "opencode-active.js", "opencode-composer.js", "opencode-reply.js"], {
     setup(ctx) {
       ctx.i18n = key => key;
       ctx.renderActive = () => {};
@@ -273,7 +275,7 @@ test("OpenCode Stop feedback expires after a failed request", async () => {
     },
   });
   vm.runInContext("let lastSignature; const stopNotes = new Map()", page);
-  await vm.runInContext("stopOpenCode({session_id:'fixture'})", page);
+  await vm.runInContext("stopOpenCode({agent:'opencode',session_id:'fixture'})", page);
   assert.equal(vm.runInContext("stopNotes.get('fixture')", page), "active.notStopped");
   expire();
   assert.equal(vm.runInContext("stopNotes.has('fixture')", page), false);
@@ -289,7 +291,7 @@ for (const launched of [true, false]) {
     let complete;
     let launchStarted;
     const started = new Promise(resolve => { launchStarted = resolve; });
-    const page = loadPage(["active-restore.js"], {
+    const page = livePage(["logic.js", "active-restore.js"], {
       setup(ctx) {
         ctx.$ = selector => elements[selector];
         ctx.modal = (_title, _note, _body, _label, callback) => { button.onclick = callback; };
@@ -300,7 +302,9 @@ for (const launched of [true, false]) {
         ctx.loadActive = () => {};
       },
     });
-    vm.runInContext("confirmMove({agent:'opencode', session_id:'fixture'})", page);
+    const core = readScript("core.js");
+    vm.runInContext(core.slice(core.indexOf("function sessionOperation"), core.indexOf("// Times in the database")), page);
+    vm.runInContext("confirmMove({agent:'opencode',session_id:'fixture'})", page);
     const finished = button.onclick();
     await started;
     button.onclick = () => {};
@@ -316,12 +320,12 @@ for (const launched of [true, false]) {
 
 test("OpenCode actions send the generation from the card that initiated them", async () => {
   const calls = [];
-  const page = loadPage(["opencode-active.js"], {setup(ctx) {
+  const page = livePage(["logic.js", "opencode-active.js", "opencode-composer.js", "opencode-reply.js"], {setup(ctx) {
     ctx.api = async (path, body) => calls.push([path.split("/").at(-1), body.generation]);
   }});
   for (const operation of ["permission", "form", "dismiss", "stop", "reply", "reply-check"]) {
     page.operation = operation;
-    await vm.runInContext("openCodeRequest({session_id:'fixture', opencode_generation:'drawn'}, operation)", page);
+    await vm.runInContext("openCodeRequest({agent:'opencode',session_id:'fixture', service: { generation: 'drawn' }}, operation)", page);
   }
   assert.deepEqual(calls, ["permission", "form", "dismiss", "stop", "reply", "reply-check"].map(op => [op, "drawn"]));
 });
@@ -342,12 +346,12 @@ test("OpenCode checks delivery before retrying the same reply across service gen
   });
   const run = code => vm.runInContext(code, page);
   run("const drafts = new Map()");
-  await run("sendOpenCodeReply({session_id:'fixture', opencode_generation:'before'}, 'Original')");
+  await run("sendOpenCodeReply({agent:'opencode',session_id:'fixture', service: { generation: 'before' }}, 'Original')");
   const key = "atlas.opencode.reply.fixture";
   const original = JSON.parse(storage.get(key));
   assert.equal(original.generation, "before");
   page.failCheck = true;
-  const retry = () => run("sendOpenCodeReply({session_id:'fixture', opencode_generation:'after'}, 'Original')");
+  const retry = () => run("sendOpenCodeReply({agent:'opencode',session_id:'fixture', service: { generation: 'after' }}, 'Original')");
   await retry();
   assert.equal(JSON.parse(storage.get(key)).generation, "before");
   page.failCheck = false;
@@ -361,7 +365,7 @@ test("OpenCode checks delivery before retrying the same reply across service gen
   assert.equal(calls.at(-1)[1].ambiguous, true);
   assert.equal(JSON.parse(storage.get(key)).id, original.id);
   page.delivered = true;
-  run("reconcileOpenCode([{session_id:'fixture', opencode_generation:'after'}], true)");
+  run("reconcileOpenCode([{agent:'opencode',session_id:'fixture', service: { generation: 'after' }}], true)");
   await new Promise(setImmediate);
   assert.equal(calls.at(-1)[0], "reply-check");
   assert.equal(storage.size, 0);
@@ -387,7 +391,7 @@ test("OpenCode restored composers preserve the original ID when either page reco
         };
       });
       const run = code => vm.runInContext(code, page);
-      run("const drafts = new Map(); const card = {session_id:'fixture', opencode_generation:'same'}");
+      run("const drafts = new Map(); const card = {agent:'opencode',session_id:'fixture', service: { generation: 'same' }}");
       area.value = run("openCodeComposerText('fixture')");
       return { page, area, run };
     });
@@ -423,7 +427,7 @@ test("OpenCode clears a saved reply when a newer generation already delivered it
   });
   const run = code => vm.runInContext(code, page);
   run("const drafts = new Map([['fixture', 'Original']])");
-  await run("sendOpenCodeReply({session_id:'fixture', opencode_generation:'after'}, 'Original')");
+  await run("sendOpenCodeReply({agent:'opencode',session_id:'fixture', service: { generation: 'after' }}, 'Original')");
   assert.deepEqual(calls, [["reply-check", original.id]]);
   assert.equal(storage.has(key), false);
   assert.equal(run("drafts.has('fixture')"), false);
@@ -442,7 +446,7 @@ test("a composer redrawn during a send allocates a new ID for a later identical 
       return { delivery: "delivered" };
     };
   });
-  vm.runInContext("const drafts = new Map(); const card = {session_id:'fixture', opencode_generation:'same'}", page);
+  vm.runInContext("const drafts = new Map(); const card = {agent:'opencode',session_id:'fixture', service: { generation: 'same' }}", page);
   await vm.runInContext("sendOpenCodeReply(card, 'Original')", page);
   next = nextUUID;
   await vm.runInContext("sendOpenCodeReply(card, 'Original')", page);
@@ -463,7 +467,7 @@ test("editing an unresolved OpenCode reply preserves its ID until delivery is kn
     };
   });
   const run = code => vm.runInContext(code, page);
-  run("const drafts = new Map(); const card = {session_id:'fixture', opencode_generation:'same'}");
+  run("const drafts = new Map(); const card = {agent:'opencode',session_id:'fixture', service: { generation: 'same' }}");
   run("openCodeComposerText('fixture'); drafts.set('fixture', 'Edited')");
   await run("sendOpenCodeReply(card, 'Edited')");
   assert.equal(JSON.parse(storage.get(key)).id, original.id);
@@ -536,13 +540,13 @@ test("an image-only OpenCode reply restores and retries the same attachment and 
   const first = open(firstUUID);
   const reloaded = open(nextUUID);
   first("const drafts = new Map(); const attachments = new Map()");
-  await first(`sendOpenCodeReply({session_id:'fixture'}, '', [{path:'/atlas/uploads/fixture.png', name:'image.png'}])`);
+  await first(`sendOpenCodeReply({agent:'opencode',session_id:'fixture'}, '', [{path:'/atlas/uploads/fixture.png', name:'image.png'}])`);
   const saved = JSON.parse(storage.get("atlas.opencode.reply." + sid));
   assert.deepEqual(saved.images, [{ path: "/atlas/uploads/fixture.png", name: "image.png" }]);
   reloaded("const drafts = new Map(); const attachments = new Map()");
   assert.equal(reloaded("openCodeComposerText('fixture')"), "");
   assert.equal(reloaded("attachments.get('fixture')[0].name"), "image.png");
-  await reloaded(`sendOpenCodeReply({session_id:'fixture'}, '', attachments.get('fixture'))`);
+  await reloaded(`sendOpenCodeReply({agent:'opencode',session_id:'fixture'}, '', attachments.get('fixture'))`);
   assert.equal(calls.length, 2);
   assert.equal(calls[1][1].message_id, saved.id);
   assert.equal(JSON.stringify(calls[1][1].images), JSON.stringify(saved.images));
@@ -572,7 +576,7 @@ test("a lost native command response blocks another send until explicit acknowle
     };
   });
   const run = code => vm.runInContext(code, page);
-  run("const drafts = new Map(); const card = {session_id:'fixture', opencode_generation:'same'}");
+  run("const drafts = new Map(); const card = {agent:'opencode',session_id:'fixture', service: { generation: 'same' }}");
   const submit = () => run("runOpenCodePicker(card, '/fixture argument', [], 'command', {id:'fixture', text:'argument'})");
   await submit();
   await submit();

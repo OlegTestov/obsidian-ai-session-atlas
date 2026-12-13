@@ -109,19 +109,20 @@ def candidates(conn: sqlite3.Connection, now: float | None = None) -> list[tuple
     # Transcript timestamps look like `2026-09-27T18:42:01.304Z`: strings are compared in that form.
     cutoff = datetime.fromtimestamp((now or time.time()) - MIN_AGE_SECONDS,
                                     timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    kinds = classify.source_kinds()
     rows = conn.execute(
-        """SELECT s.session_id AS sid,
+        f"""SELECT s.session_id AS sid,
                   (COALESCE(s.human_turns, 0) - COALESCE(q.count, 0))
                       || ':' || COALESCE(s.machine_turns, 0) AS sig,
                   EXISTS (SELECT 1 FROM classification c WHERE c.session_id = s.session_id) AS done,
                   m.turns_sig AS seen
              FROM sessions s LEFT JOIN auto_marks m ON m.session_id = s.session_id
              LEFT JOIN session_queued_prompts q ON q.session_id = s.session_id
-            WHERE s.session_kind = 'interactive' AND s.agent <> 'opencode' AND s.started_at <= ?
+            WHERE s.session_kind = 'interactive' AND s.agent IN ({','.join('?' for _ in kinds)}) AND s.started_at <= ?
               AND COALESCE((SELECT sensitivity FROM user_overrides u
                              WHERE u.session_id = s.session_id), s.sensitivity_rule,
                             'unclassified') != 'sensitive'
-            ORDER BY s.last_activity_at DESC""", (cutoff,)).fetchall()
+            ORDER BY s.last_activity_at DESC""", (*kinds, cutoff)).fetchall()
     out = []
     for r in rows:
         if r["done"] and r["seen"] is None:
@@ -134,7 +135,7 @@ def candidates(conn: sqlite3.Connection, now: float | None = None) -> list[tuple
 def summarize(conn: sqlite3.Connection, session_id: str, job_id: str, backend: str) -> None:
     """Builds "What was done" the same way as the button: grant for this session state, then call."""
     model, _ = runner.model_for(SUMMARY_KIND, backend)
-    payload = runner.build_payload(conn, session_id, SUMMARY_KIND)
+    payload = runner.build_payload(conn, session_id, SUMMARY_KIND, backend_name=backend)
     runner.grant_egress(conn, session_id, payload["content_hash"], SUMMARY_KIND, backend, model)
     enrich.produce(conn, session_id, SUMMARY_KIND, job_id, backend=backend, model=model)
 

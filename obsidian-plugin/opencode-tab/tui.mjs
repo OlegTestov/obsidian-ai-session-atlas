@@ -2,13 +2,12 @@ import { Plugin } from "@opencode/plugin/tui";
 import { renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createEffect } from "solid-js";
 
-const SESSION_ID = /^ses_[0-9A-Za-z]{26}$/;
-
 export default Plugin.define({
   id: "session-atlas.route",
   setup(context) {
-    const { file, nonce, pid } = context.options;
-    if (typeof file !== "string" || typeof nonce !== "string" || !Number.isInteger(pid)) return;
+    const { file, nonce, pid, idPattern } = context.options;
+    if (typeof file !== "string" || typeof nonce !== "string" || !Number.isInteger(pid) || !idPattern) return;
+    const sessionId = new RegExp(idPattern, "u");
     let last = context.options.last;
     let verified = !last;
     let previous = "";
@@ -20,7 +19,8 @@ export default Plugin.define({
     };
     const publish = () => {
       const route = context.ui.router.current();
-      const current = route.type === "session" && SESSION_ID.test(route.sessionID) ? route.sessionID : null;
+      const current = route.type === "session" && typeof route.sessionID === "string"
+        && sessionId.exec(route.sessionID)?.[0] === route.sessionID ? route.sessionID : null;
       if (!verified) {
         if (current !== last) return;
         verified = true;

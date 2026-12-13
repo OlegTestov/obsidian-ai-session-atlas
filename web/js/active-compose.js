@@ -28,9 +28,9 @@ function rememberSent(text) {
   store(HISTORY_KEY, history.slice(-HISTORY_MAX));
 }
 
-async function ensureCommands(key = "claude") {
-  const url = AtlasLogic.requireAgent(key, { claude: "/api/commands", codex: "/api/commands?agent=codex" },
-                                     "command catalog");
+async function ensureCommands(key) {
+  if (AtlasLogic.getAgent(key).capabilities?.commands !== "terminal") throw new Error(`Agent ${key} does not support command catalog`);
+  const url = "/api/active/commands?kind=" + encodeURIComponent(key);
   if (!commandLists[key]) {
     try {
       const r = await api(url);
@@ -41,8 +41,8 @@ async function ensureCommands(key = "claude") {
 }
 
 // Codex models for the /model picker, once the agent's list has loaded.
-function codexModels() {
-  return (commandLists.codex && commandLists.codex.models) || [];
+function codexModels(agent) {
+  return commandLists[agent]?.models || [];
 }
 
 // The arrow walks the history only when the caret is at the text edge: otherwise it is for editing.

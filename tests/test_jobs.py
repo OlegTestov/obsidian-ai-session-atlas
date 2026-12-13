@@ -7,10 +7,11 @@ files and the process table are made up in the real structure (tests/test_parked
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from atlas import actions, active, convert, db, jobs, relocate
+from atlas import actions, active, cli, convert, db, jobs, launch_argv, live_processes, relocate
 from atlas.messages import msg
 from tests.test_parked import JOB, PARENT, START, _index, _job_lines, _parent_lines
 
@@ -26,9 +27,10 @@ TABLE = {100: (801, START, "claude"), 299: (1, START, "claude daemon run"),
 
 
 @pytest.fixture
-def files(tmp_path):
+def files(tmp_path, monkeypatch):
     folder = tmp_path / "sessions"
     folder.mkdir()
+    monkeypatch.setenv("ATLAS_CLAUDE_SESSIONS", str(folder))
 
     def write(pid, sid, **kw):
         data = dict({"pid": pid, "sessionId": sid, "cwd": str(tmp_path), "procStart": START,
@@ -69,15 +71,15 @@ def test_actions_attach_to_a_running_job_and_resume_after_it(atlas_env, write_se
     write_session("p", _job_lines(), session_id=JOB)
     conn = _index(atlas_env)
     monkeypatch.setattr(actions, "resume_cwd", lambda conn, sid: None)      # CWD is made up: the job's cwd
-    monkeypatch.setattr(active, "SESSIONS_DIR", files.folder)
-    monkeypatch.setattr(active, "process_table", lambda: TABLE)
+    monkeypatch.setenv("ATLAS_CLAUDE_SESSIONS", files.folder)
+    monkeypatch.setattr(live_processes, "process_table", lambda: TABLE)
     _job(files)
     for sid in (JOB, PARENT):
         a = actions.actions_for(conn, sid)
         assert a["resume_command"] == f"cd {tmp_path} && claude attach {JOB_ID}" and a["can_open_terminal"]
         # Branching off a copy is what Claude Code itself offers next to attach.
         assert a["fork_command"] == f"cd {tmp_path} && claude --resume {sid} --fork-session"
-    monkeypatch.setattr(active, "process_table", lambda: {k: v for k, v in TABLE.items() if k != 300})
+    monkeypatch.setattr(live_processes, "process_table", lambda: {k: v for k, v in TABLE.items() if k != 300})
     monkeypatch.setattr(actions, "resume_cwd", lambda conn, sid: str(tmp_path))
     assert actions.actions_for(conn, JOB)["resume_command"] == f"cd {tmp_path} && claude --resume {JOB}"
 
@@ -87,10 +89,22 @@ def test_resume_with_own_agent_attaches(atlas_env, write_session, files, monkeyp
     write_session("p", _job_lines(), session_id=JOB)
     conn = _index(atlas_env)
     monkeypatch.setattr(actions, "resume_cwd", lambda conn, sid: str(tmp_path))
-    monkeypatch.setattr(active, "SESSIONS_DIR", files.folder)
-    monkeypatch.setattr(active, "process_table", lambda: TABLE)
+    monkeypatch.setenv("ATLAS_CLAUDE_SESSIONS", files.folder)
+    monkeypatch.setattr(live_processes, "process_table", lambda: TABLE)
     _job(files)
     assert convert.resume_with(conn, JOB, "claude")["command"] == f"cd {tmp_path} && claude attach {JOB_ID}"
+
+
+def test_cli_resume_attaches_to_an_unindexed_live_job(atlas_env, files, monkeypatch, tmp_path, capsys):
+    conn = db.connect()
+    monkeypatch.setenv("ATLAS_CLAUDE_SESSIONS", files.folder)
+    monkeypatch.setattr(live_processes, "process_table", lambda: TABLE)
+    _job(files)
+    assert cli.cmd_resume(conn, SimpleNamespace(session_id=JOB, no_refresh=True)) == cli.EXIT_OK
+    result = json.loads(capsys.readouterr().out)
+    assert result["agent"] == "claude"
+    assert result["resume_command"] == f"cd {tmp_path} && claude attach {JOB_ID}"
+    assert cli.cmd_resume(conn, SimpleNamespace(session_id=PARENT, no_refresh=True)) == cli.EXIT_NOT_FOUND
 
 
 def test_attached_job_is_a_card_found_by_its_tab(atlas_env, write_session, files):
@@ -99,7 +113,8 @@ def test_attached_job_is_a_card_found_by_its_tab(atlas_env, write_session, files
     conn = db.connect()
     _job(files)
     table = {k: v for k, v in TABLE.items() if k not in (100, 601)}
-    cards = active.list_active(conn, sessions_dir=files.folder, projects_root=str(atlas_env["projects"]), table=table)
+    cards = active.list_active(conn, roots={"claude": str(atlas_env["projects"])},
+                              table=table)
     assert [c["session_id"] for c in cards] == [JOB]
     card = cards[0]
     # The tab's process is the attach client: "Go to" looks for its PTY among these, input goes there.
@@ -107,7 +122,7 @@ def test_attached_job_is_a_card_found_by_its_tab(atlas_env, write_session, files
     assert card["status"] == "busy" and card["reply_tail"] == "новый ответ"
     # Not attached anywhere: no card (Recently closed offers it); a spare is never one.
     table = {k: v for k, v in table.items() if k != 500}
-    assert active.list_active(conn, sessions_dir=files.folder, projects_root=str(atlas_env["projects"]),
+    assert active.list_active(conn, roots={"claude": str(atlas_env["projects"])},
                               table=table) == []
 
 
@@ -116,8 +131,8 @@ def test_parked_parent_with_a_live_tab_stays_the_only_card(atlas_env, write_sess
     write_session("p", _job_lines(), session_id=JOB)
     _job(files)
     files(100, PARENT, parkedJobId=JOB_ID)
-    cards = active.list_active(db.connect(), sessions_dir=files.folder,
-                               projects_root=str(atlas_env["projects"]), table=TABLE)
+    cards = active.list_active(db.connect(), roots={"claude": str(atlas_env["projects"])},
+                              table=TABLE)
     assert [c["session_id"] for c in cards] == [PARENT]
 
 
@@ -128,22 +143,23 @@ def test_attach_client_outside_obsidian_can_be_moved_the_job_keeps_running(files
     table = dict(TABLE)
     gone = {k: v for k, v in TABLE.items() if k != 601}
     calls = iter([table, gone])
-    out = relocate.stop_for_move(JOB, 601, sessions_dir=files.folder, table_fn=lambda: next(calls, gone),
-                                 sleep=lambda s: None)
+    out = relocate.stop_for_move(JOB, 601, table_fn=lambda: next(calls, gone),
+                                 sleep=lambda s: None, agent="claude")
     assert out["stopped"] and killed == [601]
     for sid, pid, why in ((PARENT, 601, "relocate.foreign_pid"),     # another session's client
                           (JOB, 500, "relocate.in_obsidian")):       # the client in Obsidian stays
         with pytest.raises(relocate.RelocateError) as err:
-            relocate.stop_for_move(sid, pid, sessions_dir=files.folder, table_fn=lambda: TABLE, sleep=lambda s: None)
+            relocate.stop_for_move(sid, pid, table_fn=lambda: TABLE,
+                                     sleep=lambda s: None, agent="claude")
         assert str(err.value) == msg(why)
     assert killed == [601]
 
 
 def test_attach_command_takes_only_a_job_id():
-    assert jobs.attach_command("/x y", JOB_ID) == f"cd '/x y' && claude attach {JOB_ID}"
+    assert launch_argv.copy_command(jobs.attach_launch("/x y", JOB_ID)) == f"cd '/x y' && claude attach {JOB_ID}"
     for bad in (JOB, "eeeeeee", "EEEEEEEE", "eeeeeeee; id", ""):
-        assert jobs.attach_command("/x", bad) is None
-    assert jobs.attach_command(None, JOB_ID) is None
+        assert launch_argv.copy_command(jobs.attach_launch("/x", bad)) is None
+    assert launch_argv.copy_command(jobs.attach_launch(None, JOB_ID)) is None
 
 
 # Active's "In the background" section: a job no tab shows. Shown by its own row with Bring back
@@ -155,7 +171,7 @@ def test_background_job_without_a_tab_is_listed_with_its_state(atlas_env, write_
     _job(files, status="waiting", waitingFor="permission", name="Сессия в фоне")
     table = {k: v for k, v in TABLE.items() if k not in (100, 500, 601)}
     found = active.background_jobs(conn, sessions_dir=files.folder, projects_root=str(atlas_env["projects"]),
-                                   table=table)
+                                  table=table)
     assert [(j["job_id"], j["session_id"], j["status"], j["waiting_for"]) for j in found] == \
         [(JOB_ID, JOB, "waiting", "permission")]
     assert found[0]["title"] == "Разговор" and found[0]["cwd"]

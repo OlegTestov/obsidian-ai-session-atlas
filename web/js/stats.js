@@ -58,7 +58,7 @@ async function loadStats() {
   try {
     data = await api(statsUrl());
     if (seq !== statsSeq) return;                 // another period was picked while waiting
-    setOpenCodeAvailable(data.opencode_available);
+    setCatalogAvailability(data);
     statsData = data;
   } catch (e) {
     if (seq === statsSeq && !statsData) $("#stats-body").replaceChildren(el("p", "empty", i18n("stats.error", { msg: e.message })));
@@ -79,7 +79,7 @@ function pollStats(seq, shownAsOf, tries) {
     if (seq !== statsSeq) return;
     const newer = data && data.until !== shownAsOf;
     if (newer) {
-      setOpenCodeAvailable(data.opencode_available);
+      setCatalogAvailability(data);
       statsData = data;
     }
     const waiting = data ? data.stale && !data.refresh_failed : true;   // a busy server may time out once
@@ -231,7 +231,7 @@ function breakdown(title, items, opts) {
   const panel = el("div", "spanel");
   panel.appendChild(el("h3", null, title));
   const rows = S.ranked(items, metric, LIST_ROWS);
-  if (opts?.byAgent) rows.push(...items.filter(row => row.name === "opencode" && !rows.includes(row)));
+  if (opts?.byAgent) rows.push(...items.filter(row => availabilityKey(row.name) && !rows.includes(row)));
   if (!rows.length) { panel.appendChild(el("p", "none", i18n("stats.noData"))); return panel; }
   const max = rows[0][metric];
   rows.forEach(r => {
@@ -312,8 +312,10 @@ function renderStats() {
   const openSession = r => { setView("search"); openCard(r.session_id); };
   const panels = el("div", "spanels");
   const byAgent = [...(d.by_agent || [])];
-  if (opencodeAvailable && agentPick.stats.includes("opencode") && !byAgent.some(r => r.name === "opencode")) {
-    byAgent.push({ name: "opencode", cost: null, tokens: 0, active_s: 0 });
+  for (const name of shownAgents()) {
+    if (availabilityKey(name) && agentPick.stats.includes(name) && !byAgent.some(row => row.name === name)) {
+      byAgent.push({ name, cost: null, tokens: 0, active_s: 0 });
+    }
   }
   panels.append(
     // Per agent only once the server sends it; older servers have no such field.

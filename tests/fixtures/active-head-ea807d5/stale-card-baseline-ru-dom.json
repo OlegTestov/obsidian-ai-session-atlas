@@ -1,0 +1,173 @@
+{
+  "cards": [
+    {
+      "id": "0199a1b2-c3d4-7e5f-8a6b-000000000008",
+      "classes": "acard busy",
+      "content": [
+        "Reconcile the ledger with the invoices",
+        "Run the full test suite",
+        "Codexgoalbilling-api",
+        "работает",
+        "в очереди «then update the changelog»"
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Закрепить вверху раздела",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "Режим отображения: Переписка",
+          "title": "Режим отображения: Переписка",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Переписка✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Терминал",
+          "disabled": true,
+          "label": null,
+          "title": "Терминал доступен для сессий, открытых во вкладке агента Atlas.",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Шаги",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Файлы",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "stop mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Прервать",
+          "title": "Прервать текущий шаг — как Esc во вкладке",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Скрыть до следующего сообщения",
+          "title": "Убрать с экрана до следующего сообщения в этой сессии",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary hico",
+          "text": "",
+          "disabled": false,
+          "label": "Перейти",
+          "title": "Перейти во вкладку терминала этой сессии",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hico",
+          "text": "",
+          "disabled": false,
+          "label": "Закрыть",
+          "title": "Закрыть вкладку (спросит подтверждение)",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon clip",
+          "text": "",
+          "disabled": false,
+          "label": "Прикрепить картинку",
+          "title": "Прикрепить картинку (или вставь ⌘V / перетащи в поле)",
+          "placeholder": null
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "",
+          "text": "",
+          "disabled": false,
+          "label": "Сообщение агенту",
+          "title": "",
+          "placeholder": "Агент работает — сообщение встанет в очередь…"
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon send",
+          "text": "",
+          "disabled": false,
+          "label": "Отправить",
+          "title": "Отправить (Enter)",
+          "placeholder": null
+        },
+        {
+          "tag": "INPUT",
+          "class": "hidden",
+          "text": "",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "title": "Claude 5ч 42% · нед 87% · 3 ч назад · Codex 5ч 100%, исчерпан, сброс в <clock> · нед 68%\nЛимиты подписки: 5 часов 42%, сброс в <clock> · неделя 87%, сброс в <date> — из строки состояния Claude Code, пока открыта любая сессия (цифры на <clock>)\nЛимиты Codex: 5 часов 100%, исчерпан, сброс в <clock> · неделя 68%, сброс в <date> — прямо из Codex, как их показывает /status (получены в <clock>)",
+    "entries": [
+      {
+        "text": "Claude 5ч 42% · нед 87% · 3 ч назад",
+        "title": "",
+        "classes": "limits mid"
+      },
+      {
+        "text": "Codex 5ч 100%, исчерпан, сброс в <clock> · нед 68%",
+        "title": "",
+        "classes": "limits warn"
+      },
+      {
+        "text": "Claude 87%",
+        "title": "",
+        "classes": "limits mid"
+      },
+      {
+        "text": "Codex 100%",
+        "title": "",
+        "classes": "limits warn"
+      },
+      {
+        "text": "Codex 100%",
+        "title": "",
+        "classes": "limits warn"
+      }
+    ]
+  }
+}

@@ -27,8 +27,12 @@ function newSessionPage() {
   const run = code => vm.runInContext(code, page);
   page.el = makeNode;
   page.agentName = kind => kind;
+  page.availabilityKey = kind => page.AtlasLogic.findAgent(kind)?.page?.availabilityKey;
+  page.setCatalogAvailability = () => {};
   page.currentWorkspace = () => ({ id: "team" });
   page.refreshWorkspaceLaunchControls = () => {};
+  page.withTabGroup = session => session;
+  page.withTabScreen = session => session;
   page.pendingWorkspaceLaunch = () => null;
   page.workspaceState = {generation:"generation"};
   page.reserveWorkspaceLaunch = async () => ({lease:"leased"});
@@ -52,8 +56,8 @@ function newSessionPage() {
     "renderRestoreBanner", "refreshWorkspaceHost", "renderActive"]) {
     page[name] = () => {};
   }
-  const tabs = codex => receive({ source: run("window.parent"),
-    data: { source: page.HOST_SOURCE, type: "tabs", tabs: [], agents: { claude: true, codex } } });
+  const tabs = (codex, claude = true, tabs = []) => receive({ source: run("window.parent"),
+    data: { source: page.HOST_SOURCE, type: "tabs", tabs, agents: { claude, codex } } });
   return { page, nodes, tabs };
 }
 
@@ -153,3 +157,21 @@ for (const kind of ["failed", "unconfirmed"]) {
     assert.equal(note.textContent, "");
   });
 }
+
+test("the New Session trigger follows the available launchers", () => {
+  const { page, tabs } = newSessionPage();
+  tabs(true);
+  const trigger = page.newSessionButton();
+  assert.equal(trigger.hidden, false);
+  tabs(false, false);
+  assert.equal(trigger.hidden, true);
+  assert.equal(page.newSessionButton().hidden, true);
+});
+
+test("a service tab keeps its catalog kind available with its launch switch off", () => {
+  const { page, tabs } = newSessionPage();
+  let availability;
+  page.setCatalogAvailability = value => { availability = value; };
+  tabs(false, false, [{ agent: "opencode", ptyPid: 123 }]);
+  assert.equal(JSON.stringify(availability), '{"opencode_available":true}');
+});

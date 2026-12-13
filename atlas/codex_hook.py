@@ -11,8 +11,10 @@ Standalone, stdlib only, like `statusline.py`: Codex runs it as `python codex_ho
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -40,11 +42,26 @@ def _prune(folder: str) -> None:
                     os.remove(path)
 
 
-def mark(home: str, event: dict, at: str | None = None) -> str | None:
+def disabled(home, installation):
+    legacy = installation is None
+    if legacy:
+        profile = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+        hooks = os.path.realpath(os.path.join(profile, "hooks.json"))
+        installation = hashlib.sha256(os.fsencode(hooks)).hexdigest()
+    if not re.fullmatch(r"[a-f0-9]{64}", installation):
+        return True
+    try:
+        with open(os.path.join(home, OFF_FLAG + "-" + installation), encoding="utf-8") as flag:
+            return flag.read(4) == "off"
+    except FileNotFoundError:
+        return legacy and os.path.exists(os.path.join(home, OFF_FLAG))
+
+
+def mark(home: str, event: dict, at: str | None = None, *, installation=None) -> str | None:
     """Writes the mark for a PermissionRequest event; returns its path, or None for anything else."""
     if not isinstance(event, dict) or event.get("hook_event_name") != "PermissionRequest":
         return None
-    if os.path.exists(os.path.join(home, OFF_FLAG)):
+    if disabled(home, installation):
         return None
     sid = str(event.get("session_id") or "")
     if __package__:
@@ -70,7 +87,7 @@ def main(argv: list[str]) -> int:
     # Never in Codex's way: whatever goes wrong, exit 0 with no output, and Codex asks as usual.
     with contextlib.suppress(Exception):
         home = argv[1] if len(argv) > 1 else os.path.expanduser("~/Library/Application Support/session-atlas")
-        mark(home, json.loads(sys.stdin.read(STDIN_MAX) or "{}"))
+        mark(home, json.loads(sys.stdin.read(STDIN_MAX) or "{}"), installation=argv[2] if len(argv) > 2 else None)
     return 0
 
 

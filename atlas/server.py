@@ -8,9 +8,7 @@ import re
 import secrets
 import signal
 import sqlite3
-import subprocess
 import sys
-import tempfile
 import threading
 import time
 import traceback
@@ -25,46 +23,37 @@ from . import (
     agent_opencode,
     agents,
     autoclassify,
+    card_routes,
+    catchup,
     classify,
-    codex_commands,
     codex_exec,
-    codex_live,
-    commands,
     config,
     convert,
     db,
-    delete,
     enrich,
-    feed,
     folders,
     index,
     launch,
-    limits,
+    launch_env,
     messages,
-    opencode_actions,
-    opencode_feed,
     opencode_live,
-    opencode_live_actions,
     opencode_mail,
     opencode_service,
-    plans,
-    relocate,
     runner,
     search,
     search_health,
+    session_identity,
     stats_cache,
-    touched,
     uploads,
     workspaces,
 )
+from .launch_argv import copy_command, response as launch_response
 from .messages import msg
 
 HOST, PORT = "127.0.0.1", 8787
 UPLOAD_BODY_LIMIT = 15 * 1024 * 1024   # 10 MB image in base64 plus headroom
 STATIC_NAME = re.compile(r"[a-z][a-z0-9-]*\.(js|css)")
 STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8"}
-TURN_ID = re.compile(r"[A-Za-z0-9_.:+#-]{1,80}")
-TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{5,15}(?:Z|[+-][0-9:]{4,5})?")
 # Paths that call the model: they answer 403 when AI features are off.
 LLM_PATHS = {"/api/job", "/api/classify", "/api/auto-classify"}
 AI_PREVIEWS = {"/api/preview", "/api/classify/preview"}
@@ -72,10 +61,6 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 ALLOWED_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
-
-
-def _subscription_limits(live: bool) -> dict:
-    return {"limits": limits.read_limits(), "codex_limits": codex_live.limits(live=live)}
 
 
 _classification_status_error = None
@@ -97,17 +82,7 @@ def _add_classification_status(conn, status):
         _classification_status_error = error
 
 
-# The index catches up on every page open and list request: otherwise the UI shows a catalog
-# that is days old until you press "update index". A pass with no changes takes hundredths
-# of a second, but a live session is appended constantly and reread in full: 2-5 s.
-# Such a pass runs in the background; the response gets current data and a flag to redraw later.
-CATCHUP_EVERY = 15.0  # no more often: search sends a request on every keystroke
-DUE_RETRY = 3.0       # a due full pass that failed is retried, but not on every request
-CATCHUP_WAIT = 0.3    # a fast pass finishes in time; a long one does not block typing
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_catchup_lock = threading.Lock()
-_catchup_proc = None
-_catchup_at = 0.0
 
 
 _warmed: set = set()
@@ -119,79 +94,6 @@ def _warm_stats(lang: str) -> None:
     if lang not in _warmed:
         _warmed.add(lang)
         stats_cache.SNAPSHOTS.warm(stats_cache.key_for("7d", True, None, lang))   # background runs on by default
-
-
-class _Pass:
-    """Indexer pass in a separate process: in a thread it holds the GIL, and search during
-        the pass answers in 0.5-0.8 s instead of 0.1."""
-
-    def __init__(self, command: list[str] | None = None) -> None:
-        env = dict(os.environ, PYTHONPATH=REPO_ROOT)
-        # stderr goes to a file, not a pipe: nobody reads a pipe until exit, and a full pipe
-        # buffer would stall the indexer forever.
-        self.err = tempfile.TemporaryFile()  # noqa: SIM115 — lives as long as the pass, closed in is_alive
-        command = command or [sys.executable, "-m", "atlas.cli", "index", "--paced"]
-        self.proc = subprocess.Popen(command, cwd=REPO_ROOT, env=env, stdout=subprocess.DEVNULL, stderr=self.err)
-        self.started, self.ended = time.monotonic(), None
-        self._done = threading.Event()
-        threading.Thread(target=self._note_end, name="index-pass", daemon=True).start()
-
-    def _note_end(self) -> None:
-        self.proc.wait()
-        self.ended = time.monotonic()
-        self._done.set()
-
-    def is_alive(self) -> bool:
-        if not self._done.is_set():     # alive until its end time is known: the rest rule needs it
-            return True
-        if not self.err.closed:
-            if self.proc.returncode:
-                self.err.seek(0)
-                err = self.err.read().decode(errors="replace")[-4000:]
-                print(f"atlas index: exit code {self.proc.returncode}\n{err}", file=sys.stderr)
-            self.err.close()  # report once
-        return False
-
-    def stop(self) -> None:
-        """An old indexing process must not keep writing after the server is replaced."""
-        if self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait()
-        self.err.close()
-
-    def join(self, timeout: float | None = None) -> None:
-        self._done.wait(timeout)        # the waiter thread holds the process: no polling here
-
-
-def _index_pass_alive() -> bool:
-    current = _catchup_proc
-    return current is not None and current.is_alive()
-
-
-def catch_up(now: bool = False, wait: bool = True) -> bool:
-    """Catch up the index. True: a pass still runs in the background, response data may be stale.
-    `now` skips the pause between passes: a full pass is due. `wait` False starts a pass without
-    giving it CATCHUP_WAIT to finish (stats answer from a snapshot anyway)."""
-    global _catchup_proc, _catchup_at
-    with _catchup_lock:
-        if _index_pass_alive():
-            return True     # do not wait for another pass: each keystroke would add 0.3 s
-        search_health.maybe_start()
-        if time.monotonic() - _catchup_at < (DUE_RETRY if now else CATCHUP_EVERY):
-            return False
-        # Passes do not run back to back: after a long one the index rests as long as it ran.
-        ended = getattr(_catchup_proc, "ended", None)
-        if not now and ended is not None and time.monotonic() - ended < ended - _catchup_proc.started:
-            return False
-        _catchup_at = time.monotonic()
-        current = _catchup_proc = _Pass()
-    if wait:
-        current.join(CATCHUP_WAIT)
-    return current.is_alive()
 
 
 def _index_new(path: str, agent: str) -> None:
@@ -264,22 +166,29 @@ def active_sessions(conn) -> list[dict]:
         if _active_cached["sessions"] is not None and \
                 time.monotonic() - _active_cached["at"] < ACTIVE_REUSE_SECONDS:
             return _active_cached["sessions"]
-        sessions = active.list_active(conn)
-        _active_cached.update(at=time.monotonic(), sessions=sessions, opencode_poll_ok=opencode_live._live.available)
+        sessions = active.list_active(conn, previous=_active_cached["sessions"],
+                                      on_catalog_ready=catchup._expedite_catchup)
+        _active_cached.update(at=time.monotonic(), sessions=sessions)
         return sessions
+
+
+def _invalidate_active():
+    with _active_lock:
+        _active_cached["at"] = float("-inf")
+        _background_cached["at"] = float("-inf")
 
 
 _background_cached = {"at": 0.0, "jobs": None}
 
 
-def background_sessions(conn) -> list[dict]:
+def background_sessions(conn, kinds=None) -> list[dict]:
     """Background jobs no tab shows, reused like the cards: each poll would list processes again."""
     with _active_lock:
-        if _background_cached["jobs"] is not None and \
+        if _background_cached.get("kinds") == kinds and _background_cached["jobs"] is not None and \
                 time.monotonic() - _background_cached["at"] < ACTIVE_REUSE_SECONDS:
             return _background_cached["jobs"]
-        found = active.background_jobs(conn)
-        _background_cached.update(at=time.monotonic(), jobs=found)
+        found = active.background_jobs(conn, kinds=kinds)
+        _background_cached.update(at=time.monotonic(), jobs=found, kinds=kinds)
         return found
 
 
@@ -391,30 +300,28 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
         try:
             if url.path in ("/", "/index.html"):
-                catch_up()
+                catchup.catch_up()
                 return self._page()
             if url.path.startswith("/static/"):
                 return self._static(url.path[len("/static/"):])
-            if url.path == "/api/commands":
-                catalogs = {agents.CLAUDE: lambda: {"commands": commands.all_commands()},
-                            agents.CODEX: lambda: {"commands": codex_commands.all_commands(),
-                                                   "models": codex_commands.models()}}
-                kind = (query.get("agent") or [agents.CLAUDE])[0]
-                return self._json(200, catalogs[agents.require(kind, catalogs, "command catalog")]())
+            if url.path == "/api/agents":
+                return self._json(200, agents.page_registry())
+            if url.path in {"/api/commands", "/api/active/commands"}:
+                return card_routes.commands(self, url.path, query)
             if url.path == "/health":
                 from . import APP
                 return self._json(200, {"ok": True, "app": APP, "port": PORT,
                                         "python": "{}.{}".format(*sys.version_info[:2]),
                                         "version": runtime_version()})
             if url.path == "/api/limits":
-                return self._json(200, _subscription_limits(live=True))
+                return self._json(200, card_routes.subscription_limits(live=True))
             if url.path == "/api/workspaces":
                 return self._json(200, workspaces.read())
             if url.path == "/api/stats":
                 # A count over a large index takes seconds: the last snapshot comes at once. Before
                 # any database access here: the reindex check below may wait for the indexer's
                 # writer lock, and the index pass itself runs a due full pass.
-                catch_up(wait=False)
+                catchup.catch_up(wait=False)
                 return self._json(200, stats_cache.SNAPSHOTS.get(stats_cache.key_for(
                     (query.get("period") or ["7d"])[0], (query.get("auto") or ["0"])[0] == "1",
                     agents.parse_filter(query.get("agent")), messages.request_lang())))
@@ -423,10 +330,10 @@ class Handler(BaseHTTPRequestHandler):
                 # A full pass after a schema upgrade or a settings change takes minutes on a large
                 # corpus: it runs in the background, and pages show "indexing" meanwhile.
                 if index.reindex_due(conn):
-                    catch_up(now=True)
+                    catchup.catch_up(now=True)
                 if url.path == "/api/index-status":           # the checks screen in settings
                     count = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
-                    status = {"sessions": count, "indexing": catch_up()}
+                    status = {"sessions": count, "indexing": catchup.catch_up()}
                     status["search_index"] = search_health.status(conn)
                     status["opencode"] = agent_opencode.status(conn)
                     found = opencode_service.discover()
@@ -439,73 +346,14 @@ class Handler(BaseHTTPRequestHandler):
                         status.update(ai_agent=exc.choice, ai_agent_error=str(exc))
                     return self._json(200, status)
                 if url.path == "/api/sessions":
-                    indexing = catch_up()
+                    indexing = catchup.catch_up()
                     return self._json(200, dict(self._list(conn, query), indexing=indexing))
                 if url.path == "/api/active":
-                    indexing = catch_up()
-                    picked = agents.parse_filter(query.get("agent"))
-                    sessions = [s for s in active_sessions(conn)
-                                if not picked or s.get("agent", agents.CLAUDE) in picked]
-                    background = (background_sessions(conn)
-                                  if not picked or agents.CLAUDE in picked else [])
-                    return self._json(200, {"count": len(sessions), "sessions": sessions,
-                                            "opencode_poll_ok": _active_cached.get("opencode_poll_ok", False),
-                                            "background_jobs": background,
-                                            "recent_closed": active.recently_closed(
-                                                conn, {s["session_id"] for s in sessions}
-                                                | {j["session_id"] for j in background},
-                                                agents=picked),
-                                            **_subscription_limits(
-                                                live=(query.get("codex_usage") or [""])[0] == "1"),
-                                            "indexing": indexing})
-                if url.path.startswith("/api/active/feed/"):
-                    sid = url.path.rsplit("/", 1)[-1]
-                    kind = agents.session_agent(conn, sid)
-                    if kind is None and agents.valid_id(agents.OPENCODE, sid):
-                        kind = agents.OPENCODE
-                    if not agents.valid_id(kind if kind is not None else agents.CLAUDE, sid):
-                        return self._json(400, {"error": msg("server.bad_session_id")})
-                    view = (query.get("view") or [""])[0]
-                    turns = (query.get("turns") or [""])[0]
-                    turns = int(turns) if turns.isdigit() and len(turns) <= 4 else feed.DEFAULT_TURNS
-
-                    def stamp(name: str) -> str | None:
-                        return next((v for v in query.get(name) or [] if TIMESTAMP.fullmatch(v)), None)
-
-                    def turn_id(name: str) -> str | None:
-                        return next((v for v in query.get(name) or [] if TURN_ID.fullmatch(v)), None)
-
-                    cursors = {"before": stamp("before"), "since": stamp("since"),
-                               "before_id": turn_id("before_id"), "since_id": turn_id("since_id")}
-                    if kind == agents.OPENCODE:
-                        page = opencode_feed.read(sid, view, turns, **cursors)
-                        return (self._json(200, dict(page, session_id=sid)) if page is not None
-                                else self._json(404, {"error": msg("server.no_session")}))
-                    if kind is not None:
-                        agents.require(kind, (agents.CLAUDE, agents.CODEX), "active feed")
-                    path = active.live_transcript(conn, sid, index.PROJECTS_ROOT)
-                    kind = kind if kind is not None else agents.transcript_agent(path)
-                    if not path:
-                        return self._json(404, {"error": msg("server.no_session")})
-                    if view == "files":
-                        return self._json(200, dict(touched.session_files(path, agent=kind), session_id=sid,
-                                                    home=os.path.expanduser("~")))
-                    page = feed.feed_page(path, turns, with_events=view == "steps",
-                                          agent=kind, full_text=view == "turns",
-                                          history=(query.get("history") or [None])[0], **cursors)
-                    return self._json(200, dict(page, session_id=sid))
-                if url.path.startswith("/api/active/plan/"):
-                    sid = url.path.rsplit("/", 1)[-1]
-                    kind = agents.session_agent(conn, sid)
-                    if not agents.valid_id(kind if kind is not None else agents.CLAUDE, sid):
-                        return self._json(400, {"error": msg("server.bad_session_id")})
-                    if kind is not None:
-                        agents.require(kind, (agents.CLAUDE, agents.CODEX), "active plan")
-                    path = active.live_transcript(conn, sid, index.PROJECTS_ROOT)
-                    kind = kind if kind is not None else agents.transcript_agent(path)
-                    found = (plans.plan_text(path, (query.get("path") or [None])[0])
-                             if kind == agents.CLAUDE else None)
-                    return self._json(200 if found else 404, found or {"error": msg("server.plan_not_found")})
+                    indexing = catchup.catch_up()
+                    return self._json(200, card_routes.active_payload(
+                        conn, query, active_sessions(conn), background_sessions, indexing))
+                if card_routes.read_active(self, conn, url.path, query):
+                    return
                 if url.path == "/api/workdirs":
                     return self._json(200, {"workdirs": [dict(w, text=folders.field_text(w["path"]))
                                                          for w in launch.workdirs(conn)],
@@ -513,14 +361,17 @@ class Handler(BaseHTTPRequestHandler):
                 if url.path == "/api/facets":
                     return self._json(200, self._facets(conn))
                 if url.path.startswith("/api/prompts/"):
-                    return self._json(200, self._prompts(conn, url.path.rsplit("/", 1)[-1]))
-                if url.path.startswith("/api/restore/codex/"):
                     sid = url.path.rsplit("/", 1)[-1]
-                    if not agents.valid_id(agents.CODEX, sid):
-                        return self._json(400, {"error": msg("server.bad_session_id")})
-                    return self._json(200, codex_live.restore_candidate(conn, sid))
+                    if "agent" in query:
+                        agents.resolve_session(conn, sid, query["agent"][0])
+                    return self._json(200, self._prompts(conn, sid))
+                if card_routes.read_restore(self, conn, url.path, query):
+                    return
                 if url.path.startswith("/api/session/"):
-                    return self._json(200, self._card(conn, url.path.rsplit("/", 1)[-1]))
+                    sid = url.path.rsplit("/", 1)[-1]
+                    if "agent" in query:
+                        agents.resolve_session(conn, sid, query["agent"][0])
+                    return self._json(200, self._card(conn, sid))
                 if url.path.startswith("/api/job/"):
                     job = actions.get_job(conn, url.path.rsplit("/", 1)[-1])
                     return self._json(200 if job else 404, job or {"error": msg("server.no_job")})
@@ -538,6 +389,9 @@ class Handler(BaseHTTPRequestHandler):
         self._lang()
         if not self._guard(mutating=True):
             return
+        version = self.headers.get("X-Atlas-Page")
+        if (version is not None or self.headers.get("Sec-Fetch-Mode")) and version != card_routes.PAGE_PROTOCOL:
+            return self._json(410, {"error": msg("workspace.reload"), "state": "reload"})
         url = urlparse(self.path)
         if url.path == "/api/workspaces":
             return self._json(410, {"error": msg("workspace.reload")})
@@ -556,55 +410,25 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, ValueError):
                 return self._json(400, {"error": msg("workspace.save_failed")})
             return self._json(200, value)
-        if url.path.startswith("/api/opencode/active/"):
-            try:
-                operation = url.path.rsplit("/", 1)[-1]
-                result = opencode_live_actions.run(operation, body)
-                if operation != "reply-check":
-                    with _active_lock:
-                        _active_cached["at"] = 0.0
-                return self._json(200, result)
-            except opencode_service.ServiceError as exc:
-                if exc.state == "live_stale":
-                    with _active_lock:
-                        _active_cached["at"] = 0.0
-                result = {"error": str(exc), "state": exc.state}
-                if isinstance(exc, opencode_live_actions.StaleGeneration):
-                    result["reason"] = "generation_changed"
-                return self._json(400 if exc.status == 400 else 409, result)
-        session_id = body.get("session_id", "")
+        if card_routes.post_active(self, url.path, body, _invalidate_active):
+            return
         conn = db.connect()
         try:
-            if url.path != "/api/override" and session_id:
-                # On conversion POSTs body.agent is the target. The catalog owns the source kind.
-                kind = agents.session_agent(conn, session_id)
-                if (kind is None and url.path in {"/api/opencode/resume", "/api/opencode/mail/nudge"}
-                        and agents.valid_id(agents.OPENCODE, session_id)):
-                    kind = agents.OPENCODE
-                if not agents.valid_id(kind if kind is not None else agents.CLAUDE, session_id):
-                    return self._json(400, {"error": msg("session_id.invalid")})
-                if kind == agents.OPENCODE:
-                    if url.path in {"/api/terminal", "/api/launch"}:
-                        agents.require(kind, (agents.CLAUDE, agents.CODEX), "session launch")
-                    if url.path in LLM_PATHS | AI_PREVIEWS | {"/api/export"}:
-                        manual = (url.path in {"/api/preview", "/api/job", "/api/export"}
-                                  and runner.opencode_artifacts_enabled())
-                        if not manual:
-                            agents.require(kind, (agents.CLAUDE, agents.CODEX), "AI features")
-            if not (url.path == "/api/auto-classify" and body.get("enabled") is False):
-                if url.path in LLM_PATHS:
-                    runner.require_llm()        # "AI off" first, as before the registry
-                if url.path in LLM_PATHS or url.path in AI_PREVIEWS:
-                    runner.configured_agent()
+            check_ai = not (url.path == "/api/auto-classify" and body.get("enabled") is False)
+            if check_ai and url.path in LLM_PATHS:
+                session_identity.check_llm_session(conn, url.path, body.get("session_id"))
+                runner.require_llm()
+            if card_routes.post_session(self, conn, url.path, body, _invalidate_active):
+                return
+            if url.path in session_identity.SESSION_POST_PATHS:
+                body = session_identity.post_session_identity(conn, url.path, body)
+            if check_ai and url.path in LLM_PATHS | AI_PREVIEWS:
+                runner.configured_agent()
             handler = {
                 "/api/preview": self._preview, "/api/job": self._start_job,
                 "/api/cancel": self._cancel, "/api/terminal": self._terminal,
                 "/api/launch": self._launch, "/api/override": self._override,
                 "/api/export": self._export, "/api/reindex": self._reindex,
-                "/api/rename": self._rename,
-                "/api/opencode/resume": self._opencode_resume,
-                "/api/opencode/fork": self._opencode_fork,
-                "/api/opencode/archive": self._opencode_archive,
                 "/api/opencode/mail/registration": self._opencode_mail_registration,
                 "/api/opencode/mail/nudge": self._opencode_mail_nudge,
                 "/api/classify/preview": self._classify_preview,
@@ -615,10 +439,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/folders": self._folders,
                 "/api/resume-with/plan": self._resume_with_plan,
                 "/api/resume-with": self._resume_with,
-                "/api/relocate": self._relocate,
                 "/api/shutdown": self._shutdown,
-                "/api/delete/preview": self._delete_preview,
-                "/api/delete": self._delete,
             }.get(url.path)
             if handler is None:
                 return self._json(404, {"error": msg("server.no_path")})
@@ -647,11 +468,12 @@ class Handler(BaseHTTPRequestHandler):
                 '<script nonce="__NONCE__" src="/static/card-terminal-renderer.js"></script>'
             )
         html = html.replace("__TERMINAL_ASSETS__", terminal_assets)
-        registry = json.dumps([dict(agents.get(kind)) for kind in agents.all()]).replace("<", "\\u003c")
+        registry = json.dumps(agents.page_registry()).replace("<", "\\u003c")
         with closing(db.connect()) as conn:
-            opencode = json.dumps(agent_opencode.status(conn)["available"])
-        html = (html.replace("__OPENCODE_AVAILABLE__", opencode).replace("__NONCE__", nonce)
+            availability = json.dumps(agents.catalog_availability(conn)).replace("<", "\\u003c")
+        html = (html.replace("__CATALOG_AVAILABILITY__", availability).replace("__NONCE__", nonce)
                 .replace("__TOKEN__", csrf_token()).replace("__AGENTS__", registry)
+                .replace("__PAGE_PROTOCOL__", card_routes.PAGE_PROTOCOL)
                 .replace("__ATLAS_BUILD__", json.dumps(workspaces.BUILD).replace("<", "\\u003c"))
                 .replace("__CLAUDE_INSTALLED__", json.dumps(runner.has_claude())))
         self._send(200, html.encode(), "text/html; charset=utf-8", nonce=nonce)
@@ -694,7 +516,7 @@ class Handler(BaseHTTPRequestHandler):
             art = enrich.cached(conn, row["session_id"], "catalog_summary")
             row["summary"] = _summary_view(art)
         return {"count": total, "shown": len(rows), "results": rows,
-                "opencode_available": agent_opencode.status(conn)["available"],
+                **agents.catalog_availability(conn),
                 "plan": found["plan"], "elsewhere": found["elsewhere"],
                 "error": found["error"],
                 "indexed_through": db.get_meta(conn, "indexed_through")}
@@ -733,7 +555,7 @@ class Handler(BaseHTTPRequestHandler):
                 topics.setdefault(topic, set()).update(domains)
 
         return {
-            "opencode_available": agent_opencode.status(conn)["available"],
+            **agents.catalog_availability(conn),
             "projects": sorted(project_domains, key=lambda p: -project_count.get(p, 0)),
             "project_domains": {k: sorted(v) for k, v in project_domains.items()},
             "domains": sorted({d for domains, _ in effective.values() for d in domains}),
@@ -748,7 +570,7 @@ class Handler(BaseHTTPRequestHandler):
             "destinations": sorted(export_destinations()),
             "auto_classify": autoclassify.status(conn),
             "llm_enabled": runner.llm_enabled(),
-            "opencode_artifacts_enabled": runner.opencode_artifacts_enabled(),
+            "opencode_artifacts_enabled": runner.artifact_source_enabled(agents.OPENCODE),
         }
 
     def _prompts(self, conn, session_id: str) -> dict:
@@ -768,7 +590,8 @@ class Handler(BaseHTTPRequestHandler):
         sid = body["session_id"]
         kind = body.get("artifact_kind", "handoff")
         backend = runner.artifact_backend()
-        payload = runner.build_payload(conn, sid, kind, prepare_retry=backend == runner.CLAUDE_BACKEND)
+        payload = runner.build_payload(conn, sid, kind, backend_name=backend,
+                                       prepare_retry=backend == runner.CLAUDE_BACKEND)
         preview = enrich.preview(conn, sid, kind, backend=backend, payload=payload)
         key = (sid, kind, preview["excerpt_hash"], preview["content_hash"], backend,
                preview["model_id"], preview["effort"])
@@ -832,12 +655,21 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"cancelled": actions.cancel_job(conn, body["job_id"])})
 
     def _terminal(self, conn, body) -> None:
-        cwd = actions.resume_cwd(conn, body["session_id"])
-        command, cwd = (body.get("command"), cwd) if body.get("command") else actions.session_resume_command(
-            conn, cwd, body["session_id"], agents.session_agent(conn, body["session_id"]) or agents.CLAUDE)
+        sid, agent = body["session_id"], body["agent"]
+        cwd = actions.resume_cwd(conn, sid)
+        resume, cwd = actions.session_resume_launch(conn, cwd, sid, agent)
+        fork = actions.resume_launch(cwd, sid, agent=agent, fork=True)
+        requested = body.get("command")
+        resume_command, fork_command = copy_command(resume), copy_command(fork)
+        wants_fork = body.get("fork") is True or (requested and requested == fork_command)
+        command = fork_command if wants_fork else resume_command
+        if cwd and launch.CONTROL_PATH.search(cwd):
+            return self._json(400, {"error": msg("launch.cwd_control")})
+        if requested is not None and requested not in (resume_command, fork_command):
+            return self._json(409, {"error": msg("server.bad_launch_command"), "command": command})
         if not cwd or not command:
             return self._json(400, {"error": msg("server.no_workdir")})
-        ok, message = actions.open_in_terminal(cwd, command)
+        ok, message = agents.operation(agent, "terminal_launch")(cwd, command)
         self._json(200 if ok else 500, {"ok": ok, "message": message})
 
     def _launch(self, conn, body) -> None:
@@ -846,18 +678,21 @@ class Handler(BaseHTTPRequestHandler):
         if not art or not art["payload"]:
             return self._json(400, {"error": msg("server.handoff_first")})
         # The new session runs in the source's agent: a Codex thread continues in Codex.
-        agent = agents.session_agent(conn, session_id) or agents.CLAUDE
+        agent = body["agent"]
         path = os.path.join(enrich.handoff_dir(), actions.handoff_name(session_id, agent))
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(art["payload"])
         new_id = actions.register_pending_launch(conn, session_id, path)
         cwd = actions.resume_cwd(conn, session_id)
         # A Codex thread id is unknown until it starts: new_id is only the launch's placeholder.
-        self._json(200, {"new_session_id": new_id if agent == agents.CLAUDE else None,
+        intent = actions.handoff_launch(cwd, new_id, path, agent)
+        session_id = new_id if agents.preassigned_id(agent) else None
+        self._json(200, {"new_session_id": session_id,
                          "handoff_path": path, "cwd": cwd, "agent": agent,
-                         "command": actions.new_session_command(cwd, new_id, path, agent=agent)})
+                         **launch_response(intent._replace(sessionId=session_id) if intent else None)})
 
     def _override(self, conn, body) -> None:
+        sid = session_identity.override_sid(conn, body)
         fields = {k: body.get(k)
                   for k in ("domain", "sensitivity", "work_outcome", "project_id", "topic")}
         conn.execute(
@@ -868,24 +703,11 @@ class Handler(BaseHTTPRequestHandler):
             "work_outcome=COALESCE(excluded.work_outcome, work_outcome), "
             "project_id=COALESCE(excluded.project_id, project_id), "
             "topic=COALESCE(excluded.topic, topic), updated_at=datetime('now')",
-            (body["session_id"], fields["domain"], fields["sensitivity"],
+            (sid, fields["domain"], fields["sensitivity"],
              fields["work_outcome"], fields["project_id"], fields["topic"]),
         )
         conn.commit()
         self._json(200, {"ok": True})
-
-    def _rename(self, conn, body) -> None:
-        if agents.session_agent(conn, body["session_id"]) == agents.OPENCODE:
-            title = body.get("title", "")
-            title = " ".join(title.split())[:actions.MAX_TITLE] if isinstance(title, str) else ""
-            if not title:
-                return self._json(400, {"error": msg("rename.empty")})
-            result = opencode_actions.rename(conn, body["session_id"], title)
-            catch_up(now=True)
-            return self._json(200, result)
-        result = actions.rename_session(conn, body["session_id"], body.get("title", ""),
-                                        write_to_transcript=body.get("to_claude", True))
-        self._json(200, result)
 
     def _opencode_mail_registration(self, _conn, body):
         owner, root = body.get("owner"), body.get("root")
@@ -900,26 +722,6 @@ class Handler(BaseHTTPRequestHandler):
             result = self.server.opencode_mail.nudge(body.get("owner"), body.get("session_id"), body.get("letter"))
         except ValueError as exc:
             return self._json(400, {"error": str(exc)})
-        self._json(200, result)
-
-    def _opencode_resume(self, _conn, body):
-        self._json(200, opencode_actions.resume(body.get("session_id")))
-
-    def _opencode_fork(self, conn, body):
-        self._json(200, opencode_actions.fork(conn, body.get("session_id"), body.get("request_id"),
-                                              confirm_unknown=body.get("confirm_unknown")))
-        catch_up(now=True)
-
-    def _opencode_archive(self, conn, body):
-        sid = body.get("session_id")
-        result = opencode_actions.archive(sid, body.get("archived"))
-        # Refresh the flag from SQLite even if a recent index pass throttles the catalog refresh.
-        with index.writer_lock():
-            row = agent_opencode.session_metadata(sid)
-            if row and bool(row["time_archived"]) == result["archived"]:
-                conn.execute("UPDATE opencode_details SET archived=? WHERE session_id=?", (result["archived"], sid))
-                conn.commit()
-        catch_up(now=True)
         self._json(200, result)
 
     def _export(self, conn, body) -> None:
@@ -952,27 +754,10 @@ class Handler(BaseHTTPRequestHandler):
                              args=(job_id, ids, messages.request_lang(), backend)).start()
         self._json(200, {"job_id": job_id, "created": created, "pending": len(ids)})
 
-    def _relocate(self, conn, body) -> None:
-        """Move an iTerm/VS Code session to an Obsidian tab: end it there, return `resume`."""
-        sid = body.get("session_id", "")
-        try:
-            stopped = relocate.stop_for_move(sid, body.get("pid"), agent=agents.session_agent(conn, sid))
-        except relocate.RelocateError as exc:
-            return self._json(400, {"error": str(exc)})
-        agent = stopped.get("agent") or agents.session_agent(conn, sid) or agents.CLAUDE
-        # The selected Codex rollout can have a different cwd from its original catalog entry.
-        cwd = stopped.pop("cwd", None) if agent == agents.CODEX else None
-        cwd = cwd or actions.resume_cwd(conn, sid)
-        _active_cached["sessions"] = None          # the active list has changed
-        _background_cached["jobs"] = None
-        # A parked session goes on in its background job: the tab attaches to it.
-        command, cwd = actions.session_resume_command(conn, cwd, sid, agent)
-        self._json(200, dict(stopped, cwd=cwd, command=command))
-
     def _new_session(self, conn, body) -> None:
         try:
             self._json(200, launch.new_session(conn, body.get("cwd"), body.get("prompt", ""),
-                                               body.get("agent", agents.CLAUDE)))
+                                               body.get("agent")))
         except launch.LaunchError as exc:
             self._json(400, {"error": str(exc)})
 
@@ -982,7 +767,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _resume_with_plan(self, conn, body) -> None:
         try:
-            self._json(200, convert.plan(conn, body.get("session_id", ""), body.get("agent")))
+            self._json(200, convert.plan(conn, body["session_id"], body["target_agent"]))
         except convert.ConvertError as exc:
             self._json(400, {"error": str(exc)})
 
@@ -991,7 +776,7 @@ class Handler(BaseHTTPRequestHandler):
         if body.get("confirmed") is not True:
             return self._json(400, {"error": msg("server.need_confirm")})
         try:
-            result = convert.resume_with(conn, body.get("session_id", ""), body.get("agent"))
+            result = convert.resume_with(conn, body["session_id"], body["target_agent"])
         except convert.ConvertError as exc:
             return self._json(400, {"error": str(exc)})
         except sqlite3.OperationalError as exc:
@@ -1014,44 +799,17 @@ class Handler(BaseHTTPRequestHandler):
         except uploads.UploadError as exc:
             self._json(400, {"error": str(exc)})
 
-    def _delete_preview(self, conn, body) -> None:
-        sid = body.get("session_id", "")
-        if agents.session_agent(conn, sid) == agents.OPENCODE:
-            if body.get("passive") is not True:
-                return self._json(200, opencode_actions.delete_preview(sid))
-            try:
-                preview = opencode_actions.delete_eligibility(sid)
-            except opencode_service.ServiceError as exc:
-                preview = {"disabled_reason": None if exc.state == "stopped" else str(exc)}
-            return self._json(200, preview)
-        try:
-            self._json(200, delete.footprint(conn, body.get("session_id", "")))
-        except delete.DeleteError as exc:
-            self._json(400, {"error": str(exc)})
-
-    def _delete(self, conn, body) -> None:
-        """Irreversible: only after a confirmation dialog listing what gets deleted."""
-        if body.get("confirmed") is not True:
-            return self._json(400, {"error": msg("server.need_confirm")})
-        sid = body.get("session_id", "")
-        if agents.session_agent(conn, sid) == agents.OPENCODE:
-            result = opencode_actions.delete(sid, body.get("children"), generation=body.get("service_generation"))
-            catch_up(now=True)
-            return self._json(200, result)
-        try:
-            result = delete.delete_session(conn, body.get("session_id", ""))
-        except delete.DeleteError as exc:
-            return self._json(409, {"error": str(exc)})
-        _active_cached["sessions"] = None
-        self._json(200, result)
-
     def _shutdown(self, conn, body) -> None:
         """A newer plugin stops an older server it did not start."""
         self._json(200, {"ok": True})
         threading.Thread(target=self.server.shutdown, daemon=True).start()
 
     def _reindex(self, conn, body) -> None:
-        stats = index.index_all(conn)
+        config.reset()
+        kind = body.get("agent")
+        if kind is not None and (not isinstance(kind, str) or kind not in agents.all()):
+            return self._json(400, {"error": msg("server.invalid_agent", agent=kind)})
+        stats = index.index_all(conn, agent=kind)
         actions.confirm_launches(conn)
         self._json(200, {"stats": stats})
 
@@ -1097,6 +855,7 @@ def serve(port: int = PORT) -> None:
     previous_term = signal.signal(signal.SIGTERM, terminate) if main_thread else None
     try:
         search_health.cleanup()
+        launch_env.sweep_launch_environments(db.atlas_home())
         conn = db.connect()
         try:
             actions.interrupt_jobs(conn)
@@ -1109,9 +868,7 @@ def serve(port: int = PORT) -> None:
         httpd.serve_forever()
     finally:
         stop.set()
-        with _catchup_lock:
-            if _catchup_proc is not None:
-                _catchup_proc.stop()
+        catchup.stop()
         httpd.server_close()         # after /api/shutdown the port is free at once
         httpd.opencode_mail.shutdown()
         with _active_lock:

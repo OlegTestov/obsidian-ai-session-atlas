@@ -7,7 +7,17 @@ from unittest.mock import Mock
 
 import pytest
 
-from atlas import active, opencode_live as live, opencode_parse as parse, opencode_service as service
+from atlas import (
+    active,
+    cards,
+    claude_live,
+    db as catalog_db,
+    live_processes,
+    opencode_cards,
+    opencode_live as live,
+    opencode_parse as parse,
+    opencode_service as service,
+)
 
 SID = "ses_" + "a" * 26
 
@@ -29,7 +39,7 @@ def test_verification_runs_once_off_the_poll_thread(tmp_path, monkeypatch):
         return client
 
     verifier = Mock(side_effect=verify)
-    monkeypatch.setattr(service, "binary", lambda: "/fixture/opencode")
+    monkeypatch.setenv("ATLAS_OPENCODE_BIN", "/fixture/opencode")
     monkeypatch.setattr(service, "registration_path", lambda: registration)
     monkeypatch.setattr(service, "verified_client", verifier)
     state = live.LiveService()
@@ -52,7 +62,7 @@ def test_shutdown_closes_a_verifier_that_finishes_late(tmp_path, monkeypatch):
     database.touch()
     registration = tmp_path / "service.json"
     registration.touch()
-    monkeypatch.setattr(service, "binary", lambda: "/fixture/opencode")
+    monkeypatch.setenv("ATLAS_OPENCODE_BIN", "/fixture/opencode")
     monkeypatch.setattr(service, "registration_path", lambda: registration)
     entered, complete, closed = threading.Event(), threading.Event(), threading.Event()
     client = Mock(version=service.TESTED_VERSION)
@@ -85,25 +95,27 @@ def test_lost_client_discards_active_map_and_controls(monkeypatch, tmp_path):
     state.client = client
     monkeypatch.setattr(state, "_identity", lambda _: None)
     monkeypatch.setattr(live.opencode_tabs, "active_tabs", lambda _: {SID: 42})
-    monkeypatch.setattr(live.search, "_load_session", lambda *_: None)
-    card, = live.list_live(None, {}, state)
+    monkeypatch.setattr(opencode_cards.search, "_load_session", lambda *_: None)
+    with closing(catalog_db.connect()) as catalog:
+        card, = live.list_live(catalog, {}, state)
     assert not state.available
-    assert card["opencode_running"] is None
-    assert card["opencode_generation"] is None
-    assert not card["opencode_pending_known"]
+    assert card["service"]["running"] is None
+    assert card["service"]["generation"] is None
+    assert not card["service"]["pending_known"]
     assert card["status"] == "idle"
 
 
 def test_expired_pass_reuses_projection(monkeypatch):
     state = live.LiveService()
-    state.cards = {SID: {"session_id": SID, "reply_tail": "last answer", "opencode_running": True}}
+    state.cards = {SID: {"session_id": SID, "reply_tail": "last answer", "service": {"running": True}}}
     monkeypatch.setattr(live.opencode_tabs, "active_tabs", lambda _: {SID: 42})
     monkeypatch.setattr(state, "active", Mock(side_effect=service.PollBudgetExpired))
     monkeypatch.setattr(live, "_snapshot", Mock(side_effect=AssertionError("projection ran twice")))
-    card, = live.list_live(None, {}, state)
+    with closing(catalog_db.connect()) as catalog:
+        card, = live.list_live(catalog, {}, state)
     assert card["reply_tail"] == "last answer"
     assert card["pid"] == 42
-    assert card["opencode_running"] is None
+    assert card["service"]["running"] is None
 
 
 def test_answer_after_last_visit_uses_completion_in_live_and_catalog(monkeypatch):
@@ -117,16 +129,16 @@ def test_answer_after_last_visit_uses_completion_in_live_and_catalog(monkeypatch
             ("prompt", SID, "user", 0, 220000, '{"text":"question"}'),
             ("overlap", SID, "assistant", 2, 420000, '{"time":{"completed":440000}}'),
         ])
-        messages = live._messages(database, SID)
+        messages = opencode_cards._messages(database, SID)
         session = {"id": SID, "fork_session_id": None, "parent_id": None, "title": "Test", "version": "2.3.2",
                    "directory": "/fixture", "time_created": 1000, "time_updated": 460000}
         facts = parse.project(session, database.execute("SELECT * FROM session_message ORDER BY seq"))
-    monkeypatch.setattr(live.search, "_load_session", lambda *_: None)
-    card = live._card(None, None, messages, {}, SID, 42, None, live.LiveService())
-    visit = active._as_datetime(active._iso_ms(430000))
-    assert card["reply_at"] == card["last_message_at"] == active._iso_ms(460000)
-    assert active._as_datetime(card["last_message_at"]) > visit
-    assert active._as_datetime(facts.activity["msg_1"]["ts"]) > visit
+    monkeypatch.setattr(opencode_cards.search, "_load_session", lambda *_: None)
+    card = opencode_cards._card(None, None, messages, {}, SID, 42, None, live.LiveService())
+    visit = cards.as_datetime(cards.iso_ms(430000))
+    assert card["reply_at"] == card["last_message_at"] == cards.iso_ms(460000)
+    assert cards.as_datetime(card["last_message_at"]) > visit
+    assert cards.as_datetime(facts.activity["msg_1"]["ts"]) > visit
     assert facts.activity["msg_1"]["active_s"] == 240
     assert facts.activity["overlap"]["active_s"] == 0
 
@@ -137,7 +149,7 @@ def test_replaced_identity_cannot_adopt_in_flight_socket(tmp_path, monkeypatch, 
     registration = tmp_path / "service.json"
     database.touch()
     registration.touch()
-    monkeypatch.setattr(service, "binary", lambda: "/fixture/opencode")
+    monkeypatch.setenv("ATLAS_OPENCODE_BIN", "/fixture/opencode")
     monkeypatch.setattr(service, "registration_path", lambda: registration)
     old = Mock(version=service.TESTED_VERSION)
     new = Mock(version=service.TESTED_VERSION, generation="new")
@@ -161,7 +173,7 @@ def test_proactive_refresh_keeps_old_socket_on_failure_and_closes_it_on_replacem
     registration = tmp_path / "service.json"
     database.touch()
     registration.touch()
-    monkeypatch.setattr(service, "binary", lambda: "/fixture/opencode")
+    monkeypatch.setenv("ATLAS_OPENCODE_BIN", "/fixture/opencode")
     monkeypatch.setattr(service, "registration_path", lambda: registration)
     old = Mock(version=service.TESTED_VERSION, generation="old")
     new = Mock(version=service.TESTED_VERSION, generation="new")
@@ -188,23 +200,26 @@ def test_proactive_refresh_keeps_old_socket_on_failure_and_closes_it_on_replacem
 def test_unexpected_opencode_exception_preserves_other_agents(monkeypatch, caplog):
     from atlas import codex_live, jobs
 
-    claude = {"last_message_at": None, "agent": "claude"}
-    codex = {"last_message_at": None, "agent": "codex"}
-    monkeypatch.setattr(active, "_opencode_errors", set())
-    monkeypatch.setattr(active, "_read_files", lambda _: [{"pid": 42}])
-    monkeypatch.setattr(active, "is_interactive", lambda _: True)
-    monkeypatch.setattr(active, "_alive", lambda *_: True)
-    monkeypatch.setattr(active, "alive_jobs", lambda *_: {})
-    monkeypatch.setattr(active, "_claude_card", lambda *_: claude)
+    claude = {"last_message_at": None, "agent": "claude", "session_id": "fixture"}
+    codex = {"last_message_at": None, "agent": "codex", "session_id": "fixture-codex"}
+    monkeypatch.setattr(active, "_poll_errors", set())
+    monkeypatch.setattr(claude_live, "_read_files", lambda _: [{"pid": 42, "sessionId": "fixture"}])
+    monkeypatch.setattr(claude_live, "is_interactive", lambda _: True)
+    monkeypatch.setattr(live_processes, "_alive", lambda *_: True)
+    monkeypatch.setattr(claude_live, "alive_jobs", lambda *_: {})
+    monkeypatch.setattr(claude_live, "_claude_card", lambda *_, **_options: claude)
     monkeypatch.setattr(jobs, "attach_clients", lambda _: {})
     monkeypatch.setattr(jobs, "running_jobs", lambda *_: {})
     monkeypatch.setattr(codex_live, "list_live", lambda *_, **__: [codex])
     monkeypatch.setattr(live, "_live", live.LiveService())
     live._live.available = True
     monkeypatch.setattr(live, "list_live", Mock(side_effect=RuntimeError("private session text")))
-    for _ in range(2):
-        assert active.list_active(None, table={}) == [claude, codex]
-        assert not live._live.available
+    with closing(catalog_db.connect()) as catalog:
+        for _ in range(2):
+            snapshot = active.list_active(catalog, table={})
+            assert [{k: v for k, v in card.items() if k != "eligibility"} for card in snapshot] == [claude, codex]
+            assert snapshot.health == {"claude": True, "codex": True, "opencode": False}
+            assert not live._live.available
     assert caplog.text.count("OpenCode Active failed (RuntimeError)") == 1
     assert "private session text" not in caplog.text
 
@@ -214,7 +229,7 @@ def test_refresh_in_progress_cannot_extend_socket_past_sixty_seconds(tmp_path, m
     registration = tmp_path / "service.json"
     database.touch()
     registration.touch()
-    monkeypatch.setattr(service, "binary", lambda: "/fixture/opencode")
+    monkeypatch.setenv("ATLAS_OPENCODE_BIN", "/fixture/opencode")
     monkeypatch.setattr(service, "registration_path", lambda: registration)
     old = Mock(version=service.TESTED_VERSION)
     old.poll.return_value = {SID: {"type": "running"}}
@@ -257,14 +272,15 @@ def test_long_history_active_pass_stays_within_budget(tmp_path, monkeypatch):
     tabs = {"ses_" + f"{n:026d}": n + 10 for n in range(30)}
     tabs[SID] = 42
     monkeypatch.setenv("ATLAS_OPENCODE_HOME", str(tmp_path))
-    monkeypatch.setattr(service, "binary", lambda: None)
+    monkeypatch.setenv("ATLAS_OPENCODE_BIN", "")
     monkeypatch.setattr(live.opencode_tabs, "active_tabs", lambda _: tabs)
-    monkeypatch.setattr(live.search, "_load_session", lambda *_: None)
+    monkeypatch.setattr(opencode_cards.search, "_load_session", lambda *_: None)
     start = time.monotonic()
-    cards = live.list_live(None, {}, live.LiveService())
+    with closing(catalog_db.connect()) as catalog:
+        cards = live.list_live(catalog, {}, live.LiveService())
     assert time.monotonic() - start < 0.3
     assert len(cards) == 31
     card = next(card for card in cards if card["session_id"] == SID)
     assert card["prompt"] == "Current prompt"
-    assert card["opencode_running"] is None
-    assert not card["opencode_verifying"]
+    assert card["service"]["running"] is None
+    assert not card["service"]["verifying"]

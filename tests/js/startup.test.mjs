@@ -13,6 +13,7 @@ const { StartupMethods, orphanTabProcesses, deferredAgentLeaves, agentUnder } = 
 const childProcess = createRequire(import.meta.url)("child_process");
 
 const SCRIPTS = "/Users/u/Library/Application Support/session-atlas/runtime/scripts";
+const TERMINAL_SCRIPTS = SCRIPTS.replace("/runtime/", "/terminal-runtime/");
 const tab = (script, instance = "claude-1") => `/bin/zsh -l -i -c exec '${script}/agent-resume-terminal.zsh' claude ${instance}`;
 const ROOT = (rest) => `/bin/sh -c { cat; kill -HUP 0; } | exec /usr/bin/script -q /dev/null "$@" atlas-pty /bin/sh -c stty x atlas-pty 73 257 ${rest}`;
 const OLD_ROOT = (rest) => `/bin/sh -c cat | exec /usr/bin/script -q /dev/null "$@" atlas-pty /bin/sh -c stty x atlas-pty 73 257 ${rest}`;
@@ -20,16 +21,16 @@ const OLD_ROOT = (rest) => `/bin/sh -c cat | exec /usr/bin/script -q /dev/null "
 describe("processes left by an Obsidian that is gone", () => {
   const ps = [
     `  100     1 ${OLD_ROOT(tab(SCRIPTS))}`,                       // a tree of an older version, orphaned
-    `  110     1 ${ROOT(tab(SCRIPTS, "claude-2"))}`,                // this version's, orphaned
+    `  110     1 ${ROOT(tab(TERMINAL_SCRIPTS, "claude-2"))}`,       // this version's, orphaned
     `  120   900 ${ROOT(tab(SCRIPTS, "claude-3"))}`,                // a tab of a running Obsidian
-    `  130     1 ${ROOT(tab("/tmp/other-install/runtime/scripts"))}`, // another install (a test Obsidian)
+    `  130     1 ${ROOT(tab("/tmp/other-install/terminal-runtime/scripts"))}`, // another install
     `  140     1 /usr/bin/script -q /dev/null /bin/sh -c stty x atlas-pty 73 257 ${tab(SCRIPTS, "claude-4")}`,
     `  150     1 /bin/sh -c sleep 5`,                                // anything else of launchd's
     `  160     1 ${ROOT("/bin/zsh -f")}`,                            // a plain shell tab: not an agent's
   ].join("\n");
 
   it("are the tops of this install's agent trees that launchd holds", () => {
-    assert.deepEqual(orphanTabProcesses(ps, SCRIPTS),
+    assert.deepEqual(orphanTabProcesses(ps, [SCRIPTS, TERMINAL_SCRIPTS]),
                      [{ pid: 100, group: true }, { pid: 110, group: true }, { pid: 140, group: false }]);
   });
 
@@ -41,7 +42,10 @@ describe("processes left by an Obsidian that is gone", () => {
       const realExec = childProcess.execFileSync;
       childProcess.execFileSync = () => ps;
       try {
-        const n = StartupMethods.prototype.endOrphanTabs.call({ runtimeDir: () => SCRIPTS.replace(/\/scripts$/, "") });
+        const n = StartupMethods.prototype.endOrphanTabs.call({
+          dataDir: () => SCRIPTS.replace(/\/runtime\/scripts$/, ""),
+          runtimeDir: () => SCRIPTS.replace(/\/scripts$/, ""),
+        });
         assert.equal(n, 3);
       } finally {
         childProcess.execFileSync = realExec;

@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import activity, config, prompt_queue
+from .agents import CLAUDE
 
 # The first user message after compaction is a summary of earlier context, not a human prompt.
 COMPACT_PREFIX = "This session is being continued from a previous conversation"
@@ -42,7 +43,7 @@ _TEXT_BLOCK = "text"
 class SessionFacts:
     session_id: str = ""
     source_path: str = ""
-    agent: str = "claude"         # which agent wrote the transcript
+    agent: str = CLAUDE         # which agent wrote the transcript
     spawned: bool = False         # started by another agent (a Codex subagent thread), not a human
     title: str | None = None
     title_source: str | None = None
@@ -104,7 +105,9 @@ class SessionFacts:
     # them with `forkedFrom`, every copied record keeps the source's id in `session_id`.
     forked_from: str | None = None
     copied_from: str | None = None
-    forked_at: str | None = None       # the last copied record: about when the copy was made
+    forked_at: str | None = None       # exact creation time, when the native format records it
+    copied_at: str | None = None       # approximate time from the last copied record
+    explicit: bool = False             # an explicitly created session can be interactive before its first turn
 
 
 TURN_FIELDS = ("user_text", "assistant_text", "commands", "paths", "summaries")
@@ -364,8 +367,8 @@ def _note_fork(facts: SessionFacts, rec: dict) -> None:
     if isinstance(source, str) and source and source != own and source != rec.get("sessionId", own):
         facts.copied_from, copied = source, True
     ts = rec.get("timestamp")
-    if copied and isinstance(ts, str) and ts > (facts.forked_at or ""):
-        facts.forked_at = ts
+    if copied and isinstance(ts, str) and ts > (facts.copied_at or ""):
+        facts.copied_at = ts
 
 
 def fork_source(facts: SessionFacts) -> str | None:
@@ -373,8 +376,12 @@ def fork_source(facts: SessionFacts) -> str | None:
     job and a "Resume with…" conversion copy records too, but they are continuations, not copies."""
     if facts.continued_from:
         return None
-    # Codex names its source in session_meta (codex_parse); copied records mean a copy only in Claude Code.
-    source = facts.forked_from or (facts.copied_from if facts.agent == "claude" else None)
+    source = facts.forked_from
+    if not source and facts.copied_from:
+        from . import agents
+
+        if agents.supports(facts.agent, "inferred_fork_parent"):
+            source = agents.operation(facts.agent, "inferred_fork_parent")(facts)
     return source if source and source != facts.session_id else None
 
 
@@ -399,7 +406,7 @@ def _handle_continued(facts: SessionFacts, rec: dict) -> None:
 # Parse state between passes: everything except texts. Only the last turn is kept,
 # since more replies will be appended to it; the others are already in the index.
 _STATE_SKIP = ("user_text", "assistant_text", "commands", "paths", "summaries", "subagent_text",
-               "activity")
+               "activity", "copied_at", "explicit")
 
 
 def facts_state(facts: SessionFacts) -> dict:
@@ -411,7 +418,8 @@ def facts_state(facts: SessionFacts) -> dict:
             value = value[-1:]
         elif name == "tickets":
             value = sorted(value)
-        out[name] = value
+        # Version 6 checkpoints called the last copied record's time "forked_at".
+        out[name] = facts.copied_at if name == "forked_at" else value
     out["turn_count"] = len(facts.turns)
     return out
 
@@ -425,6 +433,6 @@ def facts_from_state(state: dict) -> SessionFacts:
             value = set(value)
         elif name == "links":
             value = [tuple(x) for x in value]
-        setattr(facts, name, value)
+        setattr(facts, "copied_at" if name == "forked_at" else name, value)
     facts.turn_base = state.get("turn_base", 0) + max(0, state.get("turn_count", 0) - len(facts.turns))
     return facts

@@ -61,8 +61,8 @@ function vaultFile(app, full) {
 }
 
 /** The working folder of the agent running under a tab's process, from `ps` and `lsof`; null if none. */
-async function agentCwd(rootPid, exec = execFileText) {
-  const pid = agentPidUnder(await exec("/bin/ps", ["-A", "-o", "pid=,ppid=,command="]), rootPid);
+async function agentCwd(rootPid, exec = execFileText, kind, paths) {
+  const pid = agentPidUnder(await exec("/bin/ps", ["-A", "-o", "pid=,ppid=,command="]), rootPid, kind, paths);
   if (!pid) return null;
   const out = await exec("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"]);
   const line = out.split("\n").find((l) => l.startsWith("n/"));
@@ -92,7 +92,7 @@ class OpenPathMethods {
     const lookup = (async () => {
       let dir = null;
       try {
-        if (view.pty && !view.pty.exited) dir = await agentCwd(view.pty.pid, exec);
+        if (view.pty && !view.pty.exited) dir = await agentCwd(view.pty.pid, exec, view.state?.kind, view.pty.agentPaths);
       } catch { /* ps or lsof failed: the tab's folder */ }
       return dir || (view.state && view.state.cwd) || os.homedir();
     })();

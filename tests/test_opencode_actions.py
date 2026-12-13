@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import socket
 import sqlite3
@@ -17,7 +18,17 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from atlas import agent_opencode, cli, db, index, opencode_actions as actions, opencode_service, opencode_tabs, server
+from atlas import (
+    agent_opencode,
+    catchup,
+    cli,
+    db,
+    index,
+    opencode_actions as actions,
+    opencode_service,
+    opencode_tabs,
+    server,
+)
 
 REPO = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).parent / "fixtures/opencode"
@@ -37,7 +48,7 @@ def native(tmp_path, monkeypatch):
     cwd.mkdir()
     binary = tmp_path / "opencode"
     argv_file = tmp_path / "argv.json"
-    binary.write_text(f"#!{sys.executable}\nimport json, sys\n"
+    binary.write_text(f"#!{sys.executable} -I\nimport json, sys\n"
                       "import os\nassert 'OPENCODE_PASSWORD' not in os.environ\n"
                       "assert 'OPENCODE_SERVER_PASSWORD' not in os.environ\n"
                       "if sys.argv[1:] == ['--version']: print('opencode v2.3.2'); sys.exit(0)\n"
@@ -157,7 +168,7 @@ def native(tmp_path, monkeypatch):
         thread.start()
         try:
             def scan():
-                return index.index_all(conn, root=str(tmp_path / "claude"))
+                return index.index_all(conn, roots={"claude": str(tmp_path / "claude")})
 
             scan()
             yield SimpleNamespace(conn=conn, source=source, sid=session, child=child, empty=empty,
@@ -184,7 +195,11 @@ def test_open_code_zsh_argv_and_resume_refusal(native, tmp_path, monkeypatch):
     monkeypatch.setenv("OPENCODE_SERVER_PASSWORD", "fixture-alias")
     args_dir = tmp_path / "arguments"
     args_dir.mkdir()
-    (args_dir / "opencode").write_text("--model 'example/one two' --fixture '$(literal)'\n")
+    (args_dir / "opencode").write_text("--model 'example/one two' --agent '$(literal)' --port 4096\n")
+    (native.cwd / "atlas").mkdir()
+    (native.cwd / "atlas/__init__.py").write_text("raise RuntimeError('project atlas imported')")
+    (native.cwd / "json.py").write_text("raise RuntimeError('project json imported')")
+    monkeypatch.setenv("PYTHONPATH", str(native.cwd))
     monkeypatch.setenv("OBS_AGENT_TERMINAL_ARGS_DIR", str(args_dir))
     monkeypatch.setenv("OBS_AGENT_TERMINAL_STATE_DIR", str(tmp_path / "registry"))
     monkeypatch.setenv("OBS_AGENT_TERMINAL_NO_SHELL", "1")
@@ -193,8 +208,10 @@ def test_open_code_zsh_argv_and_resume_refusal(native, tmp_path, monkeypatch):
     argv = ["/bin/zsh", str(REPO / "obsidian-plugin/scripts/agent-resume-terminal.zsh"),
             "opencode", "opencode-fixture", "resume", native.sid]
     result = subprocess.run(argv, cwd=native.cwd, capture_output=True, text=True, timeout=10, check=False)
+    assert result.returncode == 0, (result.stdout, result.stderr)
     assert json.loads(native.argv_file.read_text()) == [str(native.cwd), "--session", native.sid,
-                                                       "--model", "example/one two", "--fixture", "$(literal)"]
+                                                       "--model", "example/one two", "--agent", "$(literal)",
+                                                       "--port", "4096"]
     assert "only-in-fixture-registration" not in result.stdout + result.stderr
     marker = opencode_tabs.tab_dir() / "opencode-fixture.exited"
     assert marker.read_text() == "b" * 32
@@ -317,12 +334,14 @@ def test_retry_after_atlas_drops_committed_fork_response(native, monkeypatch):
 
     body = {"session_id": native.sid, "request_id": TOKEN}
     with pytest.raises(BrokenPipeError):
-        server.Handler._opencode_fork(SimpleNamespace(_json=drop_response), native.conn, body)
+        server.card_routes.post_session(SimpleNamespace(_json=drop_response), native.conn,
+                                        "/api/opencode/fork", body, lambda: None)
     assert native.conn.execute("SELECT fork_id FROM opencode_fork_intents WHERE request_id=?",
                                (TOKEN,)).fetchone()["fork_id"] == FORK
-    monkeypatch.setattr(server, "catch_up", lambda **_: None)
+    monkeypatch.setattr(catchup, "catch_up", lambda **_: None)
     responses = []
-    server.Handler._opencode_fork(SimpleNamespace(_json=lambda *args: responses.append(args)), native.conn, body)
+    server.card_routes.post_session(SimpleNamespace(_json=lambda *args: responses.append(args)), native.conn,
+                                    "/api/session/fork", {**body, "kind": "opencode"}, lambda: None)
     assert responses[0][0] == 200
     assert responses[0][1]["session_id"] == FORK
     assert sum(method == "POST" and route.endswith("/fork") for method, route, _ in native.seen) == 1
@@ -363,6 +382,7 @@ def test_tracking_config_preserves_plugins_and_inline_options(tmp_path, monkeypa
     ]
     assert merged["plugins"][2]["package"] == package.as_uri()
     assert merged["plugins"][2]["options"]["last"] == FORK
+    assert merged["plugins"][2]["options"]["idPattern"] == opencode_tabs.agents.id_pattern("opencode")
     assert merged["tabs"]["mode"] == "off"
     assert merged["other"] == "keep"
     assert file.read_text() == original
@@ -391,8 +411,9 @@ def test_archive_handler_reads_the_database_before_returning(native, monkeypatch
 
     response = []
     respond = SimpleNamespace(_json=lambda status, data: response.append((status, data)))
-    monkeypatch.setattr(server, "catch_up", lambda **_kwargs: False)
-    server.Handler._opencode_archive(respond, native.conn, {"session_id": native.sid, "archived": True})
+    monkeypatch.setattr(catchup, "catch_up", lambda **_kwargs: False)
+    server.card_routes.post_session(respond, native.conn, "/api/opencode/archive",
+                                    {"session_id": native.sid, "archived": True}, lambda: None)
     assert response == [(200, {"archived": True})]
     assert native.conn.execute("SELECT archived FROM opencode_details WHERE session_id=?",
                                (native.sid,)).fetchone()[0] == 1
@@ -746,7 +767,8 @@ def test_passive_delete_checks_identity_and_activity_without_walking_children(na
     native.seen.clear()
     with file_probe(native.source):
         start = time.monotonic()
-        server.Handler._delete_preview(respond, native.conn, {"session_id": native.sid, "passive": True})
+        server.card_routes.post_session(respond, native.conn, "/api/session/delete-preview",
+                                        {"session_id": native.sid, "kind": "opencode", "passive": True}, lambda: None)
         elapsed = time.monotonic() - start
         assert response[0][0] == 200
         assert "running" in response[0][1]["disabled_reason"]
@@ -759,3 +781,140 @@ def test_passive_delete_checks_identity_and_activity_without_walking_children(na
         plan = actions.delete_preview(native.sid)
         assert len(plan["children"]) == 13
         assert len(seen) == 19  # Full-profile lsof, discovery and per-request peer checks.
+
+
+def test_open_code_exit_hint_and_verified_layout_restore(native, monkeypatch, capsys):
+    instance = "opencode-exit-hint"
+    package = REPO / "obsidian-plugin/opencode-tab"
+    attempt = "a" * 32
+    monkeypatch.setenv("OBS_AGENT_OPENCODE_ATTEMPT", attempt)
+    opencode_tabs.prepare(instance, "resume", native.sid, [], package)
+    file = opencode_tabs.tab_dir() / (instance + ".json")
+    monkeypatch.setattr(sys, "argv", ["opencode_tabs", "--exit-hint", instance, attempt])
+    assert opencode_tabs.main() == 0
+    assert capsys.readouterr().out == ""
+    _, argv, _ = opencode_tabs.prepare("opencode-new", "restore", "", [], package)
+    assert "--session" not in argv
+    _, argv, _ = opencode_tabs.prepare(instance, "restore", "", [], package)
+    assert argv[-2:] == ["--session", native.sid]
+    assert opencode_tabs.main() == 0
+    assert capsys.readouterr().out == ""
+
+    saved = json.loads(file.read_text())
+    route = file.with_name(f"{file.stem}.{saved['nonce']}.route")
+    route.write_text(json.dumps({"nonce": saved["nonce"], "pid": saved["pid"], "route": "session",
+                                 "current": native.sid, "last": native.sid, "at": 1}))
+    assert opencode_tabs.main() == 0
+    assert shlex.split(capsys.readouterr().out) == ["opencode", str(native.cwd), "--session", native.sid]
+    monkeypatch.setattr(sys, "argv", ["opencode_tabs", "--exit-hint", instance, "b" * 32])
+    assert opencode_tabs.main() == 0
+    assert capsys.readouterr().out == ""
+    _, argv, _ = opencode_tabs.prepare(instance, "restore", "", [], package)
+    assert argv[-2:] == ["--session", native.sid]
+
+
+def test_s6_tui_environment_is_stripped_before_service_and_only_reaches_exec(native, tmp_path, monkeypatch, capsys):
+    wrapper = tmp_path / "interactive wrapper"
+    wrapper.write_text("#!/bin/zsh\nexit 0\n")
+    wrapper.chmod(0o700)
+    secret = "test only\nwith = literal $characters"
+    monkeypatch.setenv("OBS_AGENT_TUI_BIN", str(wrapper))
+    monkeypatch.setenv("OBS_AGENT_TUI_ENV_FD", "1")
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(write_fd, "wb") as stream:
+        stream.write(f"PROVIDER_KEY\0{secret}\0PATH\0/fixture-only\0".encode())
+    read_environment = opencode_tabs.read_environment
+    monkeypatch.setattr(sys, "argv", ["opencode_tabs", "s6-wrapper", "resume", native.sid,
+                                    str(REPO / "obsidian-plugin/opencode-tab"), str(native.cwd)])
+    ensured = opencode_service.ensure
+    service_checks = []
+
+    def ensure():
+        assert not service_checks
+        service_checks.append(True)
+        assert "PROVIDER_KEY" not in os.environ and "OBS_AGENT_ENV_PROVIDER_KEY" not in os.environ
+        assert os.environ["PATH"] != "/fixture-only"
+        return ensured()
+
+    def read_at_exec(fd):
+        assert service_checks == [True] and fd == 3
+        return read_environment(read_fd)
+
+    class ReplacedProcess(Exception):
+        pass
+
+    def execute(binary, argv, env):
+        assert binary == str(wrapper) == argv[0]
+        assert argv[1:] == [str(native.cwd), "--session", native.sid]
+        assert env["PROVIDER_KEY"] == secret and env["PATH"] == "/fixture-only"
+        assert not any(key.startswith("OBS_AGENT_ENV_") for key in env)
+        assert opencode_tabs.INLINE in env
+        raise ReplacedProcess
+
+    monkeypatch.setattr(opencode_tabs.service, "ensure", ensure)
+    monkeypatch.setattr(opencode_tabs, "read_environment", read_at_exec)
+    monkeypatch.setattr(opencode_tabs.os, "chdir", lambda _: None)
+    monkeypatch.setattr(opencode_tabs.os, "execve", execute)
+    with pytest.raises(ReplacedProcess):
+        opencode_tabs.main()
+    assert service_checks == [True]
+    assert not native.argv_file.exists()
+    assert not any(secret in file.read_text() for file in opencode_tabs.tab_dir().glob("*.json"))
+    assert not any(secret in channel for channel in capsys.readouterr())
+
+
+def test_s6_changed_folder_refuses_tui_and_keeps_running_service(native, tmp_path):
+    from atlas import config
+    from tests.conftest import write_config
+
+    target = tmp_path / "alternate"
+    target.mkdir()
+    shutil.copyfile(native.source, target / "opencode.db")
+    write_config(Path(config.path()).parent, {"agents": {"opencode": {"home": str(target)}}})
+    before = opencode_service.discover()
+    with pytest.raises(opencode_service.ServiceError, match="different database"):
+        opencode_tabs.prepare("s6-profile", "new", "", [], REPO / "obsidian-plugin/opencode-tab",
+                             cwd=str(native.cwd))
+    after = opencode_service.discover()
+    assert before.registration == after.registration
+    assert native.switches.database == str(native.source)
+    assert not (opencode_tabs.tab_dir() / "s6-profile.json").exists()
+
+
+def test_s6_opencode_login_shell_reads_launch_file_before_tui(native, tmp_path, monkeypatch):
+    value = "synthetic credential\nquotes = literal $characters"
+    private = tmp_path / "agent-launch-1a2b3c"
+    private.mkdir(mode=0o700)
+    file = private / "env"
+    file.write_bytes(f"PROVIDER_KEY\0{value}\0".encode())
+    file.chmod(0o600)
+    rc = tmp_path / "dotfiles"
+    rc.mkdir()
+    (rc / ".zshrc").write_text('/usr/bin/env > "$RC_ENV"\n(/usr/bin/env > "$RC_CHILD") &\nwait\n')
+    capture = tmp_path / "tui-env"
+    wrapper = tmp_path / "interactive wrapper"
+    wrapper.write_text("#!/bin/zsh\n"
+                       'printf "%s\\0%s\\0%s" "$PROVIDER_KEY" "$OPENCODE_CLI_CONFIG_CONTENT" '
+                       '"${OBS_AGENT_ENV_FILE-unset}" > "$TUI_ENV"\n'
+                       'exec "$ATLAS_OPENCODE_BIN" "$@"\n')
+    wrapper.chmod(0o700)
+    monkeypatch.setenv("ZDOTDIR", str(rc))
+    monkeypatch.setenv("RC_ENV", str(rc / "env"))
+    monkeypatch.setenv("RC_CHILD", str(rc / "child"))
+    monkeypatch.setenv("TUI_ENV", str(capture))
+    monkeypatch.setenv("OBS_AGENT_TERMINAL_NO_SHELL", "1")
+    monkeypatch.setenv("OBS_AGENT_TERMINAL_STATE_DIR", str(tmp_path / "registry"))
+    monkeypatch.setenv("OBS_AGENT_ATLAS_PYTHON", sys.executable)
+    monkeypatch.setenv("OBS_AGENT_ENV_FILE", str(file))
+    monkeypatch.setenv("OBS_AGENT_RESOLVED_BIN", str(wrapper))
+    launcher = REPO / "obsidian-plugin/scripts/agent-resume-terminal.zsh"
+    result = subprocess.run(["/bin/zsh", "-lic", 'exec "$@"', "--", str(launcher),
+                             "opencode", "opencode-private", "resume", native.sid],
+                            cwd=native.cwd, check=True, capture_output=True, text=True, timeout=10)
+    assert json.loads(native.argv_file.read_text()) == [str(native.cwd), "--session", native.sid]
+    secret, tracking, carrier = capture.read_text().split("\0")
+    assert secret == value and carrier == "unset"
+    assert any("atlas" in str(plugin) for plugin in json.loads(tracking)["plugins"])
+    assert not file.exists()
+    for observed in ((rc / "env").read_text(), (rc / "child").read_text(), result.stdout, result.stderr):
+        assert "PROVIDER_KEY" not in observed and value not in observed

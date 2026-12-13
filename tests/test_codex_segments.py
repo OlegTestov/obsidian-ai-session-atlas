@@ -28,6 +28,7 @@ from atlas import (
     delete,
     feed,
     index,
+    live_processes,
     relocate,
 )
 from tests.conftest import cx, cx_agent, cx_meta, cx_tokens, cx_user, write_codex_state
@@ -89,7 +90,7 @@ def test_segment_live_card_keeps_the_human_thread(atlas_env, codex_home, claude_
     assert codex_procs.rollouts_for(t, run=fake, fresh=True) == {101: human}
     card, = _cards(atlas_env, claude_dir, t, fake)
     assert (card["session_id"], card["title"], card.get("pending")) == (TID, "Thread title", None)
-    assert feed.feed_page(human)["turns"][0]["prompt"] == "human"
+    assert feed.feed_page(human, agent="codex")["turns"][0]["prompt"] == "human"
 
 
 def test_only_suffixed_subagents_follow_root_or_stay_pending(atlas_env, claude_dir, rollout):
@@ -112,19 +113,20 @@ def test_segment_lineage_pagination_deduplication_and_tail(rollout):
     rollout(*prefix[1:], *turn("excluded", 3))
     head = rollout(*turn("duplicate new", 4, "duplicate"), *turn("latest", 5),
                    segment=A, history=base_ref(TID, size(prefix) + 2))
-    last = feed.feed_page(head, turns=1, with_events=True, full_text=True)
+    last = feed.feed_page(head, turns=1, with_events=True, full_text=True, agent="codex")
     assert [t["prompt"] for t in last["turns"]] == ["latest"] and last["has_more"]
-    mid = feed.feed_page(head, turns=1, before_id=last["turns"][0]["id"])
+    mid = feed.feed_page(head, turns=1, before_id=last["turns"][0]["id"], agent="codex")
     assert [t["prompt"] for t in mid["turns"]] == ["duplicate new"] and mid["has_more"]
-    first = feed.feed_page(head, before_id=mid["turns"][0]["id"])
+    first = feed.feed_page(head, before_id=mid["turns"][0]["id"], agent="codex")
     assert [t["prompt"] for t in first["turns"]] == ["old"] and not first["has_more"]
     for cursor in ({"since_id": first["turns"][0]["id"]}, {"since": first["turns"][0]["prompt_at"]}):
-        assert [t["prompt"] for t in feed.feed_page(head, **cursor)["turns"]] == [
+        assert [t["prompt"] for t in feed.feed_page(head, **cursor, agent="codex")["turns"]] == [
             "old", "duplicate new", "latest"]
-    assert [t["prompt"] for t in feed.feed_page(head, before=mid["turns"][0]["prompt_at"])["turns"]] == ["old"]
+    earlier = feed.feed_page(head, before=mid["turns"][0]["prompt_at"], agent="codex")
+    assert [t["prompt"] for t in earlier["turns"]] == ["old"]
     empty = rollout(segment=B, history=base_ref(TID, size(prefix[:6])))
     assert codex_tail.read(empty)["reply"] == "reply old"
-    assert active.last_messages(empty)["last_at"] == "2026-09-01T10:01:03Z"
+    assert codex_tail.read(empty)["last_at"] == "2026-09-01T10:01:03Z"
     assert [i["text"] for i in convert_read.read_codex(head, TID).items if i["role"] == "user"] == [
         "old", "duplicate new", "latest"]
 
@@ -136,20 +138,20 @@ def test_nested_lineage_with_archived_ancestor_and_missing_reference(rollout):
                   history=base_ref(TID, os.path.getsize(root) + 100))
     first = Path(mid).read_bytes().splitlines(keepends=True)[0]
     head = rollout(*turn("head", 4), segment=B, history=base_ref(A, len(first) + size(retained)))
-    page = feed.feed_page(head, turns=1)
-    middle = feed.feed_page(head, turns=1, before_id=page["turns"][0]["id"])
-    older = feed.feed_page(head, turns=1, before_id=middle["turns"][0]["id"])
+    page = feed.feed_page(head, turns=1, agent="codex")
+    middle = feed.feed_page(head, turns=1, before_id=page["turns"][0]["id"], agent="codex")
+    older = feed.feed_page(head, turns=1, before_id=middle["turns"][0]["id"], agent="codex")
     assert [x["turns"][0]["prompt"] for x in (older, middle, page)] == ["root", "retained", "head"]
     assert not older["has_more"]
     os.remove(root)
-    assert [t["prompt"] for t in feed.feed_page(head)["turns"]] == ["retained", "head"]
+    assert [t["prompt"] for t in feed.feed_page(head, agent="codex")["turns"]] == ["retained", "head"]
 
 
 def test_cycle_stops_at_the_first_repeated_physical_rollout(rollout):
     head = rollout(*turn("head", 1), segment=A, history=base_ref(B, 10000))
     prior = rollout(*turn("ancestor", 2), segment=B, history=base_ref(A, 10000))
     assert [part.path for part in codex_rollouts.lineage(head)] == [prior, head]
-    assert [t["prompt"] for t in feed.feed_page(head)["turns"]] == ["ancestor", "head"]
+    assert [t["prompt"] for t in feed.feed_page(head, agent="codex")["turns"]] == ["ancestor", "head"]
 
 
 def test_skills_in_an_ancestor_are_available_after_revert(codex_home, rollout):
@@ -178,7 +180,7 @@ def test_selected_sqlite_rollout_and_live_writer_precedence(atlas_env, codex_hom
         assert codex_procs.find_rollout(TID) == old
         t = table((101, CODEX))
         assert codex_procs.rollouts_for(t, run=FakeLsof({101: [new]}), fresh=True) == {101: new}
-        assert active.live_transcript(_conn(atlas_env), TID) == new
+        assert active.live_transcript(_conn(atlas_env), TID, agent="codex") == new
         writer.execute("UPDATE threads SET rollout_path=? WHERE id=?", (base, TID))
         writer.commit()
         assert codex_procs.find_rollout(TID) == base
@@ -217,7 +219,7 @@ def test_index_groups_siblings_migrates_source_and_delete_covers_archive(atlas_e
         answers, = conn.execute("SELECT COUNT(*) FROM activity WHERE session_id=? AND kind=?",
                                 (TID, activity.ANSWER)).fetchone()
         assert answers == 5
-    monkeypatch.setattr(active, "process_table", lambda: {})
+    monkeypatch.setattr(live_processes, "process_table", lambda: {})
     result = delete.delete_session(conn, TID)
     assert result["removed"] == 4
     assert not any(Path(p).exists() for p in (original, archived, head, sub))
@@ -304,7 +306,7 @@ def test_index_prefers_one_live_physical_copy_even_if_sqlite_points_to_the_archi
 def test_same_inode_rewrite_invalidates_history_meta(rollout):
     base = rollout(*turn("before repair", 1))
     head = rollout(*turn("segment", 2), segment=A, history=base_ref(TID, os.path.getsize(base)))
-    assert [t["prompt"] for t in feed.feed_page(head)["turns"]] == ["before repair", "segment"]
+    assert [t["prompt"] for t in feed.feed_page(head, agent="codex")["turns"]] == ["before repair", "segment"]
     old = os.stat(head)
     raw = Path(head).read_bytes()
     repaired = raw.replace(str(os.path.getsize(base)).encode(), b"0", 1)
@@ -312,7 +314,7 @@ def test_same_inode_rewrite_invalidates_history_meta(rollout):
     Path(head).write_bytes(repaired)
     os.utime(head, ns=(old.st_atime_ns, old.st_mtime_ns))
     assert os.stat(head).st_ino == old.st_ino
-    assert [t["prompt"] for t in feed.feed_page(head)["turns"]] == ["segment"]
+    assert [t["prompt"] for t in feed.feed_page(head, agent="codex")["turns"]] == ["segment"]
 
 
 def test_tail_cache_does_not_reread_oversized_partial_line(rollout, monkeypatch):
@@ -368,7 +370,7 @@ def large_lineage(rollout):
 
 def test_segmented_refresh_reuses_the_same_ancestor_after_head_appends(large_lineage, monkeypatch):
     base, head, _ = large_lineage
-    cursor = feed.feed_page(head)["turns"][-1]["id"]
+    cursor = feed.feed_page(head, agent="codex")["turns"][-1]["id"]
     assert codex_feed.session_files(head)["files"][0]["path"] == "old.txt"
     with open(head, "a", encoding="utf-8") as out:
         out.writelines(turn("appended", 59))
@@ -381,8 +383,8 @@ def test_segmented_refresh_reuses_the_same_ancestor_after_head_appends(large_lin
         return real_lines(part)
 
     monkeypatch.setattr(codex_rollouts, "lines", observe)
-    assert [t["prompt"] for t in feed.feed_page(head, since_id=cursor)["turns"]] == ["head", "appended"]
-    assert feed.feed_page(head, with_events=True)["turns"][-1]["prompt"] == "appended"
+    assert [t["prompt"] for t in feed.feed_page(head, since_id=cursor, agent="codex")["turns"]] == ["head", "appended"]
+    assert feed.feed_page(head, with_events=True, agent="codex")["turns"][-1]["prompt"] == "appended"
     assert codex_feed.session_files(head)["files"][0]["path"] == "old.txt"
     assert scanned == []
 
@@ -392,9 +394,9 @@ def test_warm_segmented_feed_within_twice_conventional_file(large_lineage, refre
     _, head, conventional = large_lineage
 
     def request_for(path):
-        cursor = feed.feed_page(path)["turns"][-1]["id"]
+        cursor = feed.feed_page(path, agent="codex")["turns"][-1]["id"]
         params = {"since_id": cursor} if refresh == "since_id" else {}
-        return lambda: feed.feed_page(path, **params)
+        return lambda: feed.feed_page(path, **params, agent="codex")
 
     segmented, single = request_for(head), request_for(conventional)
     got, expected = segmented(), single()
@@ -488,48 +490,48 @@ def test_complete_physical_copy_is_used_by_index_and_lineage(atlas_env, rollout)
 
 def test_conventional_cursor_survives_the_first_segment(rollout):
     base = rollout(*turn("earlier", 1), *turn("retained", 2))
-    cursor = feed.feed_page(base)["turns"][-1]["id"]
+    cursor = feed.feed_page(base, agent="codex")["turns"][-1]["id"]
     head = rollout(*turn("segment", 3), segment=A, history=base_ref(TID, os.path.getsize(base)))
-    assert [t["prompt"] for t in feed.feed_page(head, before_id=cursor)["turns"]] == ["earlier"]
-    after = feed.feed_page(head, since_id=cursor)
+    assert [t["prompt"] for t in feed.feed_page(head, before_id=cursor, agent="codex")["turns"]] == ["earlier"]
+    after = feed.feed_page(head, since_id=cursor, agent="codex")
     assert not after.get("reset")
     retained = after["turns"][0]
     assert (retained["prompt"], retained["id"]) == ("retained", cursor)
-    page = feed.feed_page(head, before_id="missing", before=retained["prompt_at"])
+    page = feed.feed_page(head, before_id="missing", before=retained["prompt_at"], agent="codex")
     assert [t["prompt"] for t in page["turns"]] == ["earlier"]
 
 
 def test_feed_distinguishes_a_changed_history_from_a_missing_cursor(rollout):
     kept = turn("kept", 1)
     base = rollout(*kept, *turn("reverted", 2), *turn("previous latest", 3))
-    page = feed.feed_page(base, turns=1)
+    page = feed.feed_page(base, turns=1, agent="codex")
     history = page.get("history")
     assert history
     cursor = page["turns"][0]["id"]
-    older = feed.feed_page(base, turns=1, before_id=cursor, history=history)
+    older = feed.feed_page(base, turns=1, before_id=cursor, history=history, agent="codex")
     assert older["history"] == history
 
     with open(base, "a") as fh:
         fh.writelines(turn("appended", 4))
-    append = feed.feed_page(base, since_id=cursor, history=history)
+    append = feed.feed_page(base, since_id=cursor, history=history, agent="codex")
     assert not append.get("history_changed")
     assert [t["prompt"] for t in append["turns"]] == ["previous latest", "appended"]
-    missing = feed.feed_page(base, since_id="missing", history=append["history"])
+    missing = feed.feed_page(base, since_id="missing", history=append["history"], agent="codex")
     assert missing["reset"] is True and not missing.get("history_changed")
 
     cutoff = size([cx_meta(TID), *kept])
-    retained = feed.feed_page(base)["turns"][0]["id"]
+    retained = feed.feed_page(base, agent="codex")["turns"][0]["id"]
     reasoning = cx("response_item", {"type": "reasoning", "summary": "x" * os.path.getsize(base)})
     head = rollout(*turn("replacement", 5), reasoning, segment=A, history=base_ref(TID, cutoff))
     for anchor in ({"since_id": cursor}, {"before_id": cursor}, {"since_id": retained}):
-        rewound = feed.feed_page(head, turns=1, history=append["history"], **anchor)
+        rewound = feed.feed_page(head, turns=1, history=append["history"], **anchor, agent="codex")
         assert rewound["history_changed"] is True and rewound["has_more"] is True
         assert [t["prompt"] for t in rewound["turns"]] == ["replacement"]
-        older = feed.feed_page(head, before_id=rewound["turns"][0]["id"], history=rewound["history"])
+        older = feed.feed_page(head, before_id=rewound["turns"][0]["id"], history=rewound["history"], agent="codex")
         assert [t["prompt"] for t in older["turns"]] == ["kept"]
 
     os.truncate(base, cutoff)
-    shortened = feed.feed_page(base, since_id=cursor, history=append["history"])
+    shortened = feed.feed_page(base, since_id=cursor, history=append["history"], agent="codex")
     assert shortened["history_changed"] is True
     assert [t["prompt"] for t in shortened["turns"]] == ["kept"]
 
@@ -537,11 +539,12 @@ def test_feed_distinguishes_a_changed_history_from_a_missing_cursor(rollout):
 def test_active_feed_round_trips_codex_history(rollout, live_server, monkeypatch):
     kept = turn("kept", 1)
     selected = rollout(*kept, *turn("reverted", 2))
-    monkeypatch.setattr(active, "live_transcript", lambda *_: selected)
+    monkeypatch.setattr(active, "live_transcript", lambda *_, **_options: selected)
     base, _ = live_server
 
     def page(**params):
-        with urllib.request.urlopen(f"{base}/api/active/feed/{TID}?{urlencode(params)}", timeout=5) as response:
+        with urllib.request.urlopen(f"{base}/api/active/feed/{TID}?agent=codex&{urlencode(params)}",
+                                    timeout=5) as response:
             return json.load(response)
 
     first = page(view="turns")
@@ -556,7 +559,7 @@ def test_equal_size_ctime_repairs_invalidate_meta_and_projection(rollout):
     base = rollout(*lines, *turn("tail", 2))
     cutoff = size([cx_meta(TID), *lines])
     head = rollout(*turn("head", 3), segment=A, history=base_ref(TID, cutoff))
-    before = feed.feed_page(head)
+    before = feed.feed_page(head, agent="codex")
     assert before["turns"][0]["prompt"] == "first version"
 
     def repair(path, old, new):
@@ -567,9 +570,9 @@ def test_equal_size_ctime_repairs_invalidate_meta_and_projection(rollout):
         assert os.stat(path).st_size == stat.st_size
 
     repair(base, b"first version", b"fixed version")
-    assert feed.feed_page(head)["turns"][0]["prompt"] == "fixed version"
+    assert feed.feed_page(head, agent="codex")["turns"][0]["prompt"] == "fixed version"
     repair(head, str(cutoff).encode(), str(os.path.getsize(base)).encode())
-    assert "tail" in [t["prompt"] for t in feed.feed_page(head)["turns"]]
+    assert "tail" in [t["prompt"] for t in feed.feed_page(head, agent="codex")["turns"]]
 
 
 def test_tail_read_error_does_not_skip_or_cache_readable_ancestors(rollout, monkeypatch):

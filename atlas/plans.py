@@ -11,7 +11,6 @@ import re
 
 from . import paths
 
-PLANS_DIR = os.path.join(paths.claude_dir(), "plans")
 NAME = re.compile(r"[\w.-]+\.md")
 SLUG = re.compile(rb'"slug"\s*:\s*"([\w.-]+)"')
 TAIL = 512 * 1024
@@ -32,7 +31,7 @@ def _slug(transcript: str) -> str | None:
 def plan_text(transcript: str | None, screen_path: str | None = None,
               plans_dir: str | None = None) -> dict | None:
     """{name, text, truncated} or None. The on-screen name goes first: it is the plan in the dialog."""
-    folder = plans_dir or PLANS_DIR
+    folder = plans_dir or os.path.join(paths.claude_dir(), "plans")
     names = []
     if screen_path:
         name = os.path.basename(screen_path)

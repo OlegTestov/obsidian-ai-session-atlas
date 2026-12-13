@@ -1,0 +1,263 @@
+[
+  {
+    "id": "claude",
+    "label": "Claude Code",
+    "short": "Claude",
+    "mailPrefix": "c",
+    "mailCodec": "uuid",
+    "mailDelivery": "terminal",
+    "ai_backend": "claude-cli",
+    "idPattern": "uuid",
+    "page": {
+      "costDetails": "recorded",
+      "commandArguments": "aliases",
+      "renameNotice": "card.renameNote",
+      "chatOption": true,
+      "defaultLaunch": true,
+      "legacyFilter": true,
+      "modelLabel": "compact"
+    },
+    "launch": {
+      "modes": [
+        "new",
+        "resume",
+        "fork",
+        "attach"
+      ],
+      "preassignedId": true,
+      "prompt": "argv",
+      "command": [
+        "claude"
+      ],
+      "jobIdPattern": "^[0-9a-f]{8}$",
+      "reserved": {
+        "long": [
+          "--resume",
+          "--continue",
+          "--session-id",
+          "--fork-session",
+          "--print",
+          "--resume-session-at",
+          "--from-pr",
+          "--teleport",
+          "--remote",
+          "--tmux",
+          "--worktree",
+          "--bg",
+          "--help",
+          "--version",
+          "--input-format",
+          "--output-format"
+        ],
+        "shortReserved": "rcptwhv",
+        "shortValues": "drw",
+        "shortKnown": "q",
+        "subcommands": [
+          "attach",
+          "auth",
+          "doctor",
+          "install",
+          "mcp",
+          "plugin",
+          "setup-token",
+          "update"
+        ]
+      }
+    },
+    "capabilities": {
+      "rename": true,
+      "delete": true,
+      "fork": true,
+      "convertFrom": true,
+      "convertTo": true,
+      "handoff": true,
+      "move": true,
+      "plan": true,
+      "multiQuestion": true,
+      "commands": "terminal",
+      "liveSource": "tab",
+      "limits": true,
+      "cost": "table",
+      "serviceControls": false,
+      "serviceResume": false,
+      "terminalReply": true,
+      "terminalAnswer": true,
+      "terminalStop": true,
+      "screenStatus": false,
+      "backgroundJobs": true,
+      "limitsStatusline": true,
+      "archive": false
+    }
+  },
+  {
+    "id": "codex",
+    "label": "Codex",
+    "short": "Codex",
+    "mailPrefix": "x",
+    "mailCodec": "uuid",
+    "mailDelivery": "terminal",
+    "ai_backend": "codex-cli",
+    "idPattern": "uuid",
+    "page": {
+      "costDetails": "estimate",
+      "commandArguments": "models",
+      "legacyFilter": true,
+      "modelLabel": "compact",
+      "renameNotice": "card.renameNoteCodex"
+    },
+    "launch": {
+      "modes": [
+        "new",
+        "resume",
+        "fork"
+      ],
+      "preassignedId": false,
+      "prompt": "argv",
+      "command": [
+        "codex"
+      ],
+      "reserved": {
+        "long": [
+          "--cd",
+          "--last",
+          "--all",
+          "--remote",
+          "--remote-auth-token-env",
+          "--help",
+          "--version"
+        ],
+        "shortReserved": "ChV",
+        "shortValues": "mpsaiCc",
+        "shortKnown": "q",
+        "keyed": {
+          "flags": [
+            "-c",
+            "--config"
+          ],
+          "protectedKey": "^[ \t]*(mcp_servers|'mcp_servers'|\"mcp_servers\")[ \t]*($|\\.[ \t]*(agent-mail|'agent-mail'|\"agent-mail\")[ \t]*(\\.|$))"
+        },
+        "subcommands": [
+          "app-server",
+          "apply",
+          "completion",
+          "exec",
+          "fork",
+          "login",
+          "logout",
+          "mcp",
+          "mcp-server",
+          "resume",
+          "review",
+          "sandbox"
+        ]
+      }
+    },
+    "capabilities": {
+      "rename": true,
+      "delete": true,
+      "fork": true,
+      "convertFrom": true,
+      "convertTo": true,
+      "handoff": true,
+      "move": true,
+      "plan": false,
+      "multiQuestion": false,
+      "commands": "terminal",
+      "liveSource": "tab",
+      "limits": true,
+      "cost": "table",
+      "serviceControls": false,
+      "serviceResume": false,
+      "terminalReply": true,
+      "terminalAnswer": true,
+      "terminalStop": true,
+      "screenStatus": true,
+      "backgroundJobs": false,
+      "limitsStatusline": false,
+      "archive": false
+    }
+  },
+  {
+    "id": "opencode",
+    "closedCatalog": false,
+    "label": "OpenCode",
+    "short": "OpenCode",
+    "mailPrefix": "o",
+    "mailCodec": "lower",
+    "mailDelivery": "service",
+    "mailPattern": "^ses_[A-Za-z0-9]{20,}$",
+    "idPattern": "^ses_[A-Za-z0-9]{26}$",
+    "page": {
+      "costDetails": "reported",
+      "availabilityKey": "opencode_available",
+      "renameNotice": "opencode.renameNote"
+    },
+    "launch": {
+      "modes": [
+        "new",
+        "resume"
+      ],
+      "preassignedId": false,
+      "prompt": "composer",
+      "command": [
+        "opencode",
+        "opencode2"
+      ],
+      "reserved": {
+        "long": [
+          "--session",
+          "--continue",
+          "--fork",
+          "--server",
+          "--standalone",
+          "--prompt",
+          "--help",
+          "--version"
+        ],
+        "shortReserved": "schv",
+        "shortValues": "ms",
+        "shortKnown": "q",
+        "subcommands": [
+          "agent",
+          "attach",
+          "auth",
+          "db",
+          "export",
+          "import",
+          "mcp",
+          "models",
+          "run",
+          "serve",
+          "session",
+          "stats",
+          "upgrade",
+          "web"
+        ]
+      }
+    },
+    "capabilities": {
+      "rename": true,
+      "delete": true,
+      "fork": true,
+      "convertFrom": false,
+      "convertTo": false,
+      "handoff": false,
+      "move": false,
+      "plan": false,
+      "multiQuestion": true,
+      "commands": "service",
+      "liveSource": "service",
+      "limits": false,
+      "cost": "reported",
+      "serviceControls": true,
+      "serviceResume": true,
+      "terminalReply": false,
+      "terminalAnswer": false,
+      "terminalStop": false,
+      "screenStatus": false,
+      "backgroundJobs": false,
+      "limitsStatusline": false,
+      "archive": true
+    }
+  }
+]

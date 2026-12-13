@@ -160,22 +160,27 @@ def _verdict(data: dict) -> dict:
             "confidence": confidence}
 
 
+def source_kinds():
+    return tuple(kind for kind in agents.all() if agents.supports(kind, "parse_session"))
+
+
 def pending(conn: sqlite3.Connection, include_automation: bool = False) -> list[str]:
     """Sessions without a fresh classification. Sensitive ones never go to an external model."""
-    sql = """
+    kinds = source_kinds()
+    sql = f"""
         SELECT s.session_id FROM sessions s
         LEFT JOIN classification c
           ON c.session_id = s.session_id
          AND c.content_hash = s.content_hash
          AND c.classifier_version = ?
-        WHERE c.session_id IS NULL AND s.agent <> 'opencode'
+        WHERE c.session_id IS NULL AND s.agent IN ({','.join('?' for _ in kinds)})
           AND COALESCE((SELECT sensitivity FROM user_overrides u WHERE u.session_id = s.session_id),
                        s.sensitivity_rule) != 'sensitive'
     """
     if not include_automation:
         sql += " AND s.session_kind = 'interactive'"
     sql += " ORDER BY s.last_activity_at DESC"
-    return [r["session_id"] for r in conn.execute(sql, (CLASSIFIER_VERSION,))]
+    return [r["session_id"] for r in conn.execute(sql, (CLASSIFIER_VERSION, *kinds))]
 
 
 def _store(conn: sqlite3.Connection, session_id: str, verdict: dict, content_hash: str,

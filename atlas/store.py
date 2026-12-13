@@ -12,8 +12,9 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 
-from . import actions, activity, agents, resolve, search_rows
-from .parse import SessionFacts, facts_state, fork_source
+from . import activity, agents, resolve, search_rows
+from .catalog_contract import SourceRef
+from .parse import TURN_FIELDS, SessionFacts, facts_state, fork_source
 
 META_TURN = -2        # title, tickets, paths from file history
 SUBAGENT_TURN = -1    # subagent texts: change only together with their files
@@ -63,10 +64,9 @@ def _write_fork(conn, session_id: str, st, facts: SessionFacts) -> None:
     if source:
         # When the copy was made is set once: the copy's own records can keep the source's id for
         # days (/branch), so their last timestamp moves on with every reply. A Codex copy says when.
-        made = facts.forked_at if facts.agent in (agents.CODEX, agents.OPENCODE) else None
         conn.execute("INSERT INTO session_forks VALUES (?,?,?) "
                      "ON CONFLICT(session_id) DO UPDATE SET parent_id=excluded.parent_id",
-                     (session_id, source, made or _created(st) or facts.forked_at))
+                     (session_id, source, facts.forked_at or _created(st) or facts.copied_at))
     else:
         conn.execute("DELETE FROM session_forks WHERE session_id=?", (session_id,))
 
@@ -80,7 +80,7 @@ def _write_meta(conn, session_id: str, path: str, st, sig: str, facts: SessionFa
         facts.cwds, [r for _, r in resolved_files])
     kind = resolve.session_kind(facts.entrypoint, facts.human_turns, facts.spawned,
                                 continued=bool(facts.continued_from and facts.last_activity_at))
-    if facts.agent == agents.OPENCODE and not facts.spawned:
+    if facts.explicit and not facts.spawned:
         kind = "interactive"  # An explicitly created OpenCode session may still be empty.
     title, title_source = resolve.fallback_title(
         facts.title, [facts.first_user_text] if facts.first_user_text else [], facts.last_prompt,
@@ -159,7 +159,7 @@ def _write_turns(conn, session_id: str, facts: SessionFacts) -> None:
     search_rows.delete(conn, session_id, first=first)
     for k, turn in enumerate(facts.turns):
         number = first + k
-        _insert_row(conn, session_id, number, **{name: "\n".join(turn[name]) for name in turn})
+        _insert_row(conn, session_id, number, **{name: "\n".join(turn[name]) for name in TURN_FIELDS if name in turn})
         blob = "\n".join(turn["paths"] + turn["commands"])
         if blob:
             _insert_paths(conn, session_id, number, blob)
@@ -242,31 +242,38 @@ def _write_subagent_row(conn, session_id: str, facts: SessionFacts, sub_commands
 
 
 def store_full(conn, path: str, st, sig: str, subagents: list[str], sub_sig: str | None, *,
-               agent: str = agents.CLAUDE, protected=()) -> str | None:
-    ref = agents.SourceRef(agent, path)
-    facts, subs = agents.adapter(ref.agent).read(ref, conn=conn, subagents=subagents)
+               agent: str, protected=(), **read_kwargs) -> str | None:
+    ref = SourceRef(agent, path)
+    facts, subs = agents.adapter(ref.agent).read(ref, conn=conn, subagents=subagents, **read_kwargs)
+    if facts.agent != agent:
+        raise ValueError(f"Adapter {agent!r} returned facts for {facts.agent!r}")
     session_id = facts.session_id
     if session_id in protected:
         return None
     _converted(conn, session_id, facts)
-    return store_snapshot(conn, path, st, sig, facts, subs, sub_sig=sub_sig)
+    saved = store_snapshot(conn, path, st, sig, facts, subs, sub_sig=sub_sig)
+    if saved and agents.supports(agent, "after_store"):
+        agents.operation(agent, "after_store")(conn, facts)
+    return saved
 
 
-def store_snapshot(conn, path, st, sig, facts, subs, *, sub_sig=None) -> str:
+def store_snapshot(conn, path, st, sig, facts, subs, *, sub_sig=None) -> str | None:
     """Persist the common projection of a complete file or database session."""
     session_id = facts.session_id
-    if facts.agent == agents.OPENCODE:
+    if agents.collision(conn, session_id, facts.agent):
+        return None
+    reported = agents.cost_mode(facts.agent) == "reported"
+    if reported:
         subs = list(subs)
         resolved = list(dict.fromkeys(pair for group in [facts, *subs] for pair in _resolved(group)))
     sub_commands, sub_paths, sub_rows = _merge_subagents(facts, subs)
-    if facts.agent == agents.OPENCODE:
+    if reported:
         prices = [item["cost"] for item in sub_rows.values() if item["cost"] is not None]
         if prices:
             facts.cost_usd = (facts.cost_usd or 0) + sum(prices)
     else:
         resolved = _resolved(facts)
-    op = "opencode" if facts.agent == agents.OPENCODE else "snapshot"
-    with search_rows.writing(conn, op=op, session_id=session_id):
+    with search_rows.writing(conn, op=facts.agent if reported else "snapshot", session_id=session_id):
         purge(conn, session_id)
         activity.store(conn, session_id, facts.activity)
         activity.store(conn, session_id, sub_rows, sub=True)
@@ -280,31 +287,17 @@ def store_snapshot(conn, path, st, sig, facts, subs, *, sub_sig=None) -> str:
         return session_id
 
 
-def store_codex(conn, path: str, st, sig: str, title: str | None = None,
-                subagents: list[str] | None = None, *, rollouts=()) -> str:
-    """Store one thread, including all of its segments and subagents."""
-    ref = agents.SourceRef(agents.CODEX, path)
-    facts, subs = agents.adapter(ref.agent).read(ref, conn=conn, title=title,
-                                                subagents=subagents or [], rollouts=rollouts)
-    session_id = facts.session_id
-    _converted(conn, session_id, facts)
-    if not session_id:
-        raise ValueError("no thread id in the rollout name or its session_meta")
-    store_snapshot(conn, path, st, sig, facts, subs)
-    # "Continue fresh" for Codex: the thread's id is known only now (atlas/actions.py).
-    actions.link_codex_launch(conn, session_id, facts.first_user_text)
-    return session_id
-
-
 def store_tail(conn, path: str, st, sig: str, sub_sig: str) -> bool:
     """Reads the appended part. False means resuming is impossible and a full pass is needed."""
     session_id = os.path.splitext(os.path.basename(path))[0]
+    if agents.collision(conn, session_id, agents.CLAUDE):
+        return False
     row = conn.execute("SELECT * FROM parse_state WHERE session_id=?", (session_id,)).fetchone()
     if row is None or row["version"] != STATE_VERSION or row["path"] != path \
             or row["inode"] != st.st_ino or row["offset"] > st.st_size \
             or row["sub_sig"] != sub_sig or tail_sig(path, row["offset"]) != row["tail_sig"]:
         return False
-    ref = agents.SourceRef(agents.CLAUDE, path)
+    ref = SourceRef(agents.CLAUDE, path)
     facts, _ = agents.adapter(ref.agent).read(ref, conn=conn, checkpoint=json.loads(row["state"]))
     if facts.subagent_text:
         return False          # a subagent wrote to the main file: its row must be rebuilt

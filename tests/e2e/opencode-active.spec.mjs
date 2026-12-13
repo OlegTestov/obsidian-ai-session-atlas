@@ -18,6 +18,9 @@ async function startWorld() {
   const atlas = path.join(root, "atlas");
   const tabs = path.join(atlas, "opencode-tabs");
   for (const dir of [source, state, tabs]) fs.mkdirSync(dir, { recursive: true });
+  const claudeBin = path.join(root, ".local/bin");
+  fs.mkdirSync(claudeBin, { recursive: true });
+  fs.writeFileSync(path.join(claudeBin, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
   const database = path.join(source, "opencode.db");
   fs.copyFileSync("tests/fixtures/opencode/opencode.db", database);
   const [sid, external] = JSON.parse(execFileSync(python, ["-c", `
@@ -118,13 +121,15 @@ print(json.dumps([id for id, in c.execute("select id from session_v2 where title
   await once(probe, "listening");
   const port = probe.address().port;
   await new Promise(resolve => probe.close(resolve));
-  const server = spawn(python, ["-m", "atlas.cli", "serve", "--port", String(port)], { stdio: "ignore",
-    env: { ...process.env, HOME: root, ATLAS_HOME: atlas, ATLAS_OPENCODE_HOME: source,
+  const env = { ...process.env, HOME: root, ATLAS_HOME: atlas, ATLAS_OPENCODE_HOME: source,
       XDG_STATE_HOME: path.dirname(state), XDG_DATA_HOME: path.dirname(source), XDG_CONFIG_HOME: path.join(root, "config"),
       ATLAS_OPENCODE_BIN: "/usr/bin/false", ATLAS_PROJECTS_ROOT: path.join(root, "claude"),
       ATLAS_CLAUDE_SESSIONS: path.join(root, "claude-live"), ATLAS_CODEX_HOME: path.join(root, "codex"),
-      ATLAS_CODEX_BIN: "", CODEX_HOME: path.join(root, "codex"), CLAUDE_CONFIG_DIR: path.join(root, "claude-conf") } });
-  return { base: `http://127.0.0.1:${port}`, sid, external, pty: pty.pid, serviceState, setRoute, async close() {
+      ATLAS_CODEX_BIN: "", CODEX_HOME: path.join(root, "codex"), CLAUDE_CONFIG_DIR: path.join(root, "claude-conf") };
+  // Capture and compare indexed cards even when async catch-up is slow under load.
+  execFileSync(python, ["-m", "atlas.cli", "index"], { env, stdio: ["ignore", "ignore", "inherit"] });
+  const server = spawn(python, ["-m", "atlas.cli", "serve", "--port", String(port)], { stdio: "ignore", env });
+  return { base: `http://127.0.0.1:${port}`, root, sid, external, pty: pty.pid, serviceState, setRoute, async close() {
     clearInterval(heartbeat);
     const closed = once(server, "exit");
     server.kill();
@@ -144,7 +149,7 @@ test("OpenCode serializes simultaneous replies across real browser pages", async
   const hold = new Promise(resolve => { release = resolve; });
   try {
     for (const tab of [page, second]) {
-      await tab.route("**/api/opencode/active/reply*", async route => {
+      await tab.route("**/api/active/reply*", async route => {
         const operation = new URL(route.request().url()).pathname.split("/").at(-1);
         calls.push({ operation, ...route.request().postDataJSON() });
         if (tab === page && operation === "reply") await hold;
@@ -153,7 +158,7 @@ test("OpenCode serializes simultaneous replies across real browser pages", async
       await tab.goto(`${run.base}/?lang=${lang}`);
     }
     const send = (tab, text) => tab.evaluate(({ sid, text }) =>
-      sendOpenCodeReply({ session_id: sid, opencode_generation: "fixture" }, text), { sid, text });
+      sendOpenCodeReply({ agent: "opencode", session_id: sid, service: { generation: "fixture" } }, text), { sid, text });
     const first = send(page, "First");
     await expect.poll(() => calls.length).toBe(1);
     const next = send(second, "Second");
@@ -181,7 +186,8 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
   const { base, sid, external, pty, serviceState: native } = world;
   try {
     await expect.poll(async () => {
-      try { return (await (await fetch(base + "/api/active")).json()).sessions.filter(s => s.agent === "opencode").length; }
+      try { return (await (await fetch(base + "/api/active")).json()).sessions
+        .filter(s => s.agent === "opencode" && s.indexed).length; }
       catch { return 0; }
     }, { timeout: 20_000 }).toBe(2);
     const host = base + "/opencode-active.host";
@@ -204,8 +210,8 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
           if (d.type === "resume") send({type:"launch-result", request:d.launchRequest, ok:true});
         });
       </script>` }));
-    page.expectHttpError(/\/api\/opencode\/active\/permission$/);
-    page.expectHttpError(/\/api\/opencode\/active\/reply$/);
+    page.expectHttpError(/\/api\/active\/permission$/);
+    page.expectHttpError(/\/api\/active\/reply$/);
     await page.goto(host);
     const frame = page.frameLocator("iframe");
     const card = frame.locator(`.acard[data-id="${sid}"]`);
@@ -217,11 +223,18 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
     await expect(frame.locator(`.acard[data-id="opencode-tab-${pty}"]`)).toHaveCount(0);
     await page.evaluate(sid => { window.tabSession = sid; window.sendTabs(); }, sid);
     await expect(onceButton).toBeVisible();
+    const { activePayloadGolden, activeDomGolden, captureHead } = await import("./active-golden.mjs");
+    activePayloadGolden("opencode-" + lang, await (await fetch(base + "/api/active")).json(), world.root, { opencode: pty });
+    await activeDomGolden("opencode-" + lang + "-compact", frame.locator("#active-grid .acard"),
+      frame.locator("#header-limits"), world.root);
     await expect(card.locator(".oc-permission-title")).toHaveText(
       (lang === "ru" ? "Запрос разрешения: " : "Permission request: ") + value("permission").action);
     await expect(card.locator(".oc-permission-title")).toBeVisible();
     await frame.getByRole("button", { name: t.detailed, exact: true }).click();
     await expect(card.locator(".stop")).toBeEnabled();
+    await activeDomGolden("opencode-" + lang + "-detailed", frame.locator("#active-grid .acard"),
+      frame.locator("#header-limits"), world.root);
+    if (captureHead) return;
     await card.locator(".card-view-picker").click();
     await expect(card.locator('.card-view-menu button[data-view="terminal"]')).toBeEnabled();
     await card.locator(".card-view-menu button:focus").press("Escape");
@@ -240,7 +253,7 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
     await expect.poll(() => page.evaluate(() => window.sent.find(d => d.type === "resume")?.session_id)).toBe(external);
 
     native.switchOnPermissionRead = true;
-    const staleTarget = page.waitForResponse(r => r.url().endsWith("/api/opencode/active/permission"));
+    const staleTarget = page.waitForResponse(r => r.url().endsWith("/api/active/permission"));
     await onceButton.click();
     const staleResponse = await staleTarget;
     expect(staleResponse.request().postDataJSON()).toHaveProperty("generation", "fixture");
@@ -287,7 +300,8 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
     await frame.getByRole("button", { name: t.detailed, exact: true }).click();
     native.unavailable = true;
     await refresh();
-    await expect(card.locator(".state")).toHaveText(new RegExp(t.idle), { timeout: 12_000 });
+    await expect(card.locator(".state")).toHaveText(t.idle, { timeout: 12_000 });
+    await expect(outside).toHaveCount(0);
     await expect(submit).toHaveCount(0);
     await expect(card.locator(".stop")).toHaveCount(0);
     const offlineReply = card.locator(".answer textarea");
@@ -358,12 +372,12 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
       await expect.poll(() => body.evaluate(async (_, [session_id,text]) => {
         // A scheduled reconciliation can start between separate calls into the page.
         if (openCodeReplying.has(session_id) || openCodeReplyChecks.has(session_id)) return false;
-        await sendOpenCodeReply({ session_id, opencode_generation:"fixture" },text);
+        await sendOpenCodeReply({ agent: "opencode", session_id, service: { generation: "fixture" } },text);
         return true;
       }, [sid,original])).toBe(true);
     };
     world.setRoute(external);
-    const refused = page.waitForResponse(response => response.url().endsWith("/api/opencode/active/reply")
+    const refused = page.waitForResponse(response => response.url().endsWith("/api/active/reply")
       && response.status() === 409);
     await retry();
     expect((await (await refused).json()).state).toBe("live_needs_tab");
@@ -397,7 +411,7 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
 
     let releasePicker;
     const pickerGate = new Promise(resolve => { releasePicker = resolve; });
-    const getPicker = /\/api\/opencode\/active\/pickers$/;
+    const getPicker = /\/api\/active\/pickers$/;
     await page.route(getPicker, async route => { await pickerGate; await route.continue(); }, {times:1});
     const pickerRequested = page.waitForRequest(getPicker);
     await reply.fill("/fixture");

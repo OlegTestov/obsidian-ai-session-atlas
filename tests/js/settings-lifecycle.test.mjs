@@ -1,6 +1,6 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { context, notices, settled, translate } from "./helpers/settings.mjs";
+import { context, controls, notices, settled, translate } from "./helpers/settings.mjs";
 
 const row = (tab, name) => tab.containerEl.children.find(item => item.name === name);
 const status = tab => row(tab, "setup.index").children[0].children[0];
@@ -13,42 +13,48 @@ function pending() {
   return { promise, resolve };
 }
 
+it("keeps a fluent Setting return out of the host's render cleanup", () => {
+  const { tab } = context();
+  tab.generalDefinitions = () => [{ name: "Fixture", render: setting => setting.setDesc("Fixture description") }];
+  const row = controls(tab.getSettingDefinitions()[0]);
+  assert.equal(row.desc, "Fixture description");
+  assert.equal(row.cleanup, undefined);
+});
+
 it("Diagnostics Rescan refreshes the tab and preserves a failed edit for retry", async () => {
-  const { tab, plugin, saved } = context({ legacy: true });
+  const { tab, open, plugin, saved } = context({ rendering: true });
   const scan = pending();
   const request = plugin.atlasRequest;
   plugin.atlasRequest = (...args) => args[0] === "POST" ? scan.promise : request(...args);
   plugin.saveData = async () => { throw new Error("disk unavailable"); };
-  tab.display();
+  open();
   try {
     await settled();
     const rescan = button(diagnostics(tab), "setup.reindex");
     const click = rescan.click();
     assert.equal(rescan.disabled, true);
-    const args = row(tab, "settings.args.claude").field;
+    const args = row(tab, "adv.shell").field;
     args.focus();
-    await args.type("--chrome");
-    plugin.statusLineState = () => ({ state: "ours" });
+    await args.type("/bin/bash");
     scan.resolve({ status: 200 });
     await click;
     await settled();
     assert.equal(button(diagnostics(tab), "setup.reindex").disabled, false);
-    assert.equal(row(tab, "setup.limits").desc, "setup.limits.ours");
     assert.equal(notices.at(-1), "settings.saveFailed");
-    const restored = row(tab, "settings.args.claude").field;
-    assert.equal(restored.value(), "--chrome");
+    const restored = row(tab, "adv.shell").field;
+    assert.equal(restored.value(), "/bin/bash");
     assert.deepEqual(saved, []);
-    plugin.saveData = async data => saved.push(data.agentArgs.claude);
+    plugin.saveData = async data => saved.push(data.shellPath);
     await restored.blur();
-    assert.deepEqual(saved, ["--chrome"]);
+    assert.deepEqual(saved, ["/bin/bash"]);
   } finally { await tab.hide(); }
 });
 
 it("refresh preserves a failed catalog edit after blur even when the persisted value differs", async () => {
-  const { tab, plugin, config } = context({ legacy: true });
+  const { tab, open, plugin, config } = context({ rendering: true });
   const write = plugin.writeServerConfig;
   plugin.writeServerConfig = () => { throw new Error("disk unavailable"); };
-  tab.display();
+  open();
   try {
     const tickets = row(tab, "cfg.tickets").field;
     await tickets.type("NEW");
@@ -63,13 +69,13 @@ it("refresh preserves a failed catalog edit after blur even when the persisted v
   } finally { await tab.hide(); }
 });
 
-it("legacy refresh abandons an in-flight save on close and waits for the next display", async () => {
-  const { tab, plugin } = context({ legacy: true });
+it("native refresh abandons an in-flight save on close and waits for the next display", async () => {
+  const { tab, open, plugin } = context({ rendering: true });
   const save = pending();
   plugin.saveData = () => save.promise;
-  tab.display();
+  open("claude");
   try {
-    const original = row(tab, "settings.args.claude");
+    const original = row(tab, "agentSettings.args");
     original.field.focus();
     await original.field.type("--chrome");
     const refresh = tab.refresh();
@@ -77,82 +83,83 @@ it("legacy refresh abandons an in-flight save on close and waits for the next di
     const closedRefresh = tab.refresh();
     save.resolve();
     await Promise.all([refresh, hide, closedRefresh]);
-    assert.equal(row(tab, "settings.args.claude"), original);
+    assert.equal(row(tab, "agentSettings.args"), original);
 
-    tab.display();
-    const reopened = row(tab, "settings.args.claude");
+    open("claude");
+    const reopened = row(tab, "agentSettings.args");
     assert.equal(reopened.field.value(), "--chrome");
     await tab.refresh();
-    assert.notEqual(row(tab, "settings.args.claude"), reopened);
+    assert.notEqual(row(tab, "agentSettings.args"), reopened);
   } finally { await tab.hide(); }
 });
 
-it("the Codex folder save can finish after legacy hide without reopening the tab", async () => {
-  const { tab, plugin } = context({ legacy: true });
+it("the Codex folder save can finish after native hide without reopening the tab", async () => {
+  const { tab, open, plugin } = context({ rendering: true });
   const save = pending();
   plugin.saveData = () => save.promise;
-  tab.display();
-  const folder = row(tab, "codexHook.home");
+  open("codex");
+  const folder = row(tab, "agentSettings.home");
   folder.field.focus();
   await folder.field.type("/tmp/codex");
   const hide = tab.hide();
   save.resolve();
   await hide;
   await settled();
-  assert.equal(plugin.settings.codexHome, "/tmp/codex");
-  assert.equal(row(tab, "codexHook.home"), folder);
+  assert.equal(plugin.settings.agentSettings.codex.home, "/tmp/codex");
+  assert.equal(row(tab, "agentSettings.home"), folder);
   await tab.hide();
 });
 
-it("a legacy refresh from before hide does not redraw a reopened tab", async () => {
-  const { tab, plugin } = context({ legacy: true });
+it("a native refresh from before hide does not redraw a reopened tab", async () => {
+  const { tab, open, plugin } = context({ rendering: true });
   const save = pending();
   plugin.saveData = () => save.promise;
-  tab.display();
+  open("claude");
   try {
-    const args = row(tab, "settings.args.claude").field;
+    const args = row(tab, "agentSettings.args").field;
     args.focus();
     await args.type("--chrome");
     const refresh = tab.refresh();
     const hide = tab.hide();
-    tab.display();
-    const reopened = row(tab, "settings.args.claude");
+    open("claude");
+    const reopened = row(tab, "agentSettings.args");
     save.resolve();
     await Promise.all([refresh, hide]);
-    assert.equal(row(tab, "settings.args.claude"), reopened);
+    assert.equal(row(tab, "agentSettings.args"), reopened);
   } finally { await tab.hide(); }
 });
 
 it("refresh saves text typed during a pending save before it redraws", async () => {
-  const { tab, plugin, saved } = context({ legacy: true });
+  const { tab, open, plugin, saved } = context({ rendering: true });
   const firstSave = pending();
   plugin.saveData = data => {
-    saved.push(data.agentArgs.claude);
+    saved.push(data.agentSettings.claude.args);
     return saved.length === 1 ? firstSave.promise : Promise.resolve();
   };
-  tab.display();
+  open("claude");
   try {
-    const args = row(tab, "settings.args.claude").field;
+    const args = row(tab, "agentSettings.args").field;
     args.focus();
     await args.type("--chrome");
     const refresh = tab.refresh();
     await settled();
     assert.deepEqual(saved, ["--chrome"]);
+    args.focus();
     await args.type("--chrome --debug");
     firstSave.resolve();
     await refresh;
     assert.deepEqual(saved, ["--chrome", "--chrome --debug"]);
-    assert.equal(row(tab, "settings.args.claude").field.value(), "--chrome --debug");
+    assert.equal(row(tab, "agentSettings.args").field.value(), "--chrome --debug");
   } finally { await tab.hide(); }
 });
 
 it("a null status poll keeps Rescan disabled while the catalog goes down", async () => {
   const ticks = [];
   const view = { setTimeout(fn) { ticks.push(fn); }, clearTimeout() {} };
-  const { tab, plugin } = context({ legacy: true, view });
+  const { tab, open, plugin } = context({ rendering: true, view });
   const health = pending();
   plugin.atlasRequest = async () => ({ status: 200, data: { sessions: 3, indexing: true } });
-  tab.display();
+  open();
   try {
     await settled();
     const catalog = status(tab);
@@ -172,9 +179,53 @@ it("a null status poll keeps Rescan disabled while the catalog goes down", async
   } finally { await tab.hide(); }
 });
 
+it("polls only health while the catalog is down and refreshes the checks on recovery", async () => {
+  const ticks = [];
+  const view = { setTimeout(fn) { ticks.push(fn); return ticks.length; }, clearTimeout() {} };
+  const { tab, open, plugin } = context({ rendering: true, view });
+  let probes = 0, health = 0, up = false;
+  plugin.findPython = async () => { probes++; return null; };
+  plugin.healthInfo = async () => { health++; return up ? { app: "session-atlas" } : null; };
+  plugin.atlasRequest = async () => ({ status: 200, data: { sessions: 3, indexing: false } });
+  open();
+  try {
+    await settled();
+    assert.equal(status(tab).desc, "setup.serverDown");
+    const checked = probes, checkedHealth = health;
+    await ticks[0]();
+    plugin.serverProblemShort = "Catalog process exited";
+    await ticks[1]();
+    assert.equal(status(tab).desc, "setup.serverDown · Catalog process exited");
+    assert.equal(probes, checked);
+    assert.equal(health, checkedHealth + 2);
+    up = true;
+    await ticks[2]();
+    assert.equal(probes, checked + 1);
+    assert.equal(status(tab).desc, "setup.indexed");
+  } finally { await tab.hide(); }
+});
+
+for (const unavailable of [false, true]) {
+  it(`the empty agent status ${unavailable ? "waits for failed diagnostics" : "lists all registered install choices"}`, async () => {
+    const { tab, open, plugin } = context({ rendering: true });
+    plugin.t = (key, vars) => translate("en", key, vars);
+    for (const kind of ["claude", "codex", "opencode"]) {
+      const result = unavailable && kind === "claude" ? { error: "resolver unavailable" } : { problem: "Executable not found" };
+      tab.agentStates.set(kind, { result, listeners: new Set(), generation: 0 });
+    }
+    open();
+    try {
+      await settled();
+      const checks = row(tab, "Catalog").children[0].children[1].children;
+      assert.equal(checks.some(item => item.name ===
+        "No agents found. Install one of the supported agents: Claude Code, Codex, OpenCode."), !unavailable);
+    } finally { await tab.hide(); }
+  });
+}
+
 for (const fromStatus of [false, true]) {
   it(`catches restart errors from ${fromStatus ? "Status" : "Diagnostics"} and re-enables Restart`, async () => {
-    const { tab, plugin } = context({ legacy: true });
+    const { tab, open, plugin } = context({ rendering: true });
     plugin.t = (key, vars) => translate("en", key, vars);
     plugin.stopServer = () => {};
     plugin.ensureServer = async () => { throw new Error("process failed"); };
@@ -182,7 +233,7 @@ for (const fromStatus of [false, true]) {
     const restart = () => fromStatus
       ? button(row(tab, "Catalog").children[0].children[0], "Restart catalog")
       : button(row(tab, "Catalog address"), "Restart");
-    tab.display();
+    open();
     try {
       await settled();
       await assert.doesNotReject(() => restart().click());

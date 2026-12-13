@@ -119,15 +119,19 @@ class UnreadMethods {
     }
   }
 
-  async updateUnread(sessions, started) {
+  async updateUnread(sessions, started, unobserved = new Set()) {
     if (!this.unread || !this.seenAt) return;          // watchUnread has not run
     if (!this.lastStop) this.lastStop = new Map();
     if (!this.unreadEnd) this.unreadEnd = new Map();
-    this.unreadAgents = new Map(sessions.map(s => [s.session_id, s.agent ?? "claude"]));
+    this.unreadAgents = new Map([
+      ...[...(this.unreadAgents || [])].filter(([id]) => unobserved.has(id)),
+      ...sessions.map(s => [s.session_id, s.agent]),
+    ]);
     const tabs = await this.terminalTabs();            // one snapshot: a slow tab is waited for once
     const now = Date.now();
     const leafSessions = new Map();
     for (const s of sessions) {
+      if (s.stale) continue;
       const ancestors = new Set(Array.isArray(s.ancestors) ? s.ancestors : []);
       const tab = tabs.find((t) => ancestors.has(t.pid));
       if (!tab) continue;
@@ -144,9 +148,13 @@ class UnreadMethods {
     // the session's own stop time moving forward shows it.
     const stopped = [...started];
     const named = new Set(started.map((s) => s.session_id));
-    const stops = new Map();
+    const stops = new Map([...this.lastStop].filter(([id]) => unobserved.has(id)));
     for (const s of sessions) {
       if (!s || typeof s.session_id !== "string" || WORKING.has(activityOf(s))) continue;
+      if (s.stale) {
+        if (this.lastStop.has(s.session_id)) stops.set(s.session_id, this.lastStop.get(s.session_id));
+        continue;
+      }
       const stop = stopTime(s);
       if (!Number.isFinite(stop)) continue;
       stops.set(s.session_id, stop);
@@ -158,11 +166,12 @@ class UnreadMethods {
       .map((s) => s.session_id));
     const before = this.unread;
     this.unread = nextUnread(before, sessions, stopped, seen);
+    for (const id of unobserved) if (before.has(id)) this.unread.add(id);
     for (const s of stopped) {
       if (this.unread.has(s.session_id) && !before.has(s.session_id)) this.unreadEnd.set(s.session_id, endOf(s, since, now));
     }
     for (const id of [...this.unreadEnd.keys()]) if (!this.unread.has(id)) this.unreadEnd.delete(id);
-    const alive = new Set(sessions.map((s) => s.session_id));
+    const alive = new Set([...unobserved, ...sessions.map(s => s.session_id)]);
     for (const id of [...this.seenAt.keys()]) if (!alive.has(id)) this.seenAt.delete(id);
   }
 

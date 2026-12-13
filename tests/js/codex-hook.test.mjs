@@ -9,14 +9,16 @@ import path from "node:path";
 import { loadSrc, ROOT } from "./helpers/load-src.mjs";
 
 const H = loadSrc("codex-hook");
-const { BACKUP_SUFFIX } = loadSrc("statusline");
+const { absoluteAgentHome } = loadSrc("agent-home");
+const { BACKUP_SUFFIX, integrationFile, integrationState, planIntegration, applyIntegration } = loadSrc("integrations");
 
+const python = process.env.ATLAS_TEST_PYTHON || "/usr/bin/python3";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-codex-hook-"));
 // A space and an apostrophe in the path: the command must survive both in sh.
 const dataDir = path.join(tmp, "Application Support", "it's session-atlas");
 const runtime = path.join(dataDir, "runtime");
 fs.mkdirSync(path.join(runtime, "atlas"), { recursive: true });
-for (const name of ["codex_hook.py", "agents.py", "agents.json"]) {
+for (const name of ["codex_hook.py", "agent_mail.py", "agents.py", "agents.json"]) {
   fs.copyFileSync(path.join(ROOT, "atlas", name), path.join(runtime, "atlas", name));
 }
 const codexDir = path.join(tmp, "codex");
@@ -24,11 +26,18 @@ const file = path.join(codexDir, "hooks.json");
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 function makePlugin() {
-  const p = { codexDirOverride: codexDir, runtimeDir: () => runtime, dataDir: () => dataDir,
-              embeddedPayload: () => null, findPython: async () => ({ path: "/usr/bin/python3", version: "3.9" }) };
-  for (const name of Object.getOwnPropertyNames(H.CodexHookMethods.prototype)) {
-    if (name !== "constructor") p[name] = H.CodexHookMethods.prototype[name].bind(p);
-  }
+  const p = { shellInfo: {CODEX_HOME: codexDir}, runtimeDir: () => runtime, dataDir: () => dataDir,
+              embeddedPayload: () => null, findPython: async () => ({ path: python, version: "3.9" }) };
+  p.settings = {};
+  p.codexHooksPath = () => integrationFile(p, H.codexHook);
+  p.codexHookState = () => integrationState(p, H.codexHook);
+  p.setCodexHook = async on => {
+    try {
+      const result = await applyIntegration(p, H.codexHook, await planIntegration(p, H.codexHook, on));
+      p.lastBackup = result.backup;
+      return result.inert ? {ok:true,inert:true} : {ok:true};
+    } catch (error) { return {ok:false,reason:error.message}; }
+  };
   return p;
 }
 const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
@@ -60,7 +69,7 @@ describe("Codex hook in hooks.json", () => {
     assert.deepEqual(data.hooks.PermissionRequest[0], USER.hooks.PermissionRequest[0]);
     assert.equal(data.hooks.PermissionRequest.length, 2);
     assert.ok(H.isOurCodexHook(data.hooks.PermissionRequest[1].hooks[0].command));
-    assert.deepEqual(JSON.parse(fs.readFileSync(file + BACKUP_SUFFIX, "utf8")), USER);
+    assert.deepEqual(JSON.parse(fs.readFileSync(p.lastBackup, "utf8")), USER);
     assert.ok((await p.setCodexHook(true)).ok, "turning on twice keeps one entry");
     assert.equal(read().hooks.PermissionRequest.length, 2);
   });
@@ -87,7 +96,11 @@ describe("Codex hook in hooks.json", () => {
   it("a mixed group keeps the user's handler", () => {
     const ours = H.codexHookCommand("/usr/bin/python3", runtime, dataDir);
     const mixed = { hooks: { PermissionRequest: [{ hooks: [{ type: "command", command: "x" }, { type: "command", command: ours }] }] } };
-    assert.deepEqual(H.withoutOurHook(mixed), { hooks: { PermissionRequest: [{ hooks: [{ type: "command", command: "x" }] }] } });
+    const entry = H.codexHook.read(mixed);
+    assert.ok(entry);
+    assert.equal(H.codexHook.removable(mixed, entry), false);
+    assert.throws(() => H.codexHook.change(mixed, entry, false), /changed/);
+    assert.equal(mixed.hooks.PermissionRequest[0].hooks[0].command, "x");
   });
 
   it("another tool's codex_hook.py is not ours", async () => {
@@ -108,10 +121,10 @@ describe("Codex hook in hooks.json", () => {
     const withLater = read();
     withLater.hooks.PermissionRequest.push(later);
     fs.writeFileSync(file, JSON.stringify(withLater));
-    const flag = path.join(dataDir, H.OFF_FLAG);
+    const flag = path.join(dataDir, H.OFF_FLAG + "-" + H.codexHook.create(p,"/usr/bin/python3",runtime,fs.realpathSync(file)).command.split(" ").at(-1));
     assert.deepEqual(await p.setCodexHook(false), { ok: true, inert: true });
     assert.deepEqual(read(), withLater, "nothing moved");
-    assert.equal(p.codexHookState().state, "off");
+    assert.equal(p.codexHookState().state, "inert");
     assert.ok(fs.existsSync(flag));
     const command = withLater.hooks.PermissionRequest[1].hooks[0].command;
     const sid = "019e0000-bbbb-7000-8000-00000000000b";
@@ -136,9 +149,9 @@ describe("Codex hook in hooks.json", () => {
     const ours = { hooks: [{ type: "command", command: H.codexHookCommand("/usr/bin/python3", runtime, dataDir) }] };
     const user = { hooks: [{ type: "command", command: "x" }] };
     const of = (...groups) => ({ hooks: { PermissionRequest: groups } });
-    assert.equal(H.removableHook(of(user, ours)), true);
-    assert.equal(H.removableHook(of(ours, user)), false);
-    assert.equal(H.removableHook(of({ hooks: [user.hooks[0], ours.hooks[0]] })), false, "shared with the user's");
+    assert.equal(H.codexHook.removable(of(user, ours), ours.hooks[0]), true);
+    assert.equal(H.codexHook.removable(of(ours, user), ours.hooks[0]), false);
+    assert.equal(H.codexHook.removable(of({ hooks: [user.hooks[0], ours.hooks[0]] }), ours.hooks[0]), false, "shared with the user's");
   });
 
   it("an unreadable or odd file is left alone", async () => {
@@ -153,11 +166,10 @@ describe("Codex hook in hooks.json", () => {
 
 it("uses the login shell Codex home and lets an explicit path take precedence", () => {
   const p = makePlugin();
-  delete p.codexDirOverride;
   p.shellInfo = { CODEX_HOME: path.join(tmp, "Codex from shell") };
   assert.equal(p.codexHooksPath(), path.join(p.shellInfo.CODEX_HOME, "hooks.json"));
   p.settings = { codexHome: path.join(tmp, "User's Codex home") };
   assert.equal(p.codexHooksPath(), path.join(p.settings.codexHome, "hooks.json"));
-  assert.equal(H.normalizeCodexHome("relative"), null);
-  assert.equal(H.normalizeCodexHome("~/other-codex"), path.join(os.homedir(), "other-codex"));
+  assert.equal(absoluteAgentHome("relative"), null);
+  assert.equal(absoluteAgentHome("~/other-codex"), path.join(os.homedir(), "other-codex"));
 });

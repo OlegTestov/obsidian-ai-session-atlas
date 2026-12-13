@@ -18,8 +18,7 @@ async function fetchPlan(s, d) {
   if (have && have.name === name && Date.now() - have.at < PLAN_REFRESH_MS) return;
   planTexts.set(s.session_id, Object.assign({}, have || { text: null }, { name, at: Date.now() }));
   try {
-    const r = await api(`/api/active/plan/${encodeURIComponent(s.session_id)}`
-      + (d.planPath ? `?path=${encodeURIComponent(d.planPath)}` : ""));
+    const r = await api(activeRead("plan", s, d.planPath ? { path: d.planPath } : {}));
     const changed = !have || have.text !== r.text;
     planTexts.set(s.session_id, { name: r.name, text: r.text, at: Date.now() });
     if (changed) { lastSignature = ""; renderActive(null, true); }

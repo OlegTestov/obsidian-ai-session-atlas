@@ -9,9 +9,9 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import vm from "node:vm";
 import { loadSrc } from "./helpers/load-src.mjs";
-import { compileScript } from "./helpers/page.mjs";
+import { compileScript, readScript } from "./helpers/page.mjs";
 
-const source = { session_id: "ses_" + "s".repeat(26), title: "Source" };
+const source = { agent: "opencode", session_id: "ses_" + "s".repeat(26), title: "Source" };
 const copy = { session_id: "ses_" + "c".repeat(26), command: "opencode /project --session copy" };
 const storageKey = "atlas.opencode.copy." + source.session_id;
 const element = () => ({ classList: { add() {} }, append() {}, addEventListener() {}, focus() {},
@@ -62,6 +62,8 @@ function page({ embedded = true, storage = new Map(), responses = [], acknowledg
       return response;
     },
   });
+  const core = readScript("core.js");
+  vm.runInContext(core.slice(core.indexOf("function sessionOperation"), core.indexOf("// Times in the database")), ctx);
   compileScript("launch-host.js").runInContext(ctx);
   compileScript("opencode.js").runInContext(ctx);
   return { ctx, $, document, requests, sent, timers, storage };
@@ -235,7 +237,7 @@ test("the OpenCode layout helper scrubs both password variables and distinguishe
     helperEnv = env;
     return "start";
   });
-  const { watchOpenCodeLayout } = loadSrc("opencode-tab");
+  const { openCodeStarting, watchOpenCodeLayout } = loadSrc("opencode-tab");
   const leaf = { getViewState: () => ({ state: { kind: "opencode", instance: "opencode-1" } }), view: {} };
   const plugin = { dataDir: () => root, registerEvent() {}, register() {},
     app: { workspace: { on() {}, iterateAllLeaves(fn) { fn(leaf); } } } };
@@ -244,10 +246,10 @@ test("the OpenCode layout helper scrubs both password variables and distinguishe
   watchOpenCodeLayout(plugin);
   for (const key of keys) assert.equal(helperEnv[key], undefined);
   assert.deepEqual(entries(), []);
-  leaf.view.openCodeLaunching = "a".repeat(32);
+  openCodeStarting.set(leaf.view, { attempt: "a".repeat(32) });
   plugin.saveOpenCodeLayout();
   assert.deepEqual(entries(), [{ instance: "opencode-1", attempt: "a".repeat(32), launching: true, ptyPid: null }]);
-  delete leaf.view.openCodeLaunching;
+  openCodeStarting.delete(leaf.view);
   leaf.view.pty = { openCodeAttempt: "a".repeat(32), exited: true };
   plugin.saveOpenCodeLayout();
   assert.deepEqual(entries(), []);
@@ -324,8 +326,11 @@ test("the terminal view publishes its OpenCode attempt before and after spawning
     publications.push(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).tabs[0] : null);
   };
   const instance = "opencode-crash";
-  await view.setState({ instance, kind: "opencode", focus: false, cwd: root,
-    command: "exec /bin/sh -c 'kill -KILL $$'" });
+  const script = path.join(root, "fixture-launcher");
+  fs.writeFileSync(script, "#!/bin/sh\nkill -KILL $$\n", { mode: 0o700 });
+  plugin.pendingAgentLaunches = new Map([[instance, { script }]]);
+  plugin.findPython = async () => ({ path:"/fixture/python3" });
+  await view.setState({ instance, kind: "opencode", focus: false, cwd: root });
   assert.equal(publications.length, 2);
   const [before, after] = publications;
   assert.equal(before.instance, instance);

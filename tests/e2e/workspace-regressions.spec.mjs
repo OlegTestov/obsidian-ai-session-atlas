@@ -177,17 +177,18 @@ test("a pending OpenCode picker lets a forced redraw update other cards and keep
   const snapshot = await api("/api/active");
   const claude = snapshot.sessions.find(session => session.session_id === ids.claudeLive);
   const opencode = { ...claude, agent: "opencode", session_id: sid, title: "Picker draft",
-    pid, ancestors: [pid], status: "idle", activity: null, opencode_generation: "fixture", opencode_running: false };
+    pid, ancestors: [pid], status: "idle", activity: null, service: { generation: "fixture", running: false },
+    eligibility: { reply: true, commands: true, terminal: true } };
   snapshot.sessions = [claude, opencode];
   await page.route(/\/api\/(facets|sessions)(\?|$)/, async route => {
     const response = await route.fetch();
     await route.fulfill({response, json:{...await response.json(),opencode_available:true}});
   });
   await page.route("**/api/active?*", route => route.fulfill({ json: snapshot }));
-  await page.route(`**/api/active/feed/${sid}?*`, route => route.fulfill({ json: { turns: [] } }));
+  await page.route(`**/api/active/feed?*session_id=${sid}*`, route => route.fulfill({ json: { turns: [] } }));
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  await page.route("**/api/opencode/active/pickers", async route => {
+  await page.route("**/api/active/pickers", async route => {
     await gate;
     await route.fulfill({ json: { commands: [], models: [], skills: [] } });
   });
@@ -199,7 +200,7 @@ test("a pending OpenCode picker lets a forced redraw update other cards and keep
     }, "*"), { pid, sid });
     const area = page.locator(`.answer textarea[data-id="${sid}"]`);
     await expect(area).toBeEnabled();
-    await Promise.all([page.waitForRequest("**/api/opencode/active/pickers"), area.fill("/mo")]);
+    await Promise.all([page.waitForRequest("**/api/active/pickers"), area.fill("/mo")]);
     await area.evaluate(node => node.setSelectionRange(1, 2, "backward"));
     snapshot.sessions[0] = { ...claude, title: "Updated during picker request", status: "busy", activity: "busy" };
     await page.evaluate(async () => { await window.loadActive(); window.renderActive(null, true); });
@@ -210,4 +211,5 @@ test("a pending OpenCode picker lets a forced redraw update other cards and keep
       .toEqual([1, 2, "backward"]);
   } finally { release(); }
   await expect(page.locator(`.acard[data-id="${sid}"] .suggest:not(.hidden)`)).toContainText("/model");
+  await page.unrouteAll({ behavior: "wait" });
 });

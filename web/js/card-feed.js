@@ -49,7 +49,7 @@ function catalogFeed(session) {
     if (button) { button.disabled = true; button.textContent = i18n(loaded ? "feed.loadingEarlier" : "feed.loading"); }
     else draw();
     try {
-      const data = await api(`/api/active/feed/${encodeURIComponent(session.session_id)}?turns=20`
+      const data = await api(activeRead("feed", session, { turns: 20 })
         + before + (history ? `&history=${encodeURIComponent(history)}` : ""));
       if (!details.isConnected) return;
       const page = data.turns || [];

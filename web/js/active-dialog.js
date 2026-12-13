@@ -14,10 +14,10 @@ const isWaitingSession = s => (s.activity || s.status) === "waiting";
 function requestDialogs() {
   const waiting = new Set();
   activeSessions.filter(isWaitingSession).forEach(s => {
-    if (s.agent === "opencode") return;
+    if (AtlasLogic.capabilities(s).serviceControls) return;
     waiting.add(s.session_id);
     const pid = tabFor(s);
-    if (pid) tellTabHost("read-dialog", { ptyPid: pid, claudePid: s.pid, sessionId: s.session_id });
+    if (pid && AtlasLogic.liveEligible(s, "answer")) tellTabHost("read-dialog", { ptyPid: pid, claudePid: s.pid, sessionId: s.session_id });
   });
   [...dialogs.keys()].forEach(sid => { if (!waiting.has(sid)) dialogs.delete(sid); });
   [...freeModes.keys()].forEach(sid => { if (!waiting.has(sid)) { freeModes.delete(sid); freeDrafts.delete(sid); } });
@@ -28,9 +28,11 @@ function requestDialogs() {
 // Plugin messages about dialogs. true means the message is handled here.
 function handleDialogMessage(d) {
   if (d.type === "dialog" && typeof d.sessionId === "string") {
+    const session = activeSessions.find(s => s.session_id === d.sessionId && tabFor(s) === d.ptyPid);
+    if (!session || (d.dialog?.agent != null && d.dialog.agent !== session.agent)) return true;
+    const dialog = d.dialog ? { ...d.dialog, agent: session.agent } : null;
     // A dialog with a reason is a re-read after an action that did not go through (preview, highlight).
-    if (d.dialog && d.reason) dialogs.set(d.sessionId, { dialog: d.dialog, reason: null });
-    else dialogs.set(d.sessionId, { dialog: d.dialog || null, reason: d.reason || null });
+    dialogs.set(d.sessionId, { dialog, reason: dialog ? null : d.reason || null });
     const shown = dialogNotes.get(d.sessionId);
     if (d.dialog && d.reason) dialogNotes.set(d.sessionId, { note: d.reason, cls: "bad" });
     else if (shown && shown.note === i18n("active.previewLoading")) dialogNotes.delete(d.sessionId);
@@ -61,6 +63,7 @@ function handleDialogMessage(d) {
 }
 
 function answerDialogOption(s, pid, option) {
+  if (!currentLiveControl(s)) return;
   const nonce = Math.random().toString(36).slice(2);
   dialogAnswers.set(nonce, s.session_id);
   dialogNotes.set(s.session_id, { note: i18n("active.sending"), cls: "" });
@@ -78,12 +81,12 @@ function answerDialogOption(s, pid, option) {
 
 // Dialog block in the card. null when the session is not waiting for a decision.
 function dialogBlock(s, pid, full) {
-  if (!isWaitingSession(s)) return null;
+  if (!isWaitingSession(s) || s.stale) return null;
   // Waits because of a command panel whose answer is already in the card, along with the Close panel button.
   const own = commandOutputs.get(s.session_id);
   if (own && own.panel) return null;
   const box = el("div", "dialog");
-  if (s.agent === "opencode") return openCodeDialog(s, pid, full, box);
+  if (AtlasLogic.capabilities(s).serviceControls) return openCodeDialog(s, pid, full, box);
   const got = dialogs.get(s.session_id);
   const note = dialogNotes.get(s.session_id);
   const busy = [...dialogAnswers.values()].includes(s.session_id);
@@ -103,7 +106,7 @@ function dialogBlock(s, pid, full) {
     return box;
   }
   if (d.kind === "multi") return multiBlock(s, pid, d, full, busy, note, box);
-  if (d.kind === "plan" && agentControls(s).plan) return planBlock(s, pid, d, full, busy, note, box);
+  if (d.kind === "plan" && AtlasLogic.liveEligible(s, "plan")) return planBlock(s, pid, d, full, busy, note, box);
   if (d.pick === "enter") return previewBlock(s, pid, d, full, busy, note, box);
   if (d.kind === "panel") {
     // Command panel (/usage, /effort…). If its answer is already in the card, the close button is there too.
@@ -139,7 +142,7 @@ function dialogBlock(s, pid, full) {
       opts.appendChild(freeButton(s, d, o, full, busy));
       return;
     }
-    const chat = d.agent !== "codex" && o.text === CHAT_OPTION;
+    const chat = AtlasLogic.agentPresentation(d.agent ? d : s).chatOption && o.text === CHAT_OPTION;
     const text = chat ? i18n("active.chatOption") : o.text;
     // Only a long label shrinks: "1. Yes" and "3. No" are always fully visible.
     const cls = [i === 0 ? "primary" : "", text.length > 18 ? "long" : ""].join(" ").trim();
@@ -168,10 +171,10 @@ const stopNotes = new Map();          // session id → text
 const canStop = s => ["busy", "waiting"].includes(s.activity || s.status);
 
 function stopButton(s, pid, mini) {
-  if (!canStop(s) || (s.agent === "opencode" && !pid)) return null;
+  if (!AtlasLogic.liveEligible(s, "stop") || !canStop(s) || (AtlasLogic.capabilities(s).serviceControls && !pid)) return null;
   const b = el("button", "stop" + (mini ? " mini" : ""), i18n("active.stop"));
   b.type = "button";
-  b.disabled = !hostReady || !pid || (s.agent === "opencode" && openCodeStopping.has(s.session_id));
+  b.disabled = !hostReady || !pid || (AtlasLogic.capabilities(s).serviceControls && openCodeStopping.has(s.session_id));
   b.title = b.disabled ? i18n("active.stopNeedsTab")
     : (s.activity || s.status) === "waiting" ? i18n("active.stopDialogHint")
     : i18n("active.stopStepHint");
@@ -186,7 +189,8 @@ function confirmStop(s, pid) {
     s.progress ? i18n("active.nowText", { text: s.progress }) : "",
     waiting ? i18n("active.closeDialog") : i18n("active.interrupt"), () => {
       $("#modal").close();
-      if (s.agent === "opencode") { void stopOpenCode(s); return; }
+      if (!currentLiveControl(s)) return;
+      if (AtlasLogic.capabilities(s).serviceControls) { void stopOpenCode(s); return; }
       const nonce = Math.random().toString(36).slice(2);
       stopRequests.set(nonce, s.session_id);
       stopNotes.set(s.session_id, i18n("active.stopping"));

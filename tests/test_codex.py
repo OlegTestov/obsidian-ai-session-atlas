@@ -178,7 +178,7 @@ def test_title_from_codex_state_then_first_prompt(atlas_env, write_rollout, code
     write_codex_state(codex_home, {TID: ("Заголовок\n из Codex", None), OTHER: ("", None),
                                    third: ("заголовок", "Имя от пользователя")})
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     titles = {r["session_id"]: (r["title"], r["title_source"])
               for r in conn.execute("SELECT session_id, title, title_source FROM sessions")}
     assert titles[TID] == ("Заголовок из Codex", "recorded")
@@ -207,7 +207,7 @@ def test_broken_state_database_is_ignored(atlas_env, write_rollout, codex_home):
         fh.write("not a database")
     assert codex_parse.thread_titles(codex_home) == {}
     conn = _conn(atlas_env)
-    assert index.index_all(conn, root=str(atlas_env["projects"]))["errors"] == 0
+    assert index.index_all(conn, roots={"claude": str(atlas_env["projects"])})["errors"] == 0
     assert conn.execute("SELECT title FROM sessions").fetchone()["title"] == "запрос как заголовок"
 
 
@@ -216,7 +216,7 @@ def test_codex_rollouts_are_indexed_next_to_claude(atlas_env, write_session, wri
     write_rollout(_session(), thread_id=TID)
     write_rollout(_session(originator="codex_exec", source="exec"), thread_id=OTHER, archived=True)
     conn = _conn(atlas_env)
-    stats = index.index_all(conn, root=str(atlas_env["projects"]))
+    stats = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats["codex"] == 2 and stats["errors"] == 0
     rows = {r["session_id"]: r for r in conn.execute("SELECT * FROM sessions")}
     assert rows[TID]["agent"] == "codex" and rows[TID]["session_kind"] == "interactive"
@@ -232,30 +232,30 @@ def test_codex_rollouts_are_indexed_next_to_claude(atlas_env, write_session, wri
 def test_unchanged_rollout_is_skipped_changed_is_reread(atlas_env, write_rollout):
     path = write_rollout(_session(), thread_id=TID)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
-    again = index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
+    again = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert again["skipped"] == 1 and again["indexed"] == 0
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(cx_user("новый запрос", ts="2026-09-02T10:00:00.000Z"))
-    assert index.index_all(conn, root=str(atlas_env["projects"]))["indexed"] == 1
+    assert index.index_all(conn, roots={"claude": str(atlas_env["projects"])})["indexed"] == 1
     assert conn.execute("SELECT human_turns FROM sessions").fetchone()[0] == 2
 
 
 def test_rename_in_codex_reindexes_the_title(atlas_env, write_rollout, codex_home):
     write_rollout(_session(), thread_id=TID)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     write_codex_state(codex_home, {TID: ("Новое имя", None)})
-    assert index.index_all(conn, root=str(atlas_env["projects"]))["indexed"] == 1
+    assert index.index_all(conn, roots={"claude": str(atlas_env["projects"])})["indexed"] == 1
     assert conn.execute("SELECT title FROM sessions").fetchone()[0] == "Новое имя"
 
 
 def test_removed_rollout_leaves_the_catalog(atlas_env, write_rollout):
     path = write_rollout(_session(), thread_id=TID)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     os.remove(path)
-    assert index.index_all(conn, root=str(atlas_env["projects"]))["removed"] == 1
+    assert index.index_all(conn, roots={"claude": str(atlas_env["projects"])})["removed"] == 1
     for table in ("sessions", "fts", "activity"):
         assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
 
@@ -263,10 +263,10 @@ def test_removed_rollout_leaves_the_catalog(atlas_env, write_rollout):
 def test_archived_rollout_keeps_its_session(atlas_env, write_rollout):
     path = write_rollout(_session(), thread_id=TID)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     moved = write_rollout(_session(), thread_id=TID, archived=True)
     os.remove(path)
-    stats = index.index_all(conn, root=str(atlas_env["projects"]))
+    stats = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats["removed"] == 1
     row = conn.execute("SELECT source_path FROM sessions WHERE session_id=?", (TID,)).fetchone()
     assert row is not None and row[0] == moved

@@ -13,7 +13,7 @@ test("a Codex rewind drops reverted turns from every loaded page", async ({ page
   const reverted = turn("reverted", "Reverted prompt", 2);
   const replacement = turn("replacement", "Replacement prompt", 3);
   const asked = [];
-  await page.route(`**/api/active/feed/${ids.codexLive}?*`, route => {
+  await page.route(`**/api/active/feed?*session_id=${ids.codexLive}*`, route => {
     const query = new URL(route.request().url()).searchParams;
     asked.push(Object.fromEntries(query));
     if (rewound) {

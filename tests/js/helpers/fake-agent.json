@@ -1,1 +1,1 @@
-{"id":"fake","label":"Fake Agent","short":"Fake","mailPrefix":"f","idPattern":"^fk_[a-z0-9]{8}$"}
+{"id":"fake","label":"Fake Agent","short":"Fake","idPattern":"^fk_[a-z0-9]{8}$"}

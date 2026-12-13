@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import Module from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { loadSrc, ROOT } from "./helpers/load-src.mjs";
 
+const realLoad = Module._load;
+Module._load = (name, ...args) => name === "obsidian" ? { Notice: class {}, addIcon() {} } : realLoad(name, ...args);
+loadSrc("agents");
+Module._load = realLoad;
 const { MailLimits, screenLimit } = loadSrc("mail-limits");
 const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "fixtures", "codex_screens.json"), "utf8"));
 const DATE = Date.parse("2026-11-18T19:30:00.000Z");

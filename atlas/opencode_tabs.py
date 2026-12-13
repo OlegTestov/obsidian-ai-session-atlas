@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import agent_opencode, agents, db, opencode_service as service
+from .launch_argv import Launch, argv as launch_argv
+from .launch_env import read_environment
 from .messages import use_lang
 
 INSTANCE = re.compile(r"[A-Za-z0-9_.-]{1,96}")
@@ -58,9 +61,13 @@ def tab_record(file):
     nonce = launch.get("nonce")
     if not isinstance(nonce, str) or not re.fullmatch(r"[a-f0-9]{32}", nonce):
         return {}
+    launch["verified_last"] = _sid(launch.get("verified_last"))
     route = _record(file.with_name(f"{file.stem}.{nonce}.route"))
     if route.get("nonce") == nonce and route.get("pid") == launch.get("pid"):
-        launch.update(current=_sid(route.get("current")), last=_sid(route.get("last")) or _sid(launch.get("last")))
+        last = _sid(route.get("last"))
+        launch.update(current=_sid(route.get("current")), last=last or _sid(launch.get("last")))
+        if route.get("route") in ("session", "home"):
+            launch["verified_last"] = last or launch["verified_last"]
         if isinstance(route.get("at"), (int, float)):
             launch["verified"] = (0 <= time.time() * 1000 - route["at"] < 8000
                                   and (route.get("route") == "home" or
@@ -172,7 +179,7 @@ def open_tabs():
 
 def active_tabs(table=None):
     """Map current, verified OpenCode routes to the PTY of their open Atlas tab."""
-    from .active import _alive as process_alive, ancestors, process_table
+    from .live_processes import _alive as process_alive, ancestors, process_table
 
     if table is None:
         table = process_table()
@@ -255,7 +262,8 @@ def tracking_env(package, route_file, record, env):
             return env
         injected = {"package": package.as_uri(),
                     "options": {"file": str(route_file), "nonce": record["nonce"],
-                                "pid": record["pid"], "last": record["last"]}}
+                                "pid": record["pid"], "last": record.get("requested") or record.get("last"),
+                                "idPattern": agents.id_pattern(agents.OPENCODE)}}
         effective = dict(inline, plugins=[*plugins, injected], tabs=dict(tabs, mode="off"))
         return dict(env, **{INLINE: json.dumps(effective, ensure_ascii=False)})
     except (OSError, ValueError, RecursionError):
@@ -270,35 +278,44 @@ def _save(file, value):
     os.replace(tmp, file)
 
 
-def prepare(instance, mode, seed, args, package):
-    if not INSTANCE.fullmatch(instance) or mode not in ("", "new", "resume"):
+def prepare(instance, mode, seed, args, package, cwd=None, *, command=None, login_shell=False):
+    if not INSTANCE.fullmatch(instance) or mode not in ("", "restore", *agents.launch_modes(agents.OPENCODE)):
         raise service.ServiceError("launch_options")
-    for arg in args:
-        if (arg.split("=", 1)[0] in {"--", "--session", "--continue", "--fork", "--server", "--standalone", "--prompt"}
-                or re.fullmatch(r"-[^-]*[sc][^-]*", arg)):
-            raise service.ServiceError("launch_options")
+    cwd = cwd or os.getcwd()
     if any(os.environ.get(key) for key in ("OPENCODE_SERVICE_CHANNEL", "OPENCODE_DISABLE_MANAGED_SERVICE",
                                            "OPENCODE_CHANNEL")):
         raise service.ServiceError("profile")
-    executable = service.binary()
+    executable = service.path_binary() if login_shell else service.binary()
     version = service.launch_version(executable)
     home = tab_dir()
     home.mkdir(mode=0o700, exist_ok=True)
     file = home / (instance + ".json")
     with action_lock():
         previous = tab_record(file)
-        sid = _sid(previous.get("last")) or (_sid(seed) if mode == "resume" else None)
+        verified_last = previous.get("verified_last")
+        sid = verified_last or (_sid(seed) if mode == "resume" else None)
+        if mode == "restore" and not sid:
+            sid = _sid(previous.get("requested") or previous.get("last"))
         if mode == "resume" and not sid:
             raise service.ServiceError("session_missing")
-        cwd = checked_directory(sid) if sid else os.getcwd()
+        if sid:
+            try:
+                cwd = checked_directory(sid)
+            except service.ServiceError:
+                if mode != "restore":
+                    raise
+                print(f"⚠ Mapped session {sid} has no saved transcript on disk — starting a fresh session.",
+                      flush=True)
+                sid = verified_last = None
         if not os.path.isdir(cwd):
             raise service.ServiceError("session_missing")
+        intent = Launch(agents.OPENCODE, "resume" if sid else "new", cwd, sid)
         found = service.ensure()
         client = service.Client(found)
         verify_profile(client)
         pid = os.getpid()
         record = {"pid": pid, "start": _process_start(pid), "nonce": secrets.token_hex(16),
-                  "current": sid, "last": sid, "cwd": cwd,
+                  "current": None, "last": sid, "requested": sid, "verified_last": verified_last, "cwd": cwd,
                   "attempt": os.environ.get("OBS_AGENT_OPENCODE_ATTEMPT")}
         env = service.child_env()
         route = file.with_name(f"{file.stem}.{record['nonce']}.route")
@@ -313,16 +330,41 @@ def prepare(instance, mode, seed, args, package):
         if nonce := previous.get("nonce"):
             file.with_name(f"{file.stem}.{nonce}.route").unlink(missing_ok=True)
         client.check_current()
-    argv = [executable, cwd, *(("--session", sid) if sid else ()), *args]
-    return cwd, argv, env
+    return cwd, launch_argv(intent._replace(cwd=cwd), executable=command or executable, defaults=args), env
 
 
 def main():
-    instance, mode, seed, package, *args = sys.argv[1:]
+    if sys.argv[1:2] == ["--settings-preview"]:
+        executable, cwd, interpreter, *args = sys.argv[2:]
+        words = launch_argv(Launch(agents.OPENCODE, "new", cwd), executable=executable, defaults=args)
+        if interpreter:
+            words.insert(0, interpreter)
+        entries = [field for word in words for field in ("", word)]
+        sys.stdout.write("\0".join([str(2 + bool(interpreter)), str(len(args)), *entries]) + "\0")
+        return 0
+    if len(sys.argv) == 4 and sys.argv[1] == "--exit-hint":
+        instance, attempt = sys.argv[2:]
+        if INSTANCE.fullmatch(instance):
+            record = tab_record(tab_dir() / (instance + ".json"))
+            if record.get("attempt") == attempt and record.get("verified_last") and record.get("cwd"):
+                intent = Launch(agents.OPENCODE, "resume", record["cwd"], record["verified_last"])
+                print(shlex.join(launch_argv(intent)))
+        return 0
+    instance, mode, seed, package, cwd, *args = sys.argv[1:]
+    command = os.environ.pop("OBS_AGENT_TUI_BIN", None)
+    interpreter = os.environ.pop("OBS_AGENT_TUI_INTERPRETER", None)
+    has_environment = os.environ.pop("OBS_AGENT_TUI_ENV_FD", None)
     with use_lang(os.environ.get("OBS_AGENT_ATLAS_LANG")):
         try:
-            cwd, argv, env = prepare(instance, mode, seed, args, Path(package))
+            cwd, argv, env = prepare(instance, mode, seed, args, Path(package), cwd,
+                                     command=command, login_shell=True)
             os.chdir(cwd)
+            overrides = read_environment(3) if has_environment else {}
+            env.update(overrides)
+            if interpreter and command:
+                if "PATH" not in overrides:
+                    env["PATH"] = os.path.dirname(interpreter) + os.pathsep + env.get("PATH", os.defpath)
+                argv.insert(0, interpreter)
             os.execve(argv[0], argv, env)
         except service.ServiceError as exc:
             print(str(exc), file=sys.stderr)

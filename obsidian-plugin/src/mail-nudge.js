@@ -2,13 +2,12 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { Notice } from "obsidian";
-import { DIRECTORY, ROUTE, MailRoutes, tabRoutes } from "./mail-routes";
+import { DIRECTORY, MailRoutes, entries, readSmall, tabRoutes } from "./mail-routes";
 import { MailLimits } from "./mail-limits";
-import { shellQuote } from "./agents";
-import { validId } from "./agent-registry";
+import { shellQuote } from "./shell-words";
+import { agentKinds, getAgentAdapter, isTabMailbox, MAIL_NAME, mailDelivery, mailMode } from "./agent-registry";
 import { NUDGEABLE } from "./constants";
 
-const NAME = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 const FILE = /^\d{13}-[0-9a-f]{12}\.json$/;
 const SESSION = /^[A-Za-z0-9-]{8,80}$/;
 const POLL_MS = 5000;
@@ -18,40 +17,15 @@ const NOTICE_MS = 4000;
 // Agent Mail accepts 100,000 characters. JSON can use six bytes per escaped control character.
 const MESSAGE_BYTES = 640 * 1024;
 
-// Open only regular files, without following the final symlink or blocking on a FIFO.
-function readSmall(file, limit) {
-  let fd;
-  try {
-    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-    const info = fs.fstatSync(fd);
-    if (!info.isFile() || info.size > limit) return "";
-    const buffer = Buffer.alloc(Math.min(info.size, limit) + 1);
-    const size = fs.readSync(fd, buffer, 0, buffer.length, null);
-    return size <= limit ? buffer.toString("utf8", 0, size) : "";
-  } catch {
-    return "";
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
-}
-
-function entries(dir) {
-  try {
-    return fs.lstatSync(dir).isDirectory() ? fs.readdirSync(dir, { withFileTypes: true }) : [];
-  } catch {
-    return [];
-  }
-}
-
 function scanMail(root, routes = new Map()) {
   const batches = [];
   for (const box of entries(root)) {
-    if (!box.isDirectory() || !NAME.test(box.name)) continue;
+    if (!box.isDirectory() || !MAIL_NAME.test(box.name)) continue;
     const dir = path.join(root, box.name);
     const route = routes.get(box.name);
-    if (ROUTE.test(box.name) && !route) continue;
+    if (isTabMailbox(box.name) && !route) continue;
     const id = route?.id || readSmall(path.join(dir, "session"), 128).trim();
-    if (route?.agent === "opencode" ? !validId("opencode", id) : !SESSION.test(id)) continue;
+    if (!route && !SESSION.test(id)) continue;
     const inbox = path.join(dir, "inbox");
     const files = entries(inbox).filter(file => file.isFile() && FILE.test(file.name))
       .map(file => file.name).sort();
@@ -85,7 +59,8 @@ class MailNudger {
     this.routes = new MailRoutes();
     this.limits = new MailLimits();
     // The initial poll also lets a restarted Atlas server retire a previous runtime's tools.
-    this.openCodeRegistration = typeof plugin.atlasRequest === "function";
+    this.mailServices = new Map(agentKinds.filter(kind => mailDelivery(kind) === "service").map(kind => [kind,
+      { path: getAgentAdapter(kind)?.mailService, registered: typeof plugin.atlasRequest === "function" }]));
   }
 
   start() {
@@ -94,7 +69,7 @@ class MailNudger {
       this.closed = true;
       this.watcher?.close();
       this.routes.clear();
-      if (!this.running) void this.syncOpenCodeMail(null);
+      if (!this.running) void this.syncMailServices(null);
     });
     void this.poll();
   }
@@ -124,14 +99,18 @@ class MailNudger {
     }
   }
 
-  async syncOpenCodeMail(root) {
-    if (root === null && !this.openCodeRegistration) return new Set();
-    if (root !== null) this.openCodeRegistration = true;
-    const result = await this.plugin.atlasRequest("POST", "/api/opencode/mail/registration",
-      { owner: this.routes.instance, root });
-    if (result.status !== 200) return new Set();
-    if (root === null) this.openCodeRegistration = false;
-    return new Set(Array.isArray(result.data?.ready) ? result.data.ready : []);
+  async syncMailServices(root, routes = new Map()) {
+    for (const [kind, service] of this.mailServices) {
+      const managed = [...routes].filter(([, route]) => route.agent === kind);
+      const wanted = managed.length && mailMode(kind, this.plugin.settings) === "service" ? root : null;
+      if (!wanted && !service.registered) continue;
+      service.registered = true;
+      const result = await this.plugin.atlasRequest("POST", `${service.path}/registration`,
+        { owner: this.routes.instance, root: wanted });
+      if (result.status === 200) service.registered = !!wanted;
+      const ready = result.status === 200 && Array.isArray(result.data?.ready) ? new Set(result.data.ready) : new Set();
+      for (const [key, route] of managed) if (!ready.has(route.id)) routes.delete(key);
+    }
   }
 
   async nudgeTerminal(batch, session, tab, root, guard) {
@@ -139,7 +118,7 @@ class MailNudger {
     for (const file of batch.files) {
       try {
         const msg = JSON.parse(readSmall(path.join(batch.inbox, file), MESSAGE_BYTES));
-        if (typeof msg.from === "string" && NAME.test(msg.from)) senders.add(msg.from);
+        if (typeof msg.from === "string" && MAIL_NAME.test(msg.from)) senders.add(msg.from);
       } catch {
         // A reader can move the message while this scan is in progress.
       }
@@ -153,9 +132,12 @@ class MailNudger {
   }
 
   async nudge(batch, { root, sessions, routes }) {
-    const matches = sessions.filter(s => s?.session_id === batch.id && NUDGEABLE.has(s.status)
-      && (!batch.agent || s.agent === batch.agent)
-      && (s.agent !== "opencode" || (s.status === "idle" && s.opencode_running === false && !s.opencode_provider_limit)));
+    const matches = sessions.filter(s => {
+      if (s?.session_id !== batch.id || !NUDGEABLE.has(s.status) || batch.agent && s.agent !== batch.agent) return false;
+      const mode = s.agent == null ? "terminal" : mailMode(s.agent, this.plugin.settings);
+      return mode === "terminal" || mode === "service" && s.status === "idle"
+        && s.service?.running === false && !s.service.provider_limit;
+    });
     if (matches.length !== 1) return false;
     const session = matches[0];
     const tab = await this.plugin.tabForSession(session);
@@ -165,8 +147,9 @@ class MailNudger {
       && (batch.agent || readSmall(path.join(root, batch.name, "session"), 128).trim() === batch.id)
       && entries(batch.inbox).some(file => file.isFile() && file.name === batch.files.at(-1));
     if (!guard()) return false;
-    if (session.agent === "opencode") {
-      const result = await this.plugin.atlasRequest("POST", "/api/opencode/mail/nudge", {
+    const service = this.mailServices.get(session.agent);
+    if (service) {
+      const result = await this.plugin.atlasRequest("POST", `${service.path}/nudge`, {
         owner: this.routes.instance, session_id: batch.id, letter: batch.files.at(-1),
       });
       if (result.status !== 200 || !result.data?.delivery) return false;
@@ -186,35 +169,40 @@ class MailNudger {
       this.watch(root);
       if (!root) {
         this.routes.clear();
-        await this.syncOpenCodeMail(null);
+        await this.syncMailServices(null);
         return;
       }
       const active = await this.plugin.fetchActive();
       if (this.closed || root !== this.currentRoot()) return;
       const now = this.now();
-      const fresh = Array.isArray(active?.sessions);
-      if (fresh) this.lastActive = { sessions: active.sessions, at: now };
       // A slow or failed poll is not "no tabs": dropping the routes would strip reply addresses from mail.
-      const recent = !fresh && this.lastActive && now - this.lastActive.at < ROUTES_GRACE_MS;
-      const sessions = fresh ? active.sessions : recent ? this.lastActive.sessions : [];
+      const fresh = Array.isArray(active?.sessions);
+      const healthy = session => fresh && active.poll_health?.[session.agent] !== false;
+      const current = fresh ? active.sessions.filter(s => s && healthy(s)) : [];
+      this.lastActive = [...current.map(session => ({ session, at: now })),
+        ...(this.lastActive || []).filter(({ session, at }) => !healthy(session) && now - at < ROUTES_GRACE_MS)];
+      const sessions = this.lastActive.map(({ session }) => session);
       const tabs = sessions.length ? await this.plugin.terminalTabs() : [];
       if (this.closed || root !== this.currentRoot()) return;
-      const routes = tabRoutes(sessions, tabs, (id, agent, tab) =>
-        this.limits.forTab(id, agent, this.plugin.screenLines(tab.leaf), now), true);
-      const openCode = [...routes.values()].filter(route => route.agent === "opencode");
-      const ready = await this.syncOpenCodeMail(openCode.length ? root : null);
+      const claims = tabRoutes(sessions, tabs, (id, agent, tab) =>
+        this.limits.forTab(id, agent, this.plugin.screenLines(tab.leaf), now), this.plugin.settings);
+      await this.syncMailServices(root, claims);
       if (this.closed || root !== this.currentRoot()) return;
-      for (const route of openCode) {
-        if (!ready.has(route.id)) routes.delete(route.mailbox);
-      }
-      const limited = new Set([...routes.values()].filter(route => route.usage_limit).map(route => route.id));
-      this.limits.retain(new Set([...routes.values()].map(route => route.id)));
       try {
-        this.routes.publish(root, routes, root === mailRoot({}));
+        this.routes.publish(root, claims, root === mailRoot({}));
       } catch (error) {
         console.error("AI Session Atlas: could not advertise the open mail tabs", error);
       }
-      if (!fresh) return;               // nudges need the current busy state, not a remembered one
+      this.limits.retain(new Set([...claims.values()].map(route => route.id)));
+      if (!current.length) return;
+      // Publish every claim for Agent Mail, but skip local nudges for shared mailboxes.
+      const routes = new Map(), collisions = new Set();
+      for (const route of claims.values()) {
+        if (routes.has(route.mailbox)) collisions.add(route.mailbox);
+        routes.set(route.mailbox, route);
+      }
+      for (const mailbox of collisions) routes.delete(mailbox);
+      const limited = new Set([...routes.values()].filter(route => route.usage_limit).map(route => route.id));
       const pending = scanMail(root, routes).filter(batch => {
         const prior = this.sent.get(batch.inbox);
         return !prior || (batch.files.at(-1) > prior.file && this.now() - prior.at >= COOLDOWN_MS);
@@ -223,13 +211,13 @@ class MailNudger {
       for (const batch of pending) {
         if (this.closed || root !== this.currentRoot()) break;
         if (limited.has(batch.id) || nudged.has(batch.id)) continue;
-        if (await this.nudge(batch, { root, sessions, routes })) nudged.add(batch.id);
+        if (await this.nudge(batch, { root, sessions: current, routes })) nudged.add(batch.id);
       }
     } catch (error) {
       console.error("AI Session Atlas: mail poll failed", error);
     } finally {
       this.running = false;
-      if (this.closed) await this.syncOpenCodeMail(null);
+      if (this.closed) await this.syncMailServices(null);
     }
   }
 }

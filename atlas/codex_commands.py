@@ -76,7 +76,7 @@ def _roots(home: str | None) -> list[str]:
 
 def _codex_home() -> str:
     # The index imports a lot: only when asked.
-    from .index import codex_home
+    from .codex_rollouts import codex_home
     return codex_home()
 
 

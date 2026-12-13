@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import shlex
 import sqlite3
 import subprocess
 import uuid
 from datetime import datetime, timezone
 
 from . import agents, prompts
+from .launch_argv import Launch, copy_command
 from .messages import msg
 
 JOB_KINDS = ("catalog_summary", "handoff", "classification")
@@ -20,7 +19,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def valid_session_id(value: str, agent: str = agents.CLAUDE) -> bool:
+def valid_session_id(value: str, agent: str) -> bool:
     return agents.valid_id(agent, value)
 
 
@@ -41,56 +40,31 @@ def resume_cwd(conn: sqlite3.Connection, session_id: str) -> str | None:
     return row["cwd_last"] if row["cwd_last"] and os.path.isdir(row["cwd_last"]) else None
 
 
-def resume_command(cwd: str | None, session_id: str, fork: bool = False,
-                   agent: str = agents.CLAUDE) -> str | None:
-    """Every argument is POSIX-quoted: cd '<cwd>' breaks on an apostrophe in the path."""
-    agent = agents.require(agent, (agents.CLAUDE, agents.CODEX), "resume")
-    if not cwd or not valid_session_id(session_id, agent):
-        return None
-    if agent == agents.CODEX:
-        parts = ["codex", "fork" if fork else "resume", session_id]
-    else:
-        parts = ["claude", "--resume", session_id] + (["--fork-session"] if fork else [])
-    return f"cd {shlex.quote(cwd)} && " + " ".join(shlex.quote(p) for p in parts)
+def resume_launch(cwd, session_id, *, agent, fork=False):
+    agents.require_mode(agent, "fork" if fork else "resume")
+    if cwd and valid_session_id(session_id, agent):
+        return Launch(agent, "fork" if fork else "resume", cwd, session_id)
+    return None
 
 
-def session_resume_command(conn: sqlite3.Connection, cwd: str | None, session_id: str,
-                           agent: str = agents.CLAUDE) -> tuple[str | None, str | None]:
-    """(command, cwd): `claude attach <job>` while the session runs in a background job (Claude Code
-    refuses `--resume` then), otherwise the ordinary resume."""
-    # jobs → active → search: imported when used.
-    from . import jobs
-    agent = agents.require(agent, (agents.CLAUDE, agents.CODEX), "resume")
-    claude = agent == agents.CLAUDE and valid_session_id(session_id, agent)
-    job = jobs.live_job(conn, session_id) if claude else None
-    if job:
-        cwd = cwd or (job["cwd"] if job["cwd"] and os.path.isdir(job["cwd"]) else None)
-        return jobs.attach_command(cwd, job["job_id"]), cwd
-    return resume_command(cwd, session_id, agent=agent), cwd
+def resume_command(cwd, session_id, fork=False, *, agent):
+    return copy_command(resume_launch(cwd, session_id, agent=agent, fork=fork))
 
 
-def prompt_word(prompt: str) -> str:
-    """The first prompt as one argument the agent cannot read as anything else: a leading space
-    keeps "-x" from being a flag and a single word ("resume", "update") from being a subcommand."""
-    return " " + prompt if prompt.startswith("-") or len(prompt.split()) < 2 else prompt
+def session_resume_launch(conn, cwd, session_id, agent):
+    agents.require_mode(agent, "resume")
+    if agents.supports(agent, "attach_resume") and valid_session_id(session_id, agent):
+        attached = agents.operation(agent, "attach_resume")(conn, cwd, session_id)
+        if attached:
+            return attached
+    return resume_launch(cwd, session_id, agent=agent), cwd
 
 
-def agent_command(cwd: str, agent: str, new_id: str | None, prompt: str = "") -> str:
-    """Claude Code takes the new id up front; Codex picks its own thread id when it starts."""
-    agent = agents.require(agent, (agents.CLAUDE, agents.CODEX), "new session launch")
-    parts = ["codex"] if agent == agents.CODEX else ["claude", "--session-id", new_id or ""]
-    if prompt:
-        parts.append(prompt_word(prompt))
-    return f"cd {shlex.quote(cwd)} && " + " ".join(shlex.quote(p) for p in parts)
-
-
-def new_session_command(cwd: str | None, new_id: str, handoff_path: str,
-                        agent: str = agents.CLAUDE) -> str | None:
-    """The command carries the real first prompt, not just a promise of one in the docs."""
-    agent = agents.require(agent, (agents.CLAUDE, agents.CODEX), "handoff launch")
-    if not cwd or not valid_session_id(new_id, agent):
-        return None
-    return agent_command(cwd, agent, new_id, prompts.resume(handoff_path))
+def handoff_launch(cwd, new_id, handoff_path, agent):
+    agents.require_op(agent, "handoff")
+    if cwd and valid_session_id(new_id, agent):
+        return Launch(agent, "new", cwd, new_id, prompt=prompts.resume(handoff_path))
+    return None
 
 
 def open_in_terminal(cwd: str, command: str) -> tuple[bool, str]:
@@ -119,22 +93,13 @@ MAX_TITLE = 200
 
 def rename_session(conn: sqlite3.Connection, session_id: str, title: str,
                    write_to_transcript: bool = True) -> dict:
-    """Writes the title to the catalog and, optionally, to the agent itself.
-
-    Claude Code: the only place that touches the transcript file — an append of one line in the
-    same form Claude Code writes itself (`custom-title`), no rewriting and no truncation.
-    Codex: Codex's own `thread/name/set` (`rename_in_codex`).
-    """
+    """Keep the catalog override even if the native title write fails."""
     title = " ".join((title or "").split())[:MAX_TITLE]
     if not title:
         raise ValueError(msg("rename.empty"))
-    row = conn.execute(
-        "SELECT source_path, agent FROM sessions WHERE session_id=?", (session_id,)
-    ).fetchone()
-    agent = agents.require(row["agent"], (agents.CLAUDE, agents.CODEX), "rename") if row else agents.CLAUDE
-    if not valid_session_id(session_id, agent):
-        raise ValueError(msg("session_id.invalid"))
-
+    agent = agents.resolve_session(conn, session_id)
+    write = agents.operation(agent, "write_title")
+    path = conn.execute("SELECT source_path FROM sessions WHERE session_id=?", (session_id,)).fetchone()[0]
     conn.execute(
         "INSERT INTO user_overrides (session_id, title, updated_at) VALUES (?,?,datetime('now')) "
         "ON CONFLICT(session_id) DO UPDATE SET title=excluded.title, updated_at=datetime('now')",
@@ -145,35 +110,8 @@ def rename_session(conn: sqlite3.Connection, session_id: str, title: str,
     written = False
     error = None
     if write_to_transcript:
-        if row is None:
-            error = msg("rename.no_transcript")
-        elif agent == agents.CODEX:
-            written, error = rename_in_codex(session_id, title)
-        else:
-            try:
-                line = json.dumps({"type": "custom-title", "customTitle": title,
-                                   "sessionId": session_id}, ensure_ascii=False) + "\n"
-                # One record in one call in append mode: a live session writes to this same
-                # file, and its line must not be cut.
-                with open(row["source_path"], "a", encoding="utf-8") as fh:
-                    fh.write(line)
-                written = True
-            except OSError as exc:
-                error = msg("rename.append_failed", error=exc)
+        written, error = write(path, session_id, title)
     return {"title": title, "written_to_transcript": written, "error": error}
-
-
-def rename_in_codex(session_id: str, title: str) -> tuple[bool, str | None]:
-    """Codex renames its own thread (`thread/name/set`); its rollout is never written here.
-    Any failure keeps the catalog name and says why."""
-    from . import codex_app, index  # index imports actions: imported when used
-    try:
-        codex_app.set_thread_name(index.codex_home(), session_id, title)
-    except codex_app.CodexError as exc:
-        if exc.code == codex_app.METHOD_NOT_FOUND:
-            return False, msg("rename.codex_old")
-        return False, msg("rename.codex_failed", error=exc)
-    return True, None
 
 
 # --- job registry -----------------------------------------------------------
@@ -252,15 +190,8 @@ def is_cancelled(conn: sqlite3.Connection, job_id: str) -> bool:
 
 # --- new session launch -----------------------------------------------------
 
-# A Codex launch writes its own handoff file: the new thread is found by this name in its first prompt.
-CODEX_HANDOFF_NAME = re.compile(r"^launch-[0-9A-Za-z-]{1,8}-[0-9a-f]{12}\.md$")
-
-
 def handoff_name(source_session_id: str, agent: str) -> str:
-    agent = agents.require(agent, (agents.CLAUDE, agents.CODEX), "handoff launch")
-    if agent == agents.CODEX:
-        return f"launch-{source_session_id[:8]}-{uuid.uuid4().hex[:12]}.md"
-    return f"launch-{source_session_id[:8]}.md"
+    return agents.operation(agent, "handoff")(source_session_id)
 
 
 def register_pending_launch(conn: sqlite3.Connection, source_session_id: str,
@@ -279,49 +210,29 @@ def register_pending_launch(conn: sqlite3.Connection, source_session_id: str,
 def confirm_launches(conn: sqlite3.Connection) -> int:
     """Confirms the launches whose sessions have appeared in the catalog."""
     rows = conn.execute(
-        "SELECT new_session_id FROM pending_launches WHERE confirmed_at IS NULL"
+        "SELECT p.new_session_id FROM pending_launches p JOIN sessions child ON child.session_id=p.new_session_id "
+        "LEFT JOIN sessions parent ON parent.session_id=p.source_session_id WHERE p.confirmed_at IS NULL "
+        "AND (parent.agent IS NULL OR parent.agent=child.agent)"
     ).fetchall()
     confirmed = 0
     for row in rows:
-        exists = conn.execute(
-            "SELECT 1 FROM sessions WHERE session_id=?", (row["new_session_id"],)
-        ).fetchone()
-        if exists:
-            conn.execute(
-                "UPDATE pending_launches SET confirmed_at=? WHERE new_session_id=?",
-                (_now(), row["new_session_id"]),
-            )
-            confirmed += 1
+        conn.execute(
+            "UPDATE pending_launches SET confirmed_at=? WHERE new_session_id=?",
+            (_now(), row["new_session_id"]),
+        )
+        confirmed += 1
     conn.commit()
     return confirmed
-
-
-def link_codex_launch(conn: sqlite3.Connection, session_id: str, first_prompt: str | None) -> bool:
-    """Codex cannot start with a given id, so its launch is registered under a placeholder and
-    takes the thread's id once a thread whose first prompt names the launch's handoff file appears."""
-    if not first_prompt or conn.execute(
-            "SELECT 1 FROM pending_launches WHERE new_session_id=?", (session_id,)).fetchone():
-        return False
-    rows = conn.execute(
-        "SELECT new_session_id, handoff_path FROM pending_launches WHERE confirmed_at IS NULL "
-        "ORDER BY created_at DESC").fetchall()
-    for row in rows:
-        path = row["handoff_path"] or ""
-        if CODEX_HANDOFF_NAME.match(os.path.basename(path)) and path in first_prompt:
-            conn.execute(
-                "UPDATE pending_launches SET new_session_id=?, confirmed_at=? WHERE new_session_id=?",
-                (session_id, _now(), row["new_session_id"]))
-            return True
-    return False
 
 
 def lineage(conn: sqlite3.Connection, session_id: str) -> dict:
     derived_from = conn.execute(
         "SELECT source_session_id, handoff_path, confirmed_at FROM pending_launches "
-        "WHERE new_session_id=?", (session_id,)
+        "WHERE new_session_id=? AND confirmed_at IS NOT NULL", (session_id,)
     ).fetchone()
     children = conn.execute(
-        "SELECT new_session_id, confirmed_at FROM pending_launches WHERE source_session_id=?",
+        "SELECT new_session_id, confirmed_at FROM pending_launches "
+        "WHERE source_session_id=? AND confirmed_at IS NOT NULL",
         (session_id,),
     ).fetchall()
     return {
@@ -330,27 +241,39 @@ def lineage(conn: sqlite3.Connection, session_id: str) -> dict:
     }
 
 
-def actions_for(conn: sqlite3.Connection, session_id: str) -> dict:
+def actions_for(conn: sqlite3.Connection, session_id: str, *, allow_live_job: bool = False) -> dict:
     """Everything a card needs: ready commands and warnings, without running anything."""
     row = conn.execute(
         "SELECT last_activity_at, content_hash, agent, cwd_last, COALESCE(d.archived,0) archived, "
         "human_turns, machine_turns FROM sessions LEFT JOIN opencode_details d USING(session_id) WHERE session_id=?",
         (session_id,)).fetchone()
-    agent = row["agent"] if row else None
-    kind = agent if row else agents.CLAUDE
-    if kind == agents.OPENCODE:
-        from . import opencode_actions, opencode_service
+    if row is None:
+        if not allow_live_job:
+            return {"error": msg("server.no_such_session")}
+        for kind in agents.all():
+            if agents.supports(kind, "attach_resume"):
+                resume, cwd = session_resume_launch(conn, None, session_id, kind)
+                if resume is not None:
+                    break
+        else:
+            return {"error": msg("server.no_such_session")}
+    else:
+        kind = row["agent"]
+    if agents.supports(kind, "resume_service"):
+        from . import opencode_service
 
         result = {"agent": kind, "archived": bool(row["archived"]),
                   "empty": not (row["human_turns"] or row["machine_turns"]),
                   "lineage": lineage(conn, session_id)}
         try:
-            result["resume_command"] = opencode_actions.resume(session_id)["command"]
+            resumed = agents.operation(kind, "resume_service")(session_id)
+            result.update(resume_command=resumed["command"], resume_launch=resumed["launch"])
         except opencode_service.ServiceError as exc:
             result["resume_error"] = str(exc)
         return result
-    cwd = resume_cwd(conn, session_id)
-    resume, cwd = session_resume_command(conn, cwd, session_id, kind)
+    if row is not None:
+        resume, cwd = session_resume_launch(conn, resume_cwd(conn, session_id), session_id, kind)
+    fork = resume_launch(cwd, session_id, agent=kind, fork=True) if "fork" in agents.launch_modes(kind) else None
     warnings = []
     if cwd is None:
         warnings.append(msg("actions.no_workdir"))
@@ -358,9 +281,11 @@ def actions_for(conn: sqlite3.Connection, session_id: str) -> dict:
     return {
         "resume_cwd": cwd,
         "content_hash": row["content_hash"] if row else None,
-        "agent": agent,
-        "resume_command": resume,
-        "fork_command": resume_command(cwd, session_id, fork=True, agent=kind),
+        "agent": kind,
+        "resume_command": copy_command(resume),
+        "resume_launch": resume.request() if resume else None,
+        "fork_command": copy_command(fork),
+        "fork_launch": fork.request() if fork else None,
         "can_open_terminal": cwd is not None,
         "warnings": warnings,
         "lineage": lineage(conn, session_id),

@@ -59,7 +59,7 @@ function domStub() {
  * storage: what localStorage holds at page load, {key: string}.
  */
 export function loadPage(files = pageOrder(), {
-  storage = {}, agents = JSON.parse(fs.readFileSync(path.join(ROOT, "atlas/agents.json"))), setup,
+  storage = {}, agents = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/active-page-registry.json"))), setup,
 } = {}) {
   const noop = () => 0;
   const ctx = vm.createContext({

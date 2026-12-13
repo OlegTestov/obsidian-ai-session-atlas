@@ -58,7 +58,7 @@ def test_existing_catalog_gains_row_lookup_without_reindex(write_session, atlas_
                                assistant_tool("Bash", {"command": "cat /code/unique.py"})])
     sid = os.path.basename(path)[:-6]
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     before = [tuple(r) for r in conn.execute("SELECT * FROM fts")]
     conn.execute("INSERT INTO user_overrides(session_id,title,updated_at) VALUES (?,?,?)", (sid,"mine","now"))
     conn.execute("INSERT INTO classification(session_id,topic,content_hash,classifier_version,created_at) "
@@ -79,7 +79,7 @@ def test_existing_catalog_gains_row_lookup_without_reindex(write_session, atlas_
         assert actual == mapped
     with open(path,"a") as f:
         f.write(user_text("new unique tail",ts="2026-09-02T10:00:00.000Z"))
-    assert index.index_all(conn,root=str(atlas_env["projects"]))["tail"] == 1
+    assert index.index_all(conn, roots={"claude": str(atlas_env["projects"])})["tail"] == 1
     assert search.search(conn,"unique")
     conn.close()
 
@@ -87,7 +87,7 @@ def test_existing_catalog_gains_row_lookup_without_reindex(write_session, atlas_
 def test_migration_failure_is_atomic(write_session, atlas_env, monkeypatch):
     write_session("p", [user_text("preserved original")])
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     conn.execute("DROP TABLE fts_rows")
     conn.execute("UPDATE meta SET value='12' WHERE key='schema_version'")
     conn.commit()
@@ -111,7 +111,7 @@ def test_classification_finishes_while_the_index_and_manual_edits_change(
     path = write_session("p", [user_text("classify target")])
     sid = os.path.basename(path)[:-6]
     conn = _catalog()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     job, _ = actions.claim_job(conn, "batch", "classification", "test")
     conn.close()
     calls = []
@@ -126,7 +126,7 @@ def test_classification_finishes_while_the_index_and_manual_edits_change(
                 f.write(user_text("new work", ts="2026-09-02T10:00:00.000Z"))
             steps = []
             other.set_progress_handler(lambda: steps.append(1) or len(steps) > 180, 100)
-            result = index.index_all(other, root=str(atlas_env["projects"]))
+            result = index.index_all(other, roots={"claude": str(atlas_env["projects"])})
             other.set_progress_handler(None, 0)
             assert result["indexed"] == 1 and result["errors"] == 0
             other.execute("INSERT INTO user_overrides(session_id,topic,updated_at) VALUES (?,?,?)",

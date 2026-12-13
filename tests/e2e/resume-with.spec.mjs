@@ -60,7 +60,7 @@ const sentOf = (page, type) => page.evaluate(t => window.sent.filter(m => m.type
 async function removeCopy(frame, id) {
   return frame.locator("body").evaluate(async (_, sid) => {
     const r = await fetch("/api/delete", {
-      method: "POST", headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN },
+      method: "POST", headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN, "X-Atlas-Page": window.ATLAS_PAGE_PROTOCOL },
       body: JSON.stringify({ session_id: sid, confirmed: true }) });
     return r.ok ? "200" : `${r.status} ${await r.text()}`;
   }, id);
@@ -253,7 +253,7 @@ test("outside Obsidian: the copy is created and its command is shown", async ({ 
                                                                                  { timeout: 10000 });
   } finally {
     const status = await page.evaluate(async sid => (await fetch("/api/delete", {
-      method: "POST", headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN },
+      method: "POST", headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN, "X-Atlas-Page": window.ATLAS_PAGE_PROTOCOL },
       body: JSON.stringify({ session_id: sid, confirmed: true }) })).status, id);
     expect(status).toBe(200);
   }

@@ -75,9 +75,13 @@ def test_fork_seed_forks(tmp_path):
         ["--resume", OLD, "--fork-session"]
 
 
-def test_missing_seed_session_starts_fresh(tmp_path):
-    call = run(tmp_path, "claude", "inst-4", "resume", NEW)[-1]      # no such transcript
-    assert _tail(call)[0] == "--session-id" and _tail(call)[1] != NEW
+def test_missing_seed_session_is_refused(tmp_path):
+    env, work = _env(tmp_path)
+    env["OBS_AGENT_STRICT_LAUNCH"] = "1"
+    result = subprocess.run(["zsh", str(SCRIPT), "claude", "inst-4", "resume", NEW],
+                            cwd=work, env=env, capture_output=True, timeout=20)
+    assert result.returncode == 64 and b"session is unavailable" in result.stderr
+    assert not (tmp_path / "calls").exists()
 
 
 def test_ribbon_tab_without_seed_starts_a_new_session(tmp_path):
@@ -149,12 +153,14 @@ def _codex_stub(tmp_path, env, work):
     """codex records its arguments and, like the real one, writes a rollout for the thread it starts."""
     home = tmp_path / "codex-home"
     env["CODEX_HOME"] = str(home)
+    env["OBS_AGENT_CODEX_TRACK_EVERY"] = "0.1"
     stub = tmp_path / "bin" / "codex"
     stub.write_text(
         '#!/bin/zsh\n[[ "$1" == --help ]] && exit 0\nprint -r -- "${(pj:\\x1f:)@}" >> "$CALLS"\n'
         'd="$CODEX_HOME/sessions/2026/10/03"; mkdir -p "$d"\n'
         f'print -r -- \'{{"timestamp":"t","type":"session_meta","payload":{{"id":"{NEW}","cwd":"\'"$PWD"\'"}}}}\' '
-        f'> "$d/rollout-2026-10-03T10-00-00-{NEW}.jsonl"\n',
+        f'> "$d/rollout-2026-10-03T10-00-00-{NEW}.jsonl"\n'
+        f'exec -a codex /bin/sleep 1 3>> "$d/rollout-2026-10-03T10-00-00-{NEW}.jsonl"\n',
                     encoding="utf-8")
     stub.chmod(0o755)
 
@@ -176,7 +182,7 @@ def test_codex_new_starts_with_the_first_prompt_and_records_the_thread(tmp_path)
     assert calls == [[prompt]]
     assert f"codex\tcodex-tab-2\t{NEW}\t" in registry
     # After a restart the tab resumes the recorded thread; the prompt is not sent again.
-    calls, _ = _codex_run(tmp_path, "codex-tab-2", "new", "", prompt)
+    calls, _ = _codex_run(tmp_path, "codex-tab-2", "restore")
     assert calls[-1] == ["resume", NEW]
 
 
@@ -266,7 +272,9 @@ def test_tab_script_passes_its_pid_to_the_hook(tmp_path):
 def test_resume_hint_is_printed_after_leaving_alternate_screen(tmp_path):
     env, work = _env(tmp_path)
     stub = tmp_path / "bin" / "claude"
-    stub.write_text(f'#!/bin/zsh\nprint "Resume this session with:"\nprint "claude --resume {OLD}"\n',
+    stub.write_text(f'#!/bin/zsh\nsource "{SCRIPTS}/agent-registry-lib.zsh"\n'
+                    f'upsert_resume_id claude "$OBS_AGENT_INSTANCE" {OLD}\n'
+                    f'print "Resume this session with:"\nprint "claude --resume {OLD}"\n',
                     encoding="utf-8")
     stub.chmod(0o755)
     out = subprocess.run(["zsh", str(SCRIPT), "claude", "inst-hint", "resume", OLD],
@@ -302,7 +310,7 @@ def test_standalone_launcher_starts_with_empty_path(tmp_path):
     sid = "01234567-89ab-cdef-0123-456789abcdef"
     env = {"HOME": str(home), "ZDOTDIR": str(home), "PATH": "",
            "OBS_AGENT_TERMINAL_STATE_DIR": str(tmp_path / "state"),
-           "OBS_AGENT_TERMINAL_NO_SHELL": "1"}
+           "OBS_AGENT_ATLAS_RUNTIME": str(SCRIPTS.parents[1]), "OBS_AGENT_TERMINAL_NO_SHELL": "1"}
     run = subprocess.run(
         ["/bin/zsh", str(scripts / "agent-resume-terminal.zsh"), "claude", "pathless", "new", sid],
         cwd=tmp_path, env=env, capture_output=True, text=True,
@@ -321,12 +329,13 @@ def test_codex_quick_exit_uses_codex_id_grammar(tmp_path):
     scripts = tmp_path / "scripts"
     shutil.copytree(SCRIPTS, scripts)
     root = SCRIPTS.parents[1]
+    env["OBS_AGENT_ATLAS_RUNTIME"] = str(root)
     rows = json.loads((root / "atlas/agents.json").read_text())
     next(row for row in rows if row["id"] == "claude")["idPattern"] = "^claude_[a-z0-9]+$"
     registry = tmp_path / "agents.json"
     registry.write_text(json.dumps(rows))
-    generated = subprocess.check_output(["node", str(root / "tools/agent_registry.mjs"), str(registry)])
-    (scripts / "agent-kinds.zsh").write_bytes(generated)
+    subprocess.run(["node", str(root / "tools/agent_registry.mjs"), str(registry), str(tmp_path)], check=True)
+    shutil.copyfile(tmp_path / "obsidian-plugin/scripts/agent-kinds.zsh", scripts / "agent-kinds.zsh")
 
     run = subprocess.run(
         ["/bin/zsh", str(scripts / SCRIPT.name), "codex", "quick", "new", "", "first prompt"],

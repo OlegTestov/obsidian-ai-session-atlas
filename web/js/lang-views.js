@@ -255,7 +255,7 @@
       "newsess.preparing": "preparing…",
       "newsess.notStarted": "not started: {msg}",
       "newsess.previousStarted": "A terminal from the previous launch started.",
-      "newsess.outside": "Outside Obsidian: run the command in a terminal.",
+      "newsess.outside": "Run this command in a terminal. It uses that terminal’s agent configuration.",
 
       // --- Commands (active-commands.js) ---
       "cmd.model.default": "default",
@@ -553,7 +553,7 @@
       "newsess.preparing": "готовлю…",
       "newsess.notStarted": "не запущено: {msg}",
       "newsess.previousStarted": "Терминал из прошлого запуска уже открыт.",
-      "newsess.outside": "Вне Obsidian: выполни команду в терминале.",
+      "newsess.outside": "Выполни команду в терминале. Она использует настройки агента в этом терминале.",
 
       // --- Commands (active-commands.js) ---
       "cmd.model.default": "по умолчанию",

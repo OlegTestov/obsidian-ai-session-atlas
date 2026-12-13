@@ -48,34 +48,34 @@ def test_codex_continued_tail_and_previous(monkeypatch, write_rollout, legacy):
     monkeypatch.setattr(feed, "FIRST_WINDOW", 8192)
     monkeypatch.setattr(feed, "MAX_WINDOW", 16384)
     path, _ = long_rollout(write_rollout, 90_000, legacy=legacy)
-    last = feed.feed_page(path, turns=1, with_events=True)
+    last = feed.feed_page(path, turns=1, with_events=True, agent="codex")
     assert last["has_more"]
     [tail] = last["turns"]
     assert tail["continued"] and tail["goal"] and not tail["prompt"]
     assert tail["reply"] == REPLY and tail["reply_at"] and tail["started_at"]
     assert tail["steps"][0]["detail"] == ["make check"]
     assert tail["events"]["events"][0]["status"] == "ok"
-    page = feed.feed_page(path, turns=1, before_id=tail["id"], history=last["history"])
+    page = feed.feed_page(path, turns=1, before_id=tail["id"], history=last["history"], agent="codex")
     [prompt] = page["turns"]
     assert prompt["prompt"] == "Last real prompt" and prompt["reply"] == "Initial reply"
     assert page["has_more"]
-    older = feed.feed_page(path, before_id=prompt["id"], history=page["history"])
+    older = feed.feed_page(path, before_id=prompt["id"], history=page["history"], agent="codex")
     assert [t["prompt"] for t in older["turns"]] == ["Earlier"] and not older["has_more"]
 
     with open(path, "a") as fh:
         fh.write(cx_agent("A later update", ts="2026-09-01T10:02:00Z"))
-    updated_page = feed.feed_page(path, since_id=tail["id"], history=last["history"])
+    updated_page = feed.feed_page(path, since_id=tail["id"], history=last["history"], agent="codex")
     [updated] = updated_page["turns"]
     assert updated["id"] == tail["id"] and updated["reply"] == "A later update"
     with open(path, "a") as fh:
         fh.write(cx_user("New real prompt", ts="2026-09-01T10:03:00Z"))
-    resumed = feed.feed_page(path, turns=1, since_id=tail["id"], history=updated_page["history"])
+    resumed = feed.feed_page(path, turns=1, since_id=tail["id"], history=updated_page["history"], agent="codex")
     assert not resumed.get("reset") and resumed["has_more"] is None
     rebuilt, prompt = resumed["turns"]
     assert rebuilt["id"] == tail["id"] and rebuilt["reply"] == "A later update"
     assert rebuilt["steps"][0]["detail"] == ["make check"]
     assert prompt["prompt"] == "New real prompt"
-    prior = feed.feed_page(path, turns=1, before_id=rebuilt["id"], history=resumed["history"])
+    prior = feed.feed_page(path, turns=1, before_id=rebuilt["id"], history=resumed["history"], agent="codex")
     assert [t["prompt"] for t in prior["turns"]] == ["Last real prompt"]
 
 
@@ -84,7 +84,7 @@ def test_goal_label_checks_the_continuation_text_before_the_window(monkeypatch, 
     monkeypatch.setattr(feed, "FIRST_WINDOW", 8192)
     monkeypatch.setattr(feed, "MAX_WINDOW", 16384)
     path, _ = long_rollout(write_rollout, 90_000, goal_before_gap=True, goal_body=body)
-    [tail] = feed.feed_page(path)["turns"]
+    [tail] = feed.feed_page(path, agent="codex")["turns"]
     assert tail["continued"] and tail.get("goal", False) is expected_goal
 
 
@@ -92,7 +92,7 @@ def test_codex_without_real_prompts_is_empty(monkeypatch, write_rollout):
     monkeypatch.setattr(feed, "FIRST_WINDOW", 8192)
     monkeypatch.setattr(feed, "MAX_WINDOW", 16384)
     path, _ = long_rollout(write_rollout, 90_000, prompts=False)
-    page = feed.feed_page(path)
+    page = feed.feed_page(path, agent="codex")
     assert page["turns"] == [] and not page["has_more"]
 
 
@@ -106,11 +106,11 @@ def test_claude_continued_tail_and_previous(tmp_path, monkeypatch):
                     + rec(type="assistant", timestamp="2026-09-01T10:03:00Z", message={"content": [
                         {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "report.md"}}]})
                     + assistant_text(REPLY))
-    latest = feed.feed_page(str(path))
+    latest = feed.feed_page(str(path), agent="claude")
     [tail] = latest["turns"]
     assert tail["continued"] and not tail.get("goal")
     assert tail["reply"] == REPLY and tail["steps"][0]["detail"] == ["report.md"]
-    prior = feed.feed_page(str(path), before_id=tail["id"])
+    prior = feed.feed_page(str(path), before_id=tail["id"], agent="claude")
     [prompt] = prior["turns"]
     assert prompt["prompt"] == "Real Claude prompt" and prompt["reply"] == "Initial Claude reply"
     assert not prior["has_more"]
@@ -122,10 +122,10 @@ def test_long_claude_turn_survives_live_merge_and_bounded_previous(tmp_path, mon
         {"type": "tool_use", "id": "check", "name": "Bash", "input": {"command": "make check"}}]})
     path.write_text(user_text("Original prompt", uuid="original") + assistant_text("Initial reply")
                     + rec(type="progress", data="x" * (1024 * 1024)) * 24 + call + assistant_text(REPLY))
-    [tail] = feed.feed_page(str(path))["turns"]
+    [tail] = feed.feed_page(str(path), agent="claude")["turns"]
     with path.open("a") as fh:
         fh.write(assistant_text("Rebuilt reply") + user_text("New prompt", uuid="new") + assistant_text("New reply"))
-    resumed = feed.feed_page(str(path), since_id=tail["id"])
+    resumed = feed.feed_page(str(path), since_id=tail["id"], agent="claude")
     assert [(t["id"], t["reply"]) for t in resumed["turns"]] == [(tail["id"], "Rebuilt reply"), ("new", "New reply")]
     assert not resumed.get("reset")
     assert resumed["turns"][0]["gap_before"]
@@ -137,7 +137,7 @@ def test_long_claude_turn_survives_live_merge_and_bounded_previous(tmp_path, mon
         return original_window(path, size, window, *args, **kwargs)
 
     monkeypatch.setattr(feed, "_window", bounded_window)
-    previous = feed.feed_page(str(path), before_id=resumed["turns"][0]["id"])
+    previous = feed.feed_page(str(path), before_id=resumed["turns"][0]["id"], agent="claude")
     assert [t["id"] for t in previous["turns"]] == ["original"] and not previous["has_more"]
 
 
@@ -146,7 +146,7 @@ def test_stale_flat_cursor_returns_a_replacement(monkeypatch, write_rollout, new
     monkeypatch.setattr(feed, "FIRST_WINDOW", 8192)
     monkeypatch.setattr(feed, "MAX_WINDOW", 16384)
     path, _ = long_rollout(write_rollout, 90_000)
-    first = feed.feed_page(path, turns=1)
+    first = feed.feed_page(path, turns=1, agent="codex")
     [old] = first["turns"]
     pad = cx("response_item", {"type": "function_call_output", "call_id": "padding", "output": "x " * 2048})
     reply_time = "2026-09-01T11:00:00Z"
@@ -154,14 +154,14 @@ def test_stale_flat_cursor_returns_a_replacement(monkeypatch, write_rollout, new
         fh.write(pad * 10 + (cx_user("New prompt", ts=reply_time) if new_prompt else "")
                  + cx_exec("make more") + cx_agent("Later reply", ts=reply_time))
 
-    polled = feed.feed_page(path, turns=1, since_id=old["id"], history=first["history"])
+    polled = feed.feed_page(path, turns=1, since_id=old["id"], history=first["history"], agent="codex")
     assert polled["reset"] and polled.get("replaces") == old["id"]
     [latest] = polled["turns"]
     assert latest["id"] != old["id"] and latest["reply"] == "Later reply"
     assert bool(latest.get("continued")) is not new_prompt
-    assert polled["turns"] == feed.feed_page(path, turns=1, history=polled["history"])["turns"]
+    assert polled["turns"] == feed.feed_page(path, turns=1, history=polled["history"], agent="codex")["turns"]
     if not new_prompt:
-        previous = feed.feed_page(path, turns=1, before_id=latest["id"], history=polled["history"])
+        previous = feed.feed_page(path, turns=1, before_id=latest["id"], history=polled["history"], agent="codex")
         assert [t["prompt"] for t in previous["turns"]] == ["Last real prompt"]
 
 
@@ -170,7 +170,7 @@ def test_claude_poll_reuses_frozen_prompt_seek_after_append(tmp_path, monkeypatc
     monkeypatch.setattr(feed, "MAX_WINDOW", 4096)
     path = tmp_path / "claude.jsonl"
     path.write_text(user_text("Original prompt") + tool_result("x" * 2048) * 10 + assistant_text(REPLY))
-    [tail] = feed.feed_page(str(path))["turns"]
+    [tail] = feed.feed_page(str(path), agent="claude")["turns"]
     find_prompt = feed_seek.find_prompt
     seeks = []
 
@@ -181,15 +181,15 @@ def test_claude_poll_reuses_frozen_prompt_seek_after_append(tmp_path, monkeypatc
     monkeypatch.setattr(feed_seek, "find_prompt", track_seek)
     with path.open("a") as fh:
         fh.write(assistant_text("Updated reply"))
-    [updated] = feed.feed_page(str(path), since_id=tail["id"])["turns"]
+    [updated] = feed.feed_page(str(path), since_id=tail["id"], agent="claude")["turns"]
     assert updated["id"] == tail["id"] and updated["reply"] == "Updated reply"
-    [previous] = feed.feed_page(str(path), before_id=tail["id"])["turns"]
+    [previous] = feed.feed_page(str(path), before_id=tail["id"], agent="claude")["turns"]
     assert previous["prompt"] == "Original prompt"
     assert seeks == []
 
     # A same-size rewrite can change the prompt without changing the cursor's size.
     path.write_text(path.read_text().replace("Original prompt", "Replaced prompt"))
-    [previous] = feed.feed_page(str(path), before_id=tail["id"])["turns"]
+    [previous] = feed.feed_page(str(path), before_id=tail["id"], agent="claude")["turns"]
     assert previous["prompt"] == "Replaced prompt"
 
 
@@ -238,8 +238,8 @@ def test_join_keeps_the_record_crossing_the_window_start(tmp_path, monkeypatch):
     path.write_text(prefix + crossing + rec(type="progress", data="x" * needed) + end)
     assert path.stat().st_size - feed.MAX_WINDOW == offset
     assert len(prompt) < offset < len(prompt) + feed.FIRST_WINDOW
-    [tail] = feed.feed_page(str(path))["turns"]
-    [previous] = feed.feed_page(str(path), before_id=tail["id"])["turns"]
+    [tail] = feed.feed_page(str(path), agent="claude")["turns"]
+    [previous] = feed.feed_page(str(path), before_id=tail["id"], agent="claude")["turns"]
     assert previous["reply"] == "The reply at the join"
     assert not tail.get("gap_before")
 
@@ -260,9 +260,9 @@ def test_previous_recovers_prompt_with_oversized_image(tmp_path, write_rollout, 
         work = cx_agent(REPLY)
     with open(path, "ab") as fh:
         fh.write((prompt + work).encode())
-    latest = feed.feed_page(path)
+    latest = feed.feed_page(path, agent=agent)
     [tail] = latest["turns"]
-    previous = feed.feed_page(path, before_id=tail["id"], history=latest.get("history"))
+    previous = feed.feed_page(path, before_id=tail["id"], history=latest.get("history"), agent=agent)
     [turn] = previous["turns"]
     assert turn["prompt"] == "Describe the image" and turn["images"] == 1
     assert not previous["has_more"]
@@ -278,20 +278,20 @@ def test_segmented_continuation_respects_ancestor_cutoff_and_duplicate_turns(rol
             key = "duplicate" if i == 0 else f"goal-{i}"
             fh.write(cx("event_msg", {"type": "task_started", "turn_id": key})
                      + goal_message() + cx_exec("make segment") + cx_agent(REPLY))
-    latest = feed.feed_page(head, turns=1)
+    latest = feed.feed_page(head, turns=1, agent="codex")
     [tail] = latest["turns"]
     assert tail["continued"] and tail["goal"] and latest["has_more"]
     assert tail["gap_before"]
     with open(head, "a") as fh:
         fh.write("".join(turn("New prompt during the click", 10)))
-    resumed = feed.feed_page(head, turns=1, since_id=tail["id"], history=latest["history"])
+    resumed = feed.feed_page(head, turns=1, since_id=tail["id"], history=latest["history"], agent="codex")
     rebuilt, new = resumed["turns"]
     assert rebuilt["id"] == tail["id"] and rebuilt["reply"] == REPLY and rebuilt["gap_before"]
     assert new["prompt"] == "New prompt during the click"
-    previous = feed.feed_page(head, turns=1, before_id=rebuilt["id"], history=resumed["history"])
+    previous = feed.feed_page(head, turns=1, before_id=rebuilt["id"], history=resumed["history"], agent="codex")
     [prompt] = previous["turns"]
     assert prompt["prompt"] == "Last retained prompt" and previous["has_more"]
-    older = feed.feed_page(head, before_id=prompt["id"], history=previous["history"])
+    older = feed.feed_page(head, before_id=prompt["id"], history=previous["history"], agent="codex")
     assert [t["prompt"] for t in older["turns"]] == ["First"] and not older["has_more"]
 
 
@@ -307,10 +307,10 @@ def test_projected_seek_skips_groups_without_real_prompts(rollout, fake):
         tail_records.extend([cx("event_msg", {"type": "task_started", "turn_id": f"work-{i}"}),
                              cx_agent(f"Synthetic reply {i}")])
     head = rollout(*tail_records, segment=A, history=base_ref(TID, size(prefix)))
-    latest = feed.feed_page(head, turns=1)
+    latest = feed.feed_page(head, turns=1, agent="codex")
     [tail] = latest["turns"]
     assert latest["has_more"] and tail["continued"]
-    previous = feed.feed_page(head, turns=1, before_id=tail["id"], history=latest["history"])
+    previous = feed.feed_page(head, turns=1, before_id=tail["id"], history=latest["history"], agent="codex")
     assert [t["prompt"] for t in previous["turns"]] == ["Real prompt"]
 
 
@@ -323,7 +323,7 @@ def test_projected_poll_bounds_work_after_a_stale_cursor(rollout, monkeypatch, n
         return cx("event_msg", {"type": "task_started", "turn_id": f"work-{i}"}) + cx_agent(f"Reply {i}")
 
     head = rollout(*(work(i) for i in range(14)), segment=A, history=base_ref(TID, size(prefix)))
-    first = feed.feed_page(head, turns=1)
+    first = feed.feed_page(head, turns=1, agent="codex")
     [old] = first["turns"]
     assert old["continued"]
     with open(head, "a") as fh:
@@ -338,7 +338,7 @@ def test_projected_poll_bounds_work_after_a_stale_cursor(rollout, monkeypatch, n
         return convert(self, record)
 
     monkeypatch.setattr(codex_feed.Converter, "convert", track_convert)
-    latest = feed.feed_page(head, turns=1, since_id=old["id"], history=first["history"])
+    latest = feed.feed_page(head, turns=1, since_id=old["id"], history=first["history"], agent="codex")
     assert len(converted) < 100
     assert latest["reset"] and latest["replaces"] == old["id"]
     [current] = latest["turns"]

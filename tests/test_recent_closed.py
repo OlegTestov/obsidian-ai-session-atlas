@@ -20,7 +20,7 @@ def test_only_recent_interactive_sessions_without_a_process(atlas_env, write_ses
                             message={"role": "user", "content": [{"type": "text", "text": "ночной"}]})],
                   session_id=AUTO)
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     got = active.recently_closed(conn, {LIVE}, now=NOW)
     assert [r["session_id"] for r in got] == [CLOSED]
     assert got[0]["title"] and got[0]["human_turns"] == 1

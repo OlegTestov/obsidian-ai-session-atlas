@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from atlas import actions, active, convert, db, forks, index, parse, search, store
+from atlas import actions, active, agent_claude, convert, db, forks, index, parse, search, store
 from tests.conftest import rec, user_text
 
 CWD = "/Users/u/Code/demo"
@@ -59,7 +59,7 @@ def used(sid, of, at):
 
 def _index(atlas_env):
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return conn
 
 
@@ -130,7 +130,7 @@ def test_when_a_copy_was_made_never_moves(atlas_env, write_session, monkeypatch)
             fh.write(used(B, A, f"2026-09-{day}T10:00:00.000Z"))
         conn = _index(atlas_env)
         assert _titles(conn) == {A: TITLE, B: f"{TITLE} (2)", C: f"{TITLE} (3)"}
-    index.index_all(conn, root=str(atlas_env["projects"]), full=True)
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])}, full=True)
     assert conn.execute("SELECT at FROM session_forks WHERE session_id=?", (B,)).fetchone()[0] == made
     assert _titles(conn) == {A: TITLE, B: f"{TITLE} (2)", C: f"{TITLE} (3)"}
 
@@ -229,10 +229,10 @@ def test_copies_indexed_before_the_table_existed_are_read_again_once(atlas_env, 
     conn.execute("DELETE FROM session_forks")
     conn.execute("DELETE FROM meta WHERE key='copies_scanned'")
     conn.commit()
-    stats_ = index.index_all(conn, root=str(atlas_env["projects"]))
+    stats_ = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats_["full"] == 1        # only the copy is read again; the original stays skipped
     assert _titles(conn) == {A: TITLE, B: f"{TITLE} (2)"}
-    assert index.index_all(conn, root=str(atlas_env["projects"]))["full"] == 0
+    assert index.index_all(conn, roots={"claude": str(atlas_env["projects"])})["full"] == 0
 
 
 def test_lists_show_the_numbered_title(atlas_env, write_session, live_server):
@@ -259,12 +259,12 @@ def test_the_copy_check_reads_past_the_metadata_and_stops_at_the_first_prompt(tm
             rec(type="system", sessionId=B, timestamp="2026-09-02T10:00:00.000Z")]
     copied = tmp_path / f"{B}.jsonl"
     copied.write_text("".join([*meta, _user("copied", "2026-09-01T10:00:00.000Z", B, source=A)]))
-    assert copied.stat().st_size > 128 << 10 and index.is_copy_head(str(copied))
+    assert copied.stat().st_size > 128 << 10 and agent_claude.is_copy_head(str(copied))
     # Not a copy: its first prompt is its own; whatever comes later is not looked at.
     own = tmp_path / f"{C}.jsonl"
     own.write_text("".join([_user("mine", "2026-09-01T10:00:00.000Z", C),
                             _user("pasted", "2026-09-01T10:01:00.000Z", C, source=A)]))
-    assert not index.is_copy_head(str(own))
+    assert not agent_claude.is_copy_head(str(own))
 
 
 def test_fork_of_a_numbered_title_replaces_the_suffix(atlas_env, write_session):

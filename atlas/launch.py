@@ -6,15 +6,18 @@ resolved and checked by `folders.check` (an existing directory), and quoted into
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
-import uuid
 
-from . import actions, agents, config, folders
+from . import agents, config, folders
+from .launch_argv import Launch, new_id, response
 from .messages import msg
 
 RECENT_LIMIT = 40
 MAX_PROMPT_CHARS = 20000
 SKIP_PREFIXES = folders.SKIP_PREFIXES
+CONTROL_PATH = re.compile(r"[\x00-\x1f\x7f]")
+CONTROL_PROMPT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def _home() -> str:
@@ -67,25 +70,26 @@ class LaunchError(ValueError):
     """The message is shown to the user as is."""
 
 
-def new_session(conn: sqlite3.Connection, cwd: str, prompt: str, agent: str = agents.CLAUDE) -> dict:
+def new_session(conn: sqlite3.Connection, cwd: str, prompt: str, agent: str) -> dict:
     if agent not in agents.all():
         raise LaunchError(msg("launch.bad_agent"))
+    if isinstance(cwd, str) and CONTROL_PATH.search(cwd):
+        raise LaunchError(msg("launch.cwd_control"))
     try:
         cwd = folders.check(cwd)
     except folders.FolderError as exc:
         raise LaunchError(str(exc)) from None
+    if CONTROL_PATH.search(cwd):
+        raise LaunchError(msg("launch.cwd_control"))
     if not isinstance(prompt, str):
         raise LaunchError(msg("launch.prompt_not_text"))
+    if CONTROL_PROMPT.search(prompt):
+        raise LaunchError(msg("launch.prompt_control"))
     prompt = prompt.replace("\r\n", "\n").strip()
     if len(prompt) > MAX_PROMPT_CHARS:
         raise LaunchError(msg("launch.prompt_too_long"))
-    # Codex chooses its thread id itself; the tab script records it once the thread starts.
-    session_id = str(uuid.uuid4()) if agent == agents.CLAUDE else None
-    if agent == agents.OPENCODE:
-        from . import opencode_actions
-        command = opencode_actions.command(cwd, first_prompt=prompt)
-    else:
-        command = actions.agent_command(cwd, agent, session_id, prompt)
+    agents.require_mode(agent, "new")
+    session_id = new_id(agent)
+    intent = Launch(agent, "new", cwd, session_id, prompt=prompt)
     title = (prompt.splitlines()[0][:60] if prompt else "") or label(cwd)
-    return {"session_id": session_id, "cwd": cwd, "command": command, "title": title,
-            "agent": agent}
+    return {"session_id": session_id, "cwd": cwd, "title": title, "agent": agent, **response(intent)}

@@ -7,7 +7,7 @@ import time
 import pytest
 
 from atlas import autoclassify, config, db, index, prompt_queue
-from tests.conftest import assistant_text, cx_agent, cx_meta, cx_user, rec, user_text
+from tests.conftest import assistant_text, cx_agent, cx_meta, cx_user, rec, user_text, write_config
 from tests.test_full_conversation import queued
 
 OLD = "11111111-1111-1111-1111-111111111111"
@@ -24,7 +24,7 @@ def _setup(atlas_env, write_session):
     write_session("p", [user_text("уже размечена", ts="2026-09-27T09:00:00.000Z")],
                   session_id=DONE)
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     conn.execute("INSERT INTO classification (session_id, domain, topic, summary, confidence, "
                  "content_hash, classifier_version, model, backend, created_at) "
                  "VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -84,7 +84,7 @@ def test_new_messages_bring_a_session_back(atlas_env, write_session):
                         assistant_text("ответ", ts="2026-09-27T09:10:00.000Z"),
                         user_text("а теперь ещё вот что", ts="2026-09-27T11:00:00.000Z")],
                   session_id=DONE)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert DONE in [sid for sid, _ in autoclassify.candidates(conn, now=NOW)]
 
 
@@ -101,9 +101,9 @@ def test_claude_parser_upgrade_preserves_classification_signatures(
     conn = db.connect()
     with monkeypatch.context() as old:
         old.setattr(prompt_queue, "delivered_prompt", lambda rec: None)
-        index.index_all(conn, root=root)
+        index.index_all(conn, roots={"claude": root})
     db.set_meta(conn, "config_fingerprint", config.index_fingerprint())
-    conn.execute("DELETE FROM meta WHERE key='claude_parser_revision'")
+    conn.execute("DELETE FROM meta WHERE key='parser_revision:claude'")
     conn.execute("UPDATE parse_state SET version=4")
     conn.commit()
     Recorder()(conn, [OLD, DONE, FRESH, tid])
@@ -119,13 +119,13 @@ def test_claude_parser_upgrade_preserves_classification_signatures(
         for kind in ("codex", "opencode"):
             scoped.setattr(index.agents.adapter(kind), "discover",
                            lambda *args: (_ for _ in ()).throw(AssertionError("unrelated parser")))
-        stats = index.ensure_indexed(conn, root=root)
+        stats = index.ensure_indexed(conn, roots={"claude": root})
     assert stats and stats["errors"] == 0 and stats["full"] == 3
     assert dict(autoclassify.candidates(conn, now=NOW)) == {FRESH: "2:1"}
     assert conn.execute("SELECT human_turns FROM sessions WHERE session_id=?", (DONE,)).fetchone()[0] == 3
     if rename:
         assert conn.execute("SELECT title FROM sessions WHERE session_id=?", (OLD,)).fetchone()[0] == "Renamed"
-    assert index.ensure_indexed(conn, root=root) is None
+    assert index.ensure_indexed(conn, roots={"claude": root}) is None
 
 
 def test_appended_mid_turn_message_keeps_classification_signature(atlas_env, write_session):
@@ -133,17 +133,17 @@ def test_appended_mid_turn_message_keeps_classification_signature(atlas_env, wri
     path = write_session("p", [user_text("Root"), assistant_text("Working"), queued("Follow up")],
                          session_id=OLD)
     conn = db.connect()
-    index.index_all(conn, root=root)
+    index.index_all(conn, roots={"claude": root})
     Recorder()(conn, [OLD])
     assert autoclassify.candidates(conn, now=NOW) == []
     with open(path, "a") as fh:
         fh.write(queued("Another steer"))
-    assert index.index_all(conn, root=root)["tail"] == 1
+    assert index.index_all(conn, roots={"claude": root})["tail"] == 1
     assert conn.execute("SELECT human_turns FROM sessions WHERE session_id=?", (OLD,)).fetchone()[0] == 3
     assert autoclassify.candidates(conn, now=NOW) == []
     with open(path, "a") as fh:
         fh.write(user_text("New turn", ts="2026-09-27T11:00:00.000Z"))
-    assert index.index_all(conn, root=root)["tail"] == 1
+    assert index.index_all(conn, roots={"claude": root})["tail"] == 1
     assert autoclassify.candidates(conn, now=NOW) == [(OLD, "2:1")]
 
 
@@ -205,7 +205,7 @@ def test_setting_and_marks_survive_rebuild(atlas_env, write_session):
     autoclassify.set_enabled(conn, True)
     autoclassify.candidates(conn, now=NOW)
     db.drop_derived(conn)                      # what `atlas rebuild` does
-    index.index_all(conn, root=str(atlas_env["projects"]), full=True)
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])}, full=True)
     assert autoclassify.enabled(conn)
     assert conn.execute("SELECT count(*) FROM auto_marks").fetchone()[0] >= 1
 
@@ -215,7 +215,7 @@ def test_summary_goes_the_same_way_as_the_button(atlas_env, write_session, monke
     conn = _setup(atlas_env, write_session)
     from atlas import enrich, runner
     produced = []
-    monkeypatch.setattr(runner, "build_payload", lambda c, sid, kind: {"content_hash": "h-" + sid[:4]})
+    monkeypatch.setattr(runner, "build_payload", lambda c, sid, kind, **kwargs: {"content_hash": "h-" + sid[:4]})
     monkeypatch.setattr(enrich, "produce", lambda c, sid, kind, job, **kw: produced.append((sid, kind, job, kw)))
     autoclassify.summarize(conn, OLD, "job-1", runner.EXTERNAL_BACKEND)
     model, _ = runner.model_for("catalog_summary")
@@ -225,6 +225,52 @@ def test_summary_goes_the_same_way_as_the_button(atlas_env, write_session, monke
     assert produced == [(OLD, "catalog_summary", "job-1", {"backend": runner.EXTERNAL_BACKEND, "model": model})]
 
 
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_summary_uses_classification_backend_when_manual_opencode_model_is_cleared(
+        atlas_env, write_session, monkeypatch, scheduled):
+    from atlas import actions, enrich, runner
+
+    write_config(atlas_env["home"], {"ai_agent": "codex", "manual_ai_agent": "opencode", "opencode_ai_model": ""})
+    conn = _setup(atlas_env, write_session)
+    sent = []
+    actual_payload = runner.build_payload
+
+    def payload(*args, **kwargs):
+        result = actual_payload(*args, **kwargs)
+        sent.append(kwargs.get("backend_name"))
+        return result
+
+    monkeypatch.setattr(runner, "build_payload", payload)
+    monkeypatch.setattr(runner, "run_isolated", lambda *args, **kwargs: '{"did": "fixture"}')
+    if scheduled:
+        autoclassify.set_enabled(conn, True)
+        run = Recorder()
+        out = autoclassify.tick(conn, now=NOW, run=run)
+        assert out["errors"] == []
+        assert out["classified"] == out["summaries"] == 1
+        assert run.backends == [runner.CODEX_BACKEND]
+    else:
+        job, _ = actions.claim_job(conn, OLD, "catalog_summary", "fixture")
+        autoclassify.summarize(conn, OLD, job, runner.CODEX_BACKEND)
+    assert sent == [runner.CODEX_BACKEND, runner.CODEX_BACKEND]
+    stored = enrich.cached(conn, OLD, "catalog_summary")
+    assert stored["backend"] == runner.CODEX_BACKEND
+    assert runner.artifact_backend() == runner.CODEX_BACKEND
+
+
+def test_budget_uses_the_model_of_the_job_backend(atlas_env):
+    from atlas import runner
+
+    write_config(atlas_env["home"], {
+        "ai_agent": "codex", "manual_ai_agent": "opencode", "opencode_ai_model": "fixture/model",
+        "models": {"catalog_summary": ["claude-opus-5-5", "medium"]},
+    })
+    standard = runner.budget_chars("catalog_summary", backend_name=runner.CODEX_BACKEND)
+    large = runner.budget_chars("catalog_summary", backend_name=runner.CLAUDE_BACKEND)
+    assert standard == 21_000
+    assert large == standard * 5
+
+
 def test_changes_after_a_run_are_picked_up_next_hour(atlas_env, write_session):
     conn = _setup(atlas_env, write_session)
     autoclassify.set_enabled(conn, True)
@@ -232,7 +278,7 @@ def test_changes_after_a_run_are_picked_up_next_hour(atlas_env, write_session):
     _tick(conn, NOW, run, summ)
     write_session("p", [user_text("старая сессия про отчёт", ts="2026-09-27T10:00:00.000Z"),
                         assistant_text("сделал", ts="2026-09-27T12:10:00.000Z")], session_id=OLD)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     _tick(conn, NOW + 3601, run, summ)
     assert OLD in run.calls[-1], "session changes after a pass go to the next pass"
 

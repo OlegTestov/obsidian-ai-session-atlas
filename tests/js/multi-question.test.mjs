@@ -75,8 +75,8 @@ describe("the questions from the transcript", () => {
     const dir = path.join(TMP, "-some-project");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, `${SID}.jsonl`), ask("toolu_c") + "\n");
-    assert.equal(parse.readPending(SID, TMP).questions.length, 3);
-    assert.equal(parse.readPending("not-a-session", TMP), null);
+    assert.equal(parse.readPending(SID, path.dirname(dir)).questions.length, 3);
+    assert.equal(parse.readPending("not-a-session", path.dirname(dir)), null);
   });
   it("matched with the screen: the card's dialog; only a fresh one is answerable", () => {
     const pending = { id: "toolu_c", questions: QUESTIONS };
@@ -166,11 +166,11 @@ function standIn(questions, quirks = {}) {
 }
 
 function plugin(tui, pending = { id: "toolu_m", questions: QUESTIONS }, sessionFile = true) {
-  const dir = path.join(TMP, "-p");
+  const dir = path.join(TMP, "custom-data", "projects", "-p");
   fs.mkdirSync(dir, { recursive: true });
   if (sessionFile) fs.writeFileSync(path.join(dir, `${SID}.jsonl`), ask(pending.id, pending.questions) + "\n");
   const p = Object.create(MultiQuestionMethods.prototype);
-  p.transcriptsRoot = TMP;
+  p.settings = { ...p.settings, agentSettings: { claude: { home: path.join(TMP, "custom-data") } } };
   const sent = [];
   p.t = (k) => k;
   p.answerPage = (target, m) => sent.push(m);

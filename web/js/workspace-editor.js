@@ -213,8 +213,9 @@ function draftWorkspaceOps(board, name, size, selected, placements) {
   }
   const changes = selected.flatMap((entry,index) => {
     const source = placements.get(entry);
-    const destination = {board:"@0",index,expect:null,
-      value:source ? workspaceItemId(source.board.slots[source.index]) : workspaceNewItem(entry.session)};
+    const value = source ? workspaceItemId(source.board.slots[source.index]) : workspaceNewItem(entry.session);
+    if (!value) return [];
+    const destination = {board:"@0",index,expect:null,value};
     return source ? [workspaceChange(source.board,source.index,null),destination] : [destination];
   });
   return [{op:"create",name,columns,rows},...(changes.length ? [{op:"assign",changes}] : [])];

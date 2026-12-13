@@ -114,9 +114,8 @@ Checked with codex-cli 0.167.0 and 0.172.0. Differences from Claude Code:
   session's agent: a Codex session continues in Codex, with the same first prompt that names the
   session note file. Codex picks its own thread id when it starts, so each Codex launch writes its
   own session note file, and the catalog links the new thread to its source once a thread whose first prompt names that file is indexed.
-- **+ Session** in Active has an **Agent** choice (Claude Code or Codex; Claude Code by default, the
-  last choice is remembered in this browser). Codex is offered only when it is turned on in
-  **Settings → AI Session Atlas → Agents**.
+- **+ Session** in Active offers the agents enabled in **Settings → AI Session Atlas → Agents**.
+  The browser remembers the last agent you chose. With every agent switched off, the button is hidden.
 - **Terminal tabs** follow the thread the tab's `codex` has open, also after `/new`, `/resume` or
   `/fork` inside it, so after an Obsidian restart the tab comes back to the thread you were in. Codex
   keeps every thread it opened in the tab open: the newest one counts, then the one written last, so
@@ -310,12 +309,12 @@ many sessions the first index can take a few minutes.
   | Command | ID |
   |---|---|
   | Open session catalog | `open-catalog` |
-  | Open Claude Code terminal | `open-claude-code-terminal` |
-  | Open Codex terminal (when Codex is enabled) | `open-codex-terminal` |
+  | New Claude Code session | `open-claude-code-terminal` |
+  | New Codex session (when Codex is enabled) | `open-codex-terminal` |
   | New OpenCode session (when OpenCode is enabled) | `new-opencode-session` |
   | Reload the plugin (tabs and sessions stay) | `reload-plugin` |
 
-  Command names follow the plugin language; the table shows the English ones.
+  Command names follow the plugin language. The renamed commands keep their IDs and saved hotkeys.
 - **Settings:**
   - *Status:* agent availability, OpenCode service status, and catalog status with a **Rescan** button.
     Details for macOS, Python and executable paths are under **Advanced: diagnostics**.

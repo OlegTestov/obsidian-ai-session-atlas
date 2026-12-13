@@ -11,8 +11,45 @@ import esbuild from "esbuild";
 import { ROOT, SRC } from "./helpers/load-src.mjs";
 import { fakeTerm } from "./helpers/fake-term.mjs";
 
+const opencodePattern = JSON.parse(fs.readFileSync(path.join(ROOT, "atlas/agents.json"), "utf8"))
+  .find(row => row.id === "opencode").idPattern;
+
+it("the TUI uses native IDs from the shared mail vectors and follows the supplied pattern", () => {
+  const { code } = esbuild.transformSync(fs.readFileSync(path.join(ROOT, "obsidian-plugin/opencode-tab/tui.mjs"), "utf8"),
+    { format: "cjs" });
+  const options = { file: "fixture.route", nonce: "fixture", pid: 10, idPattern: opencodePattern };
+  let published, current;
+  const context = { module: { exports: {} }, require: name => ({
+    "node:fs": { writeFileSync: (_, data) => { published = JSON.parse(data); }, renameSync() {} },
+    "@opencode/plugin/tui": { Plugin: { define: value => value } }, "solid-js": {},
+  })[name], setInterval: () => 1 };
+  vm.runInNewContext(code, context);
+  const setup = () => context.module.exports.default.setup({ options,
+    ui: { router: { current: () => ({ type: "session", sessionID: current }) }, slot: () => ({}) } });
+  const vectors = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/mail-head-vectors.json"), "utf8"));
+  for (const { id, native } of vectors.filter(row => row.agent === "opencode")) {
+    current = id;
+    setup();
+    assert.equal(published.current, native ? id : null, id);
+  }
+  options.idPattern = "^session_fixture$";
+  current = "session_fixture";
+  setup();
+  assert.equal(published.current, current);
+  delete options.idPattern;
+  published = null;
+  setup();
+  assert.equal(published, null);
+});
+
 const built = await esbuild.build({
-  entryPoints: [path.join(SRC, "term-mirror.js")], bundle: true, format: "esm", write: false, platform: "node",
+  stdin: { contents: 'import "./launch-request.js"; export * from "./term-mirror.js";', resolveDir: SRC }, bundle: true, format: "esm", write: false, platform: "node",
+  plugins: [{ name: "obsidian-test-host", setup(build) {
+    build.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "test-host" }));
+    build.onLoad({ filter: /.*/, namespace: "test-host" }, () => ({
+      contents: "export class Notice {}; export function addIcon() {}",
+    }));
+  } }],
   alias: { "@xterm/addon-serialize": path.join(ROOT, "tests", "js", "helpers", "serialize-stub.mjs") },
 });
 // eslint-disable-next-line no-unsanitized/method -- the bundle is built from our own source above
@@ -202,7 +239,7 @@ describe("terminal mirror", () => {
       "solid-js": { createEffect: callback => { publish = callback; } },
     })[name], setInterval: callback => { tick = callback; return 1; }, clearInterval: () => { tick = null; } };
     vm.runInNewContext(compiled, context);
-    context.module.exports.default.setup({ options: { file, nonce: "fixture", pid: 10 },
+    context.module.exports.default.setup({ options: { file, nonce: "fixture", pid: 10, idPattern: opencodePattern },
       ui: { router: { current: () => ({ type: "session", sessionID: current }) },
         slot: ({ render }) => { render(); return {}; } } });
     const oldRoute = fs.readFileSync(file, "utf8");

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from atlas import db, index, search, stats
+from atlas import codex_rollouts, db, index, search, stats
 from tests.conftest import cx, cx_agent, cx_meta, cx_tokens, cx_user
 
 ROOT = "01a1d732-b2b6-7633-a1ed-faa6cca6f06c"
@@ -99,7 +99,7 @@ def test_subagents_indexed_as_sessions_before_are_folded_in(atlas_env, write_rol
                            SUB: _thread(SUB, 1, "help", "oldrowreply reply", ROOT)})
     conn = db.connect()
     with monkeypatch.context() as old:            # the catalog an older version left (only this patch undone)
-        old.setattr(index, "codex_subagents", lambda paths: {})
+        old.setattr(codex_rollouts, "codex_subagents", lambda paths: {})
         index.index_all(conn)
     assert set(_sessions(conn)) == {ROOT, SUB}
     index.index_all(conn)

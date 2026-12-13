@@ -101,8 +101,10 @@ async function finishWorkspaceLaunch(pending, reply) {
     return false;
   }
   if (workspaceState.revision < 0) await fetchWorkspaces();
-  if (pending.resume && reply.instance) await workspaceRestored(pending.resume,reply.instance);
-  else await bindWorkspaceLaunch(pending,reply.instance);
+  if (pending.resume && reply.instance) {
+    const sid = reply.status === "verified" ? reply.sessionId : pending.resume;
+    if (sid === pending.resume) await workspaceRestored(sid,reply.instance);
+  } else await bindWorkspaceLaunch(pending,reply.instance);
   pendingWorkspaceLaunch(null);
   return true;
 }

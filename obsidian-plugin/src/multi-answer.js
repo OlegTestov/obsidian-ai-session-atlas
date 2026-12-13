@@ -2,6 +2,9 @@
 // (protocol in multi-parse.js). Nothing reaches Claude Code before the Submit tab's 1: if any step
 // does not show what was asked for, the keys stop and the person finishes the dialog in the tab.
 // Mixed into the plugin class.
+import * as path from "path";
+import { agentHomeDir } from "./agent-home";
+import { getAgentAdapter } from "./agent-registry";
 import { cleanInput } from "./terminal";
 import { squash } from "./dialog";
 import { parseMultiScreen, readPending, multiDialog, expectedAnswer, TYPE_LABEL } from "./multi-parse";
@@ -35,10 +38,10 @@ function checkAnswers(questions, answers) {
 
 class MultiQuestionMethods {
   /** The several-questions dialog for the card, or null when the screen shows none (or it does not match). */
-  readMulti(sessionId, lines) {
+  readMulti(sessionId, lines, home = agentHomeDir(this, "claude")) {
     const screen = parseMultiScreen(lines);
     if (!screen) return null;
-    const dialog = multiDialog(readPending(sessionId, this.transcriptsRoot), screen);
+    const dialog = multiDialog(readPending(sessionId, path.join(home, "projects")), screen);
     return dialog ? { ...dialog, reason: dialog.reason && this.t(dialog.reason) } : null;
   }
 
@@ -73,9 +76,10 @@ class MultiQuestionMethods {
     if (typeof data.id !== "string" || !Array.isArray(data.answers)) return reply(false, this.t("input.badRequest"));
     const { error, tab, state } = await this.checkTarget(data);
     if (error) return reply(false, error);
-    if (state.status !== "waiting" || state.agent === "codex") return reply(false, this.t("input.dialogClosed"));
+    if (state.status !== "waiting" || !getAgentAdapter(state.agent)?.multiDialog) return reply(false, this.t("input.dialogClosed"));
     const screen = parseMultiScreen(this.screenLines(tab.leaf));
-    const dialog = multiDialog(readPending(data.sessionId, this.transcriptsRoot), screen);
+    const home = tab.leaf?.view?.pty?.agentHome || agentHomeDir(this, "claude");
+    const dialog = multiDialog(readPending(data.sessionId, path.join(home, "projects")), screen);
     if (!dialog || dialog.id !== data.id || !dialog.answerable) return reply(false, this.t("input.dialogChanged"));
     const answers = checkAnswers(dialog.questions, data.answers);
     if (!answers) return reply(false, this.t("input.badRequest"));

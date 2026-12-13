@@ -1,63 +1,24 @@
 # Codex launch policy, sourced by agent-resume-terminal.zsh.
-if [[ "$SEED_MODE" == attach ]]; then
-  invalid_attach_seed
-fi
-
 agent_banner() { print "Starting Codex terminal instance: $INSTANCE"; }
 agent_find_session() { get_resume_id codex "$INSTANCE"; }
 agent_run() { run_codex "$1" "$2"; }
 agent_exit_hint() { print -r -- "codex resume $1"; }
 
-# The first line of a rollout Codex wrote (compact JSON) names the folder it runs in.
-codex_rollout_in_cwd() {
-  local first_line=""
-  IFS= read -r first_line < "$1" 2>/dev/null || return 1
-  first_line="${first_line//\": \"/\":\"}"
-  [[ "$first_line" == *"\"cwd\":\"$VAULT_ROOT\""* || "$first_line" == *"\"cwd\":\"${VAULT_ROOT:A}\""* ]]
-}
-
-# A thread this tab's Codex started: its rollout appeared after the start, in this folder, and no
-# other tab claimed it. Only rollouts written since the start are looked at, the id is in the name.
-latest_new_codex_session_id() {
-  local start_epoch="$1"
-  local best_created=0 best_id="" created session_id file REPLY
-  [[ -d "$CODEX_SESSIONS_DIR" ]] || return 1
-  local -a files=("$CODEX_SESSIONS_DIR"/**/rollout-*.jsonl(N.ms-$(( $(date +%s) - start_epoch + 2 ))))
-  for file in "${files[@]}"; do
-    codex_rollout_thread_id "$file" || continue
-    session_id="$REPLY"
-    codex_user_rollout "$file" || continue
-    created="$(stat -f %B "$file" 2>/dev/null || print 0)"
-    [[ "$created" == <-> ]] || created=0
-    (( created > 0 )) || created="$(stat -f %m "$file" 2>/dev/null || print 0)"
-    (( created >= start_epoch && created >= best_created )) || continue
-    codex_rollout_in_cwd "$file" || continue
-    session_id_is_claimed codex "$session_id" && continue
-    best_created="$created"
-    best_id="$session_id"
-  done
-
-  [[ -n "$best_id" ]] || return 1
-  print "$best_id"
-}
-
-# The interactive codex of this tab: the script's own child, or the native binary under npm's node
-# wrapper. A `codex exec` the agent runs from a command sits under a shell, further down: not ours.
+# Inspect direct children and npm's native child, so unrelated codex exec calls stay out.
 tab_codex_pids() {
-  local line pid child
-  local -a argv
+  local line pid child cmd REPLY
+  local -a paths
+  agent_command
+  [[ "$REPLY" == /* ]] && paths=("$REPLY" "${REPLY:A}")
   for line in ${(f)"$(/usr/bin/pgrep -fl -P $$ 2>/dev/null)"}; do
-    pid="${line%% *}"
-    argv=(${=${line#* }})
-    if [[ "${argv[1]:t}" == codex* ]]; then
-      print -r -- "$pid"
-    elif [[ "${argv[1]:t}" == node && "${argv[2]:t}" == codex* ]]; then
-      for line in ${(f)"$(/usr/bin/pgrep -fl -P "$pid" 2>/dev/null)"}; do
-        child="${line%% *}"
-        argv=(${=${line#* }})
-        [[ "${argv[1]:t}" == codex* ]] && print -r -- "$child"
-      done
-    fi
+    pid="${line%% *}" cmd="${line#* }"
+    agent_process_args "$APP" "$cmd" "${paths[@]}" || continue
+    print -r -- "$pid"
+    agent_interpreter_command "$cmd" || continue
+    for line in ${(f)"$(/usr/bin/pgrep -fl -P "$pid" 2>/dev/null)"}; do
+      child="${line%% *}"
+      agent_process_args "$APP" "${line#* }" "${paths[@]}" && print -r -- "$child"
+    done
   done
 }
 
@@ -111,15 +72,14 @@ open_codex_threads() {
 # also records /resume before the first prompt. Its open descriptor is the only signal at that point.
 track_codex_thread() {
   local instance="$1" every="${OBS_AGENT_CODEX_TRACK_EVERY:-2}"
-  local current="" recorded resume_hint line id mtime file best new best_file stop=0 nap="" access fd
+  local current="" recorded="" submitted="" resume_hint line id mtime file best new best_file stop=0 nap="" access fd
   local startup_resume_fd=0 later_opened later_fd newest_file
   local -a pids rows alive
-  local -A observed seen writers latest_writers
+  local -A observed seen writers latest_writers candidate_ids
   local -F 9 start_poll rest
   zmodload zsh/datetime
   trap 'stop=1; [[ -n "$nap" ]] && kill "$nap" 2>/dev/null' TERM
-  recorded="$(get_resume_id codex "$instance")"
-  resume_hint="$recorded"
+  resume_hint="$2"
   while (( ! stop )) && kill -0 $$ 2>/dev/null; do
     start_poll="$EPOCHREALTIME"
     alive=()
@@ -132,18 +92,20 @@ track_codex_thread() {
       rows=(${(f)"$(open_codex_threads "${pids[@]}")"})
       local best_access=-1 changed=0 present=0
       local -F 9 best_m=-1 new_m=-1
-      best="" best_file="" new="" seen=() writers=() later_opened="" later_fd=0 startup_resume_fd=0
+      best="" best_file="" new="" seen=() writers=() candidate_ids=() later_opened="" later_fd=0 startup_resume_fd=0
       for line in "${rows[@]}"; do
         id="${line%% *}" line="${line#* }"
         mtime="${line%% *}" line="${line#* }"
         access="${line%% *}" line="${line#* }"
         fd="${line%% *}" file="${line#* }"
+        [[ -z "$current" && "$OBS_AGENT_LAUNCH_MODE" == fork && "$id" == "$OBS_AGENT_LAUNCH_SEED" ]] && continue
         seen[$file]="$mtime"
         (( access )) && writers[$file]="$id"
         if (( access > best_access )); then
-          best="" new="" best_m=-1 new_m=-1 changed=0 present=0 best_access="$access"
+          best="" new="" best_m=-1 new_m=-1 changed=0 present=0 candidate_ids=() best_access="$access"
         fi
         (( access == best_access )) || continue
+        candidate_ids[$id]=1
         [[ "$id" == "$current" ]] && present=1
         if (( ! access )) && [[ -n "$resume_hint" && "$best" == "$resume_hint" && "$id" != "$resume_hint" ]]; then
           :
@@ -168,7 +130,10 @@ track_codex_thread() {
       done
       if [[ -n "$best" ]]; then
         if [[ -z "$current" ]]; then
-          current="$best"
+          if [[ -n "$resume_hint" && -n "${candidate_ids[$resume_hint]-}" ]] ||
+              (( best_access > 0 && ${#candidate_ids} == 1 )); then
+            current="$best"
+          fi
           # If the first poll missed startup, a later fd to pre-existing history still shows
           # a promptless /resume. Require the original thread to have written during startup.
           if [[ "$best" == "$resume_hint" ]] && (( startup_resume_fd && later_fd > startup_resume_fd )); then
@@ -184,8 +149,12 @@ track_codex_thread() {
         fi
         observed=("${(@kv)seen}")
         latest_writers=("${(@kv)writers}")
-        if [[ "$current" != "$recorded" ]]; then
-          upsert_resume_id codex "$instance" "$current" && recorded="$current"
+        if [[ -n "$current" && "$current" != "$recorded" ]]; then
+          record_session codex "$instance" "$current" && recorded="$current"
+        fi
+        if [[ "${OBS_AGENT_FIRST_PROMPT:-}" == 1 && -z "$submitted" && "$recorded" == "$best" ]] &&
+            /usr/bin/head -c 262144 "$best_file" | /usr/bin/grep -Eq '"type"[[:space:]]*:[[:space:]]*"user_message"'; then
+          record_prompt_submission "$instance" && submitted=1
         fi
       fi
     fi
@@ -198,7 +167,7 @@ track_codex_thread() {
   done
   # A final write can land after the last lsof poll. These files are already known writers,
   # even if the process closed their descriptors before the tracker was scheduled again.
-  if (( stop && ${#latest_writers} )); then
+  if (( stop && ${#latest_writers} )) && [[ -n "$recorded" || ${#latest_writers} == 1 ]]; then
     local -F 9 newest_m=-1
     changed=0 newest_file=""
     for line in ${(f)"$(/usr/bin/stat -f '%Fm %N' "${(@k)latest_writers}" 2>/dev/null)"}; do
@@ -208,82 +177,105 @@ track_codex_thread() {
         newest_file="$file" newest_m="$mtime"
       fi
     done
-    if (( changed )) && [[ -n "$newest_file" && "${latest_writers[$newest_file]}" != "$recorded" ]]; then
-      upsert_resume_id codex "$instance" "${latest_writers[$newest_file]}"
+    if { (( changed )) || [[ -z "$recorded" ]]; } && [[ -n "$newest_file" && "${latest_writers[$newest_file]}" != "$recorded" ]]; then
+      record_session codex "$instance" "${latest_writers[$newest_file]}"
     fi
   fi
 }
 
 # Runs codex in the foreground while track_codex_thread follows its thread.
 codex_tracked() {
-  local instance="$1" tracker rc i
-  shift
-  track_codex_thread "$instance" &!
+  local instance="$1" hint="$2" tracker rc i
+  shift 2
+  track_codex_thread "$instance" "$hint" &!
   tracker=$!
-  codex "$@"
+  agent_exec "$@"
   rc=$?
   kill "$tracker" 2>/dev/null
   for i in {1..100}; do kill -0 "$tracker" 2>/dev/null || break; sleep 0.05; done
   return $rc
 }
 
-run_codex() {
-  local instance="$1"
-  local start_epoch="$2"
-  local session_id="$MAPPED_SESSION" running=""
-  local -a reply
+clear_codex_mapping() { upsert_resume_id codex "$instance" ""; }
 
-  # No hook and none of the tab variables: Codex runs no hook here, and a Claude Code the agent
-  # starts from a command must not record its session as this tab's (the vault's project hook would).
-  # track_codex_thread (codex_tracked) follows the thread the tab's codex holds open instead.
-  local -a flags=("${mail[@]}" "${user_args[@]}")
-
-  # New Codex CLIs share an app-server that owns every rollout. Keep our tabs independently
-  # observable and controllable; older CLIs without this flag keep their ordinary launch.
-  if codex --help 2>/dev/null | /usr/bin/grep -q -- '--no-daemon'; then
-    [[ "${flags[(Ie)--no-daemon]}" == 0 ]] && flags=(--no-daemon "${flags[@]}")
-  fi
-
-  local fork_of=""
-  if [[ -n "$session_id" ]] && codex_session_files "$session_id"; then
-    if running="$(codex_files_pid "${reply[@]}")" && ! take_over_running Codex "$session_id" "$running"; then
-      return 0
-    fi
-    print "Resuming Codex session: $session_id"
-    codex_tracked "$instance" "${flags[@]}" resume "$session_id"
-  elif [[ -z "$session_id" && "$SEED_MODE" == resume* ]] && valid_id "$APP" "$SEED_ID" \
-      && codex_session_files "$SEED_ID"; then
-    # From AI Session Atlas: recorded first, so a restart brings it back. A copy gets its own id
-    # when it starts; until the tracker sees it, a restart resumes the source, as for Claude Code.
-    upsert_resume_id codex "$instance" "$SEED_ID"
-    if [[ "$SEED_MODE" == resume-fork ]]; then
-      fork_of="$SEED_ID"
-      print "Forking Codex session: $SEED_ID"
-      codex_tracked "$instance" "${flags[@]}" fork "$SEED_ID"
-    else
-      if running="$(codex_files_pid "${reply[@]}")" && ! take_over_running Codex "$SEED_ID" "$running"; then
-        return 0
-      fi
-      print "Resuming Codex session: $SEED_ID"
-      codex_tracked "$instance" "${flags[@]}" resume "$SEED_ID"
-    fi
-  else
-    # A new thread from AI Session Atlas starts with its first prompt (only on the first open: after
-    # a restart the tab resumes the thread the tracker recorded). Codex picks the thread id itself.
-    local -a first=()
-    if [[ -z "$session_id" && "$SEED_MODE" == new && -n "${SEED_PROMPT//[[:space:]]/}" ]]; then
-      # A leading "-" would make the prompt a flag.
-      [[ "$SEED_PROMPT" == -* ]] && first=(" $SEED_PROMPT") || first=("$SEED_PROMPT")
-      # Marks the prompt as sent: if no thread gets recorded, a restart must not send it again.
-      upsert_resume_id codex "$instance" "prompt-sent"
-    fi
-    codex_tracked "$instance" "${flags[@]}" "${first[@]}"
-  fi
-  # Codex quit before the tracker looked: the thread it started is the newest rollout in this folder.
-  session_id="$(get_resume_id codex "$instance")"
-  if ! codex_session_exists "$session_id" || [[ -n "$fork_of" && "$session_id" == "$fork_of" ]]; then
-    session_id="$(latest_new_codex_session_id "$start_epoch" 2>/dev/null || true)"
-    [[ -n "$session_id" ]] && upsert_resume_id codex "$instance" "$session_id"
+codex_flags() {
+  flags=("${mail[@]}" "$@")
+  # Keep the optional flag first unless the user already supplied it.
+  if [[ "${flags[(Ie)--no-daemon]}" == 0 ]] && agent_probe --help 2>/dev/null | /usr/bin/grep -q -- '--no-daemon'; then
+    flags=(--no-daemon "${flags[@]}")
   fi
   return 0
+}
+
+agent_preview() {
+  local -a flags
+  codex_flags "$@"
+  preview_prefix=$(( ${#flags} - ${#mail} - $# ))
+  preview_words "${flags[@]}"
+}
+
+run_codex() {
+  local instance="$1" session_id="$MAPPED_SESSION" running=""
+  local mode="$SEED_MODE" prompt="" hint="" candidate result
+  local -F 9 started
+  local -a reply flags
+
+  resolve_launch_mode codex_session_exists clear_codex_mapping || return $?
+  user_flags "$APP" || return $?
+  codex_flags "${reply[@]}"
+  case "$mode" in
+    resume|fork)
+      codex_session_files "$session_id" || { missing_session; return $?; }
+      if [[ "$mode" == resume ]]; then
+        if running="$(codex_files_pid "${reply[@]}")" && ! take_over_running Codex "$session_id" "$running"; then
+          return 0
+        fi
+        hint="$session_id"
+        provisional_session codex "$instance" "$session_id"
+      fi
+      print "${${mode/resume/Resuming}/fork/Forking} Codex session: $session_id"
+      flags+=("$mode" "$session_id")
+      ;;
+    *)
+      if [[ "$mode" == new && -n "${SEED_PROMPT//[[:space:]]/}" ]]; then
+        prompt="$SEED_PROMPT"
+        [[ "$prompt" == -* ]] && prompt=" $prompt"
+        flags+=("$prompt")
+        provisional_session codex "$instance" prompt-sent
+      fi
+      mode=new
+      ;;
+  esac
+  started="$EPOCHREALTIME"
+  OBS_AGENT_FIRST_PROMPT="${prompt:+1}" codex_tracked "$instance" "$hint" "${flags[@]}"
+  result=$?
+  if [[ "$mode" != resume ]] && ! valid_id codex "$(get_resume_id codex "$instance")" &&
+      candidate="$(new_codex_candidate "$started")"; then
+    lock || return $result
+    if ! session_id_is_claimed codex "$candidate"; then
+      write_resume_id codex "$instance" "$candidate" provisional
+    fi
+    unlock
+  fi
+  return $result
+}
+
+# A short-lived TUI can finish before lsof finds its descriptors.
+new_codex_candidate() {
+  local file created first sid="" REPLY
+  local -F 9 started="$1"
+  local -a files=("$CODEX_SESSIONS_DIR"/**/rollout-*.jsonl(N.ms-$(( EPOCHSECONDS - START_EPOCH + 2 ))))
+  for file in "${files[@]}"; do
+    codex_rollout_thread_id "$file" && codex_user_rollout "$file" || continue
+    [[ "$REPLY" != "$SEED_ID" ]] || continue
+    created="$(stat -f %FB "$file" 2>/dev/null)"
+    [[ "$created" == <->.<-> ]] && (( created >= started )) || continue
+    IFS= read -r first < "$file" || continue
+    first="${first//": "/":"}"
+    [[ "$first" == *"\"cwd\":\"$PWD\""* || "$first" == *"\"cwd\":\"${PWD:A}\""* ]] || continue
+    session_id_is_claimed codex "$REPLY" && continue
+    [[ -z "$sid" || "$sid" == "$REPLY" ]] || return 1
+    sid="$REPLY"
+  done
+  [[ -n "$sid" ]] && print -r -- "$sid"
 }

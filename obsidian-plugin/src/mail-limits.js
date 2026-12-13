@@ -1,8 +1,7 @@
 // Only publish the structured status derived from the terminal, never its screen text.
+import { getAgentAdapter } from "./agent-registry";
+
 const HOUR = 3600000;
-const CLAUDE_ERROR = /^(?:⎿\s+)?You['’]ve hit your (?:5-hour |weekly |usage )?limit\b/i;
-const CLAUDE_PAUSED = /^(?:[⏺●•]\s+)?Usage limit reached(?:\s+·|$)/i;
-const CODEX_ERROR = /^■\s+You['’]ve hit your (?:usage|rate) limit\b/i;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DATE = /^\s*(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+at|,)?\s+/i;
 const TIME = /^\s*(?:(tomorrow)(?: at)?\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?(?:\s*\(([A-Za-z_+-]+(?:\/[A-Za-z0-9_+-]+)*)\))?(?![A-Za-z0-9:])/i;
@@ -69,29 +68,7 @@ function superseded(after, prompt, reply) {
 }
 
 function screenLimit(lines, agent) {
-  const rows = lines.slice(-32).map(line => line.trim());
-  if (agent === "claude") {
-    const pausedAt = rows.findLastIndex(line => CLAUDE_PAUSED.test(line));
-    const paused = pausedAt < 0 ? undefined : rows[pausedAt];
-    const error = rows.findLastIndex(line => CLAUDE_ERROR.test(line));
-    const after = rows.slice(error + 1);
-    const prompts = after.filter(line => /^❯\s+\S/.test(line));
-    if (superseded(rows.slice(Math.max(error, pausedAt) + 1), /^❯\s+\S/, /^[⏺●]/)) return null;
-    if (!paused && (error < 0 || prompts.length > 1 || after.some(line => /esc to interrupt/i.test(line)))) return null;
-    const reported = error < 0 ? "" : rows.slice(error, error + 3).join(" ");
-    // The detailed error usually supplies the time zone, the pinned footer may omit it.
-    return { clock: clockText(reported.split(/\bresets\b/i)[1] || "")
-        || clockText((paused || "").split(/\bautomatically at\b/i)[1] || "") };
-  }
-  if (agent === "codex") {
-    const error = rows.findLastIndex(line => CODEX_ERROR.test(line));
-    const after = rows.slice(error + 1);
-    const prompts = after.filter(line => /^›\s+\S/.test(line) && !/^›\s+\d+\./.test(line));
-    if (error < 0 || superseded(after, /^›\s+(?!\d+\.)\S/, /^•\s/) || prompts.length > 1 || after.some(line => /esc to interrupt\)|^• Worked for /.test(line))) return null;
-    const text = rows.slice(error, error + 5).join(" ");
-    return { clock: clockText(text.split(/\btry again at\b/i)[1] || "") };
-  }
-  return null;
+  return getAgentAdapter(agent)?.mailLimit?.(lines.slice(-32).map(line => line.trim()), clockText, superseded) ?? null;
 }
 
 class MailLimits {

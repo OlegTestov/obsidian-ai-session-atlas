@@ -1,0 +1,229 @@
+{
+  "cards": [
+    {
+      "id": "11111111-1111-4111-8111-000000000006",
+      "classes": "acard",
+      "content": [
+        "Make the login retry back off",
+        "A description appears once the session's topic is set.",
+        "Claude Codeatlas-demo",
+        "waiting"
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Pin to the top of the section",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "View mode: Conversation",
+          "title": "View mode: Conversation",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Conversation✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Terminal",
+          "disabled": true,
+          "label": null,
+          "title": "The terminal is available for sessions open in an Atlas agent tab.",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Steps",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Files",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn",
+          "text": "hide",
+          "disabled": false,
+          "label": null,
+          "title": "Hide until the next message in this session",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary",
+          "text": "Go",
+          "disabled": true,
+          "label": null,
+          "title": "Buttons work inside Obsidian",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Close",
+          "disabled": true,
+          "label": null,
+          "title": "Buttons work inside Obsidian",
+          "placeholder": null
+        }
+      ]
+    },
+    {
+      "id": "0199a1b2-c3d4-7e5f-8a6b-000000000008",
+      "classes": "acard busy",
+      "content": [
+        "Reconcile the ledger with the invoices",
+        "Run the full test suite",
+        "Codexgoalbilling-api",
+        "working"
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Pin to the top of the section",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "View mode: Conversation",
+          "title": "View mode: Conversation",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Conversation✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Terminal",
+          "disabled": true,
+          "label": null,
+          "title": "The terminal is available for sessions open in an Atlas agent tab.",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Steps",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Files",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "stop",
+          "text": "Interrupt",
+          "disabled": true,
+          "label": null,
+          "title": "Works when the session is open in an Obsidian tab",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn",
+          "text": "hide",
+          "disabled": false,
+          "label": null,
+          "title": "Hide until the next message in this session",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary",
+          "text": "Go",
+          "disabled": true,
+          "label": null,
+          "title": "Buttons work inside Obsidian",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Close",
+          "disabled": true,
+          "label": null,
+          "title": "Buttons work inside Obsidian",
+          "placeholder": null
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "title": "Claude 5h 42% · wk 87% · 3 h ago · Codex 5h 100%, used up, resets <clock> · wk 68%\nSubscription limits: 5 hours 42%, resets <clock> · week 87%, resets <date> — from the Claude Code status line while any session is open (numbers as of <clock>)\nCodex limits: 5 hours 100%, used up, resets <clock> · week 68%, resets <date> — live from Codex itself, as its /status shows them (read at <clock>)",
+    "entries": [
+      {
+        "text": "Claude 5h 42% · wk 87% · 3 h ago",
+        "title": "",
+        "classes": "limits mid"
+      },
+      {
+        "text": "Codex 5h 100%, used up, resets <clock> · wk 68%",
+        "title": "",
+        "classes": "limits warn"
+      },
+      {
+        "text": "Claude 87%",
+        "title": "",
+        "classes": "limits mid"
+      },
+      {
+        "text": "Codex 100%",
+        "title": "",
+        "classes": "limits warn"
+      },
+      {
+        "text": "Codex 100%",
+        "title": "",
+        "classes": "limits warn"
+      }
+    ]
+  }
+}

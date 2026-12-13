@@ -15,7 +15,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import index
+from . import codex_rollouts
 
 GOALS_DB = "goals_1.sqlite"
 QUEUE_DB = "queue_1.sqlite"
@@ -52,7 +52,7 @@ def _select(home: str, name: str, sql: str, ids: list[str]) -> list[tuple]:
 
 def goals(thread_ids: list[str], home: str | None = None) -> dict[str, str]:
     """thread id → objective of its active goal."""
-    rows = _select(home or index.codex_home(), GOALS_DB,
+    rows = _select(home or codex_rollouts.codex_home(), GOALS_DB,
                    "SELECT thread_id, objective, status FROM thread_goals WHERE thread_id IN ({marks})",
                    list(thread_ids))
     return {str(t): str(o) for t, o, status in rows if status == SHOWN_GOAL and o}
@@ -81,7 +81,7 @@ def _queued_text(payload: str) -> str:
 
 def queued(thread_ids: list[str], home: str | None = None) -> dict[str, list[dict]]:
     """thread id → [{text, at}] in the order Codex sends them, as Claude Code's queue."""
-    rows = _select(home or index.codex_home(), QUEUE_DB,
+    rows = _select(home or codex_rollouts.codex_home(), QUEUE_DB,
                    "SELECT thread_id, payload_json, created_at_ms FROM queued_items "
                    "WHERE thread_id IN ({marks}) ORDER BY thread_id, queue_order", list(thread_ids))
     out: dict[str, list[dict]] = {}
@@ -121,7 +121,7 @@ def _value(raw: str):
 
 def mcp_servers(home: str | None = None) -> list[list[str]]:
     """Per MCP server in config.toml: the words that name its process (the command, its arguments)."""
-    path = os.path.join(home or index.codex_home(), "config.toml")
+    path = os.path.join(home or codex_rollouts.codex_home(), "config.toml")
     try:
         mtime = os.stat(path).st_mtime_ns
     except OSError:
@@ -202,7 +202,7 @@ def _is_server(command: str, servers: list[list[str]]) -> bool:
 
 def background_commands(pid: int, table: dict, home: str | None = None) -> int:
     """Commands Codex left running (its "background terminals"): children of the codex process."""
-    home = home or index.codex_home()
+    home = home or codex_rollouts.codex_home()
     servers = mcp_servers(home)
     homes = {home, os.path.realpath(home)}
     count = 0

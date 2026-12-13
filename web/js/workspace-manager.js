@@ -243,14 +243,6 @@ function managerActivate(boardId, index, ref) {
 }
 
 
-function managerPlacement(session, board, index, source, swap) {
-  const changes = [];
-  if (source) changes.push(workspaceChange(source.board,source.index,swap ? workspaceItemId(board.slots[index]) : null));
-  if (board) changes.push(workspaceChange(board,index,
-    source ? workspaceItemId(source.board.slots[source.index]) : workspaceNewItem(session)));
-  return {op:"assign",changes};
-}
-
 async function managerMove(ref, boardId, index, review = false) {
   const context = manager;
   const session = ref && workspaceSession(ref);
@@ -267,10 +259,14 @@ async function managerMove(ref, boardId, index, review = false) {
     context.status.textContent = workspaceText("releaseFirst");
     return;
   }
+  const value = source ? workspaceItemId(source.board.slots[source.index]) : workspaceNewItem(session);
+  if (board && !value) return;
+  const changes = [];
+  if (source) changes.push(workspaceChange(source.board,source.index,target ? workspaceItemId(board.slots[index]) : null));
+  if (board) changes.push(workspaceChange(board,index,value));
   const generation = workspaceState.generation;
   const place = board ? workspaceSlotLabel(board,index) : workspaceText("unassigned");
   const title = workspaceSessionTitle(session);
-  const op = managerPlacement(session,board,index,source,Boolean(source && target));
   const apply = async () => {
     const current = workspaceBoard(boardId);
     if (current && workspaceSlotHold(current.slots[index])) {
@@ -280,7 +276,7 @@ async function managerMove(ref, boardId, index, review = false) {
     context.busy = true;
     let conflict = false;
     try {
-      await recordWorkspaceOps([op],generation);
+      await recordWorkspaceOps([{op:"assign",changes}],generation);
       context.selection = null;
       context.status.textContent = workspaceText(board ? "moved" : "removed",{session:title,place});
     } catch (error) {

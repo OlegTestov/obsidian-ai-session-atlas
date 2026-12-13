@@ -430,7 +430,7 @@ test("workspace switching preserves reading position and cross-workspace attenti
   await page.route("**/api/active?*", route => route.fulfill({json:snapshot}));
   const turns = Array.from({length:20},(_, i) => ({id:`turn-${i}`,prompt:`Workspace prompt ${i}`,
     reply:(`A readable reply ${i}. `).repeat(32),steps:[]}));
-  await page.route(`**/api/active/feed/${ids.codexLive}*`, route => route.fulfill({json:{turns}}));
+  await page.route(`**/api/active/feed?*session_id=${ids.codexLive}*`, route => route.fulfill({json:{turns}}));
   await open("active", "#am=full");
   await create(page,words,"Reading room","2 × 1");
   await create(page,words,"Other room","2 × 1");

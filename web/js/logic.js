@@ -233,7 +233,7 @@
     const cost = shortCost(s);
     if (cost) nums.push(cost);
     const ctx = contextLevel(s);
-    return { when, nums, context: ctx ? { text: (s.agent === "opencode" && s.context_tokens < 1000
+    return { when, nums, context: ctx ? { text: (capabilities(s).cost === "reported" && s.context_tokens < 1000
         ? s.context_tokens : shortTokens(s.context_tokens)) + "/"
       + shortTokens(s.context_window), tone: ctx.tone, hint: ctx.hint } : null };
   }
@@ -327,9 +327,13 @@
 
   const agentRegistry = new Map((root.ATLAS_AGENTS || []).map(row => [row.id, row]));
   const AGENTS = Object.freeze([...agentRegistry.keys()]);
-  // Rows without an agent predate Codex support.
-  const agentOf = s => s?.agent || "claude";
+  const legacyFilterAgents = AGENTS.filter(kind => agentRegistry.get(kind).page?.legacyFilter);
+  const agentOf = s => s?.agent;
   const findAgent = kind => agentRegistry.get(kind);
+  const capabilities = s => findAgent(agentOf(s))?.capabilities || {};
+  const agentPresentation = s => findAgent(agentOf(s))?.page || {};
+  const serviceState = s => s.service || {};
+  const liveEligible = (s, op) => s.eligibility?.[op] === true && !s.stale;
 
   function getAgent(kind) {
     if (!agentRegistry.has(kind)) throw new Error(`Unknown agent: ${kind}`);
@@ -354,7 +358,7 @@
   function savedAgentSelection(stored) {
     if (Array.isArray(stored)) {
       // In the old format, ticking both original agents meant the unfiltered view.
-      if (stored.includes("claude") && stored.includes("codex")) return AGENTS.slice();
+      if (legacyFilterAgents.length && legacyFilterAgents.every(kind => stored.includes(kind))) return AGENTS.slice();
       return agentSelection(stored);
     }
     return agentSelection(stored?.selected);
@@ -362,7 +366,7 @@
 
   function storedAgentSelection(picked) {
     // Keep the original format until an explicit pair can mean something different from all.
-    if (AGENTS.every(kind => kind === "claude" || kind === "codex")) return picked;
+    if (AGENTS.length === legacyFilterAgents.length) return picked;
     return picked.length === AGENTS.length ? null : { selected: picked };
   }
 
@@ -386,14 +390,17 @@
     return next.length ? next : sel;
   }
 
-  /** Agents "+ Session" offers: Claude Code always, Codex only when the plugin reports it enabled. */
+  /** Use the host's effective ribbon and palette visibility, with a default for standalone and old hosts. */
   function newSessionAgents(hostAgents) {
-    return AGENTS.filter(kind => kind === "claude" || hostAgents?.[kind] === true);
+    return AGENTS.filter(kind => {
+      const row = findAgent(kind);
+      return row.launch?.modes.includes("new") &&
+        (hostAgents?.[kind] ?? row.page?.defaultLaunch) === true;
+    });
   }
 
-  /** The remembered agent while it is still offered, otherwise Claude Code. */
   function newSessionAgent(offered, remembered) {
-    return offered.includes(remembered) ? remembered : "claude";
+    return offered.includes(remembered) ? remembered : offered[0] ?? "";
   }
 
   /**
@@ -402,11 +409,10 @@
    */
   function freeTextOption(d) {
     if (!d || !d.answerable || !Array.isArray(d.options)) return null;
-    const kind = agentOf(d);
-    if (kind === "codex") {
-      return d.feedback ? d.options.find(o => o.n === d.feedback.n && o.text === d.feedback.label) || null : null;
+    if (d.feedback) {
+      return d.options.find(o => o.n === d.feedback.n && o.text === d.feedback.label) || null;
     }
-    return kind === "claude" && d.kind === "question" ? d.options.find(o => o.freeText) || null : null;
+    return d.kind === "question" ? d.options.find(o => o.freeText) || null : null;
   }
 
   /** Typed answer as the terminal field takes it: one line (Enter there sends), at most 4000 characters. */
@@ -420,7 +426,7 @@
     return (new TextEncoder().encode(String(text || "")).length / 1e6).toFixed(2);
   }
 
-  const api = { AGENTS, findAgent, getAgent, requireAgent, savedAgentSelection, storedAgentSelection, sizeMb, freeTextOption, freeAnswerText, agentOf, agentSelection, agentParam, agentPasses, toggleAgent, newSessionAgents,
+  const api = { AGENTS, legacyFilterAgents, findAgent, capabilities, agentPresentation, serviceState, liveEligible, getAgent, requireAgent, savedAgentSelection, storedAgentSelection, sizeMb, freeTextOption, freeAnswerText, agentOf, agentSelection, agentParam, agentPasses, toggleAgent, newSessionAgents,
                 newSessionAgent, applyFrozenOrder, pruneClosedNotes, CLOSED_NOTE_TTL_MS, pluralRu, tasksSummary, jumpMatches, durationText, stepPasses, relPath, terminalStatus, infoParts, shortTokens, arrangeSessions, contextLevel, limitsText, limitsAge, deliveryState, DELIVERY_WAIT_MS, queuedNotShown, commandMatches,
                 historyStep, PERIODS, periodOf, valuesOf, passes, filterOptions, parseLayout,
                 backgroundReasons, sentTurnMatches, nextCard, costText };

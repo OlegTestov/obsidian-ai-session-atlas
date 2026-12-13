@@ -1,6 +1,6 @@
 {
   "name": "session-atlas",
-  "version": "2.23.3",
+  "version": "2.24.0",
   "private": true,
   "description": "AI Session Atlas: an Obsidian plugin to search, watch and resume Claude Code, Codex and OpenCode sessions on macOS.",
   "license": "MIT",
@@ -9,6 +9,7 @@
     "node": ">=20.19"
   },
   "scripts": {
+    "gen": "node tools/agent_registry.mjs",
     "build": "node esbuild.config.mjs",
     "lint": "eslint .",
     "test": "node --test --test-timeout=120000 'tests/js/!(bundle).test.mjs' && npm run test:bundle",
@@ -25,7 +26,7 @@
     "eslint": "9.39.5",
     "eslint-plugin-obsidianmd": "0.4.2",
     "globals": "16.4.0",
-    "obsidian": "1.13.1",
+    "obsidian": "1.16.0",
     "typescript": "5.4.5"
   }
 }

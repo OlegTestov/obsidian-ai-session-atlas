@@ -45,8 +45,8 @@ def test_server_shutdown_reaps_its_indexer(tmp_path, shutdown):
         port = sock.getsockname()[1]
     pidfile = tmp_path / "indexer.pid"
     child = "import os,time;open(" + repr(str(pidfile)) + ",'w').write(str(os.getpid()));time.sleep(60)"
-    script = ("import sys;from atlas import server;"
-              "server._catchup_proc=server._Pass([sys.executable,'-c'," + repr(child) + "]);"
+    script = ("import sys;from atlas import catchup, server;"
+              "catchup._catchup_proc=catchup._Pass([sys.executable,'-c'," + repr(child) + "]);"
               f"server.serve({port})")
     proc = subprocess.Popen([sys.executable, "-c", script], env=dict(os.environ),
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

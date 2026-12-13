@@ -1,17 +1,18 @@
+import { recoverBindings, verifiedTarget } from "./term-launch";
 // Notifications: a session finished its turn and waits for you. The plugin polls the server, not
 // the page: the catalog tab may be closed or in the background, and the news should arrive at once.
 import { Notice } from "obsidian";
 import * as electron from "electron";
 import * as http from "http";
-import { VIEW_TYPE } from "./constants";
+import { DEFAULT_NOTICE_HOLD, VIEW_TYPE } from "./constants";
 import { translate } from "./i18n";
-import { codexScreenState } from "./dialog-codex";
+import { getAgentAdapter } from "./agent-registry";
+import "./agents/index";
 import { leafFocused } from "./unread";
 
 const POLL_MS = 10000;
 // How long a notice stays: seconds, or "sticky" — until you click or close it.
 const NOTICE_HOLDS = ["10", "30", "60", "sticky"];
-const DEFAULT_NOTICE_HOLD = "10";
 // Sticky notices stack up; past this many the oldest goes, so the column never fills the window.
 const MAX_NOTICES = 5;
 const WORKING = new Set(["busy", "background"]);
@@ -24,16 +25,15 @@ const isWaiting = (s) => !WORKING.has(activityOf(s));
  * Who started waiting since the last poll. prev is a Map id → activity; a new session is not in
  * prev and needs no notification: it has done nothing yet. A dialog (waiting) always counts.
  */
-function waitingTransitions(prev, sessions) {
-  const next = new Map();
+function waitingTransitions(prev, sessions, unobserved = new Set()) {
+  const next = new Map([...prev].filter(([id]) => unobserved.has(id)));
   const started = [];
   for (const s of sessions || []) {
     if (!s || typeof s.session_id !== "string") continue;
     const now = activityOf(s);
     const was = prev.get(s.session_id);
-    // An offline OpenCode card may be painted idle without evidence that a turn ended.
-    if (s.agent === "opencode" && now === "idle"
-        && (s.opencode_running === null || !Number.isFinite(Date.parse(s.last_message_at)))) {
+    const evidence = s.waiting_evidence;
+    if (s.stale || (now === "idle" && evidence === false)) {
       if (was !== undefined) next.set(s.session_id, was);
       continue;
     }
@@ -41,7 +41,7 @@ function waitingTransitions(prev, sessions) {
     if (was === undefined || was === now) continue;
     if ((WORKING.has(was) && isWaiting(s)) || now === "waiting") started.push(s);
   }
-  const waiting = (sessions || []).filter((s) => s && isWaiting(s)).length;
+  const waiting = (sessions || []).filter((s) => s && !s.stale && isWaiting(s)).length;
   return { next, started, waiting };
 }
 
@@ -125,13 +125,21 @@ class NotifyMethods {
       this.offerHeldTabs();             // a placeholder tab closed before it loaded leaves its process held
       const data = await this.fetchActive();
       if (!data || !Array.isArray(data.sessions)) return;
-      const sessions = await this.withCodexScreens(data.sessions.filter(s => !s?.pending));
-      const { next, started, waiting } = waitingTransitions(this.lastActivity || new Map(), sessions);
+      recoverBindings(this, data.sessions.filter(s => !s?.stale));
+      const sessions = await this.withTabScreens(data.sessions.filter(s => !s?.pending));
+      const observed = new Set(sessions.map(s => s.session_id));
+      const unobserved = new Set([...(this.lastActivityAgents || [])]
+        .filter(([id, kind]) => data.poll_health?.[kind] === false && !observed.has(id)).map(([id]) => id));
+      const { next, started, waiting } = waitingTransitions(this.lastActivity || new Map(), sessions, unobserved);
+      this.lastActivityAgents = new Map([
+        ...[...(this.lastActivityAgents || [])].filter(([id]) => unobserved.has(id)),
+        ...sessions.map(s => [s.session_id, s.agent]),
+      ]);
       this.lastActivity = next;
       this.setWaitingCount(waiting);
-      await this.updateUnread(sessions, started);
-      this.dropStaleNotices(sessions);
-      await this.trackOpenSessions(sessions);
+      await this.updateUnread(sessions, started, unobserved);
+      this.dropStaleNotices(sessions, unobserved);
+      await this.trackOpenSessions(sessions, undefined, data.poll_health);
       // The first poll stays silent by itself: every session is new to it.
       if (this.settings && this.settings.notify) {
         for (const s of started) await this.notifyWaiting(s);
@@ -145,12 +153,12 @@ class NotifyMethods {
    * Codex keeps no approval in its rollout, so the server sees a waiting Codex session as busy or
    * idle. When its tab shows an approval, question or choice, the session waits for you.
    */
-  async withCodexScreens(sessions) {
-    if (!sessions.some((s) => s && s.agent === "codex")) return sessions;
+  async withTabScreens(sessions) {
     const out = [];
     for (const s of sessions) {
-      const tab = s && s.agent === "codex" ? await this.tabForSession(s) : null;
-      const waiting = tab && codexScreenState(this.screenLines(tab.leaf)) === "waiting";
+      const screen = !s?.stale && getAgentAdapter(s?.agent)?.screenState;
+      const tab = screen ? await this.tabForSession(s) : null;
+      const waiting = tab && screen(this.screenLines(tab.leaf)) === "waiting";
       out.push(waiting ? { ...s, status: "waiting", activity: "waiting" } : s);
     }
     return out;
@@ -208,11 +216,11 @@ class NotifyMethods {
   }
 
   /** A notice that is no longer true goes away: the session works again or has closed. */
-  dropStaleNotices(sessions) {
+  dropStaleNotices(sessions, unobserved = new Set()) {
     if (!this.openNotices || !this.openNotices.size) return;
     const waiting = new Set(sessions.filter((s) => s && isWaiting(s)).map((s) => s.session_id));
     for (const [id, notice] of [...this.openNotices]) {
-      if (!waiting.has(id)) this.hideNotice(id, notice);
+      if (!waiting.has(id) && !unobserved.has(id)) this.hideNotice(id, notice);
     }
   }
 
@@ -232,7 +240,7 @@ class NotifyMethods {
   /** The session's terminal tab: the agent process descends from its tab's PTY. */
   async tabForSession(s) {
     const ancestors = new Set(Array.isArray(s.ancestors) ? s.ancestors : []);
-    return (await this.terminalTabs()).find((t) => ancestors.has(t.pid)) || null;
+    return (await this.terminalTabs()).find((t) => ancestors.has(t.pid) && verifiedTarget(t.leaf, s.agent, s.session_id)) || null;
   }
 
   setWaitingCount(count) {

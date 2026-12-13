@@ -17,6 +17,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import agents
+
 DEFAULTS = {
     "language": "en",                 # topics, descriptions and handoffs: en | ru; the plugin writes its own
     # Note folders (Obsidian vault): the folder itself is a project, its first level is an area.
@@ -31,35 +33,38 @@ DEFAULTS = {
     "sensitive": {"vault_areas": [], "projects": []},   # never sent to the model
     "ticket_prefixes": [],            # ["ABC", "OPS"] → tickets ABC-123; empty: no ticket search
     "llm_enabled": True,              # buttons with a preview; hourly auto-classification is its own switch, off
-    "models": {
-        "classification": ["sonnet", "low"],
-        "catalog_summary": ["sonnet", "low"],
-        "handoff": ["sonnet", "medium"],
-    },
     # Codex cost: {"gpt-6-sol": {"input": 2, "cached_input": 0.2, "cache_write": 2.5, "output": 10}}
     # per 1M tokens; adds a model or fixes a built-in price (atlas/openai_costs.py), null = unpriced.
     "openai_prices": {},
-    "force_1m": False,                # [1m] suffix for models without a native 1M window (not on every plan)
     # Which agent runs the AI features: auto (Claude Code if installed, else Codex) | claude | codex.
     "ai_agent": "auto",
-    "opencode_ai_model": "",         # optional explicit provider/model for confirmed summaries and handoffs
-    "codex_model": None,              # ["gpt-5.5", "medium"] for codex exec; empty model = Codex's default
+    "manual_ai_agent": None,          # None reads the legacy OpenCode opt-in, "same" follows classification
     "codex_exec_config": [],          # extra `-c key=value` for codex exec (it skips config.toml)
+    "agents": {},                    # interactive command and catalog data folder by kind
+    "codexHome": "",                 # Codex data folder saved in the plugin
     "claude_bin": None,               # path to claude; the plugin finds it via the login shell
     "codex_bin": None,                # path to codex, the same way; reads Codex's usage limits
     "codex_usage_enabled": True,      # automatic account usage checks while the catalog is visible
     "opencode_home": "",              # empty: XDG_DATA_HOME/opencode or ~/.local/share/opencode
     "service_label": "io.github.session-atlas",
 }
+for _kind in agents.all():
+    for _field in agents.get(_kind).get("aiModels", ()):
+        if _field.get("legacy"):
+            _key, _, _task = _field["legacy"].partition(".")
+            if _task:
+                DEFAULTS.setdefault(_key, {})[_task] = _field["fallback"]
+            else:
+                DEFAULTS[_key] = _field["fallback"]
 
 _lock = threading.Lock()
 _cache = {"path": None, "mtime": None, "data": None, "checked": 0.0}
 RECHECK_SECONDS = 1.0                 # path resolution reads settings thousands of times per pass
 
 
-def path() -> str:
+def path(env=None) -> str:
     from .db import atlas_home  # db does not depend on config: no import cycle
-    return os.path.join(atlas_home(), "config.json")
+    return os.path.join(atlas_home(env), "config.json")
 
 
 def _merge(base: dict, extra: dict) -> dict:
@@ -74,11 +79,12 @@ def _merge(base: dict, extra: dict) -> dict:
     return out
 
 
-def load() -> dict:
-    p = path()
+def load(env=None) -> dict:
+    p = path(env)
     now = time.monotonic()
-    data = _cache["data"]
-    if data is not None and _cache["path"] == p and now - _cache["checked"] < RECHECK_SECONDS:
+    snapshot = _cache.copy()
+    data = snapshot["data"]
+    if data is not None and snapshot["path"] == p and now - snapshot["checked"] < RECHECK_SECONDS:
         return data
     try:
         mtime = os.stat(p).st_mtime
@@ -102,13 +108,29 @@ def load() -> dict:
 
 
 def reset() -> None:
-    """For tests: the next load() re-reads the file right away."""
+    """Make the next load() read the file immediately."""
     with _lock:
         _cache.update(path=None, mtime=None, data=None, checked=0.0)
 
 
 def get(key: str):
     return load()[key]
+
+
+def ai_settings(kind: str) -> dict:
+    cfg = load()
+    rows = cfg.get("agents")
+    row = rows.get(kind) if isinstance(rows, dict) else None
+    values = row.get("ai") if isinstance(row, dict) else None
+    result = {}
+    for field in agents.get(kind).get("aiModels", ()):
+        key, _, task = field.get("legacy", "").partition(".")
+        value = cfg.get(key, field.get("fallback"))
+        if task:
+            value = value.get(task) if isinstance(value, dict) else None
+        name = field["key"]
+        result[name] = values.get(name, value) if isinstance(values, dict) else value
+    return result
 
 
 def executable_override(key: str) -> str | None:

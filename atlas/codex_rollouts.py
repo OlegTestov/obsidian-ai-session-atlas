@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 from . import agents, codex_parse
 from .parse import iter_complete_lines
+from .paths import codex_dir
 
 META_LINE_LIMIT = 4 * 1024 * 1024
 MAX_LINEAGE = 64
@@ -21,54 +22,108 @@ class Part(NamedTuple):
     end: int | None = None     # exclusive byte offset, or the whole head
 
 
+def codex_home() -> str:
+    """Read on every pass, not at import: tests and the CLI point it at another folder."""
+    return codex_dir()
+
+
+def codex_subagents(paths: list[str]) -> dict[str, list[str]]:
+    """Rollout of a thread → the rollouts of the subagents it spawned, theirs included, as Claude Code
+    keeps subagents with their session. A subagent whose root thread is not here stays its own."""
+    ids = {p: codex_parse.session_id_of(p) for p in paths}
+    present = set(ids.values())
+    parent = {ids[p]: meta["parent"] for p in paths if (meta := session_meta(p)).get("parent")}
+    by_root: dict[str, list[str]] = {}
+    for path in paths:
+        tid, seen = ids[path], set()
+        while parent.get(tid) and tid not in seen:
+            seen.add(tid)
+            tid = parent[tid]
+        if tid != ids[path] and tid in present and not parent.get(tid):
+            by_root.setdefault(tid, []).append(path)
+    return {p: sorted(by_root[ids[p]]) for p in paths if ids[p] in by_root}
+
+
+CODEX_FORK_HEAD_BYTES = 4096
+
+
+def is_codex_fork_head(path: str) -> bool:
+    """A Codex fork names its source near the start of its first line (session_meta)."""
+    try:
+        with open(path, "rb") as fh:
+            return b'"forked_from_id"' in fh.read(CODEX_FORK_HEAD_BYTES)
+    except OSError:
+        return False
+
+
 def _stamp(path: str) -> tuple | None:
     try:
         st = os.stat(path)
         return st.st_ino, st.st_mtime_ns, st.st_ctime_ns
-    except OSError:
+    except FileNotFoundError:
         return None
 
 
 def inventory(home: str) -> tuple[dict[str, list[str]], dict[str, str]]:
+    threads, physical, _ = scan_inventory(home)
+    return threads, physical
+
+
+def scan_inventory(home, *, folders=None):
     """Thread and physical IDs. Directory changes invalidate additions, moves and deletions."""
     home = os.path.abspath(home)
     cached = _inventory_cache.get(home)
-    if cached and all(_stamp(path) == stamp for path, stamp in cached[0].items()):
-        _, threads, physical, duplicates = cached
-        return threads, _with_complete_copies(physical, duplicates, home)
+    if cached:
+        directories, threads, physical, duplicates = cached
+        try:
+            if all(_stamp(path) == stamp for path, stamp in directories.items()):
+                return threads, _with_complete_copies(physical, duplicates, home), True
+        except OSError:
+            pass
     directories = {}
     threads: dict[str, list[str]] = defaultdict(list)
     physical: dict[str, str] = {}
     duplicates: dict[str, list[str]] = {}
-    def scan(folder: str, ancestors: set) -> None:
-        stamp = directories[folder] = _stamp(folder)
-        if stamp is None:
-            return
-        real = os.path.realpath(folder)
-        if real in ancestors:
-            return
+    complete = True
+
+    def scan(folder: str, ancestors: set, expected: bool) -> None:
+        nonlocal complete
+        children = []
         try:
+            stamp = directories[folder] = _stamp(folder)
+            if stamp is None:
+                complete &= not expected
+                return
+            real = os.path.realpath(folder)
+            if real in ancestors:
+                return
             with os.scandir(folder) as entries:
-                children = sorted(entries, key=lambda entry: entry.name)
-        except (FileNotFoundError, NotADirectoryError):
-            return
+                children.extend(entries)
+        except OSError:
+            complete = False
+        children.sort(key=lambda entry: entry.name)
         for entry in children:
-            if entry.is_dir():
-                scan(entry.path, ancestors | {real})
-            elif ids := codex_parse.rollout_ids(entry.name):
-                thread, rollout = ids
-                threads[thread].append(entry.path)
-                if rollout in physical:
-                    duplicates.setdefault(rollout, [physical[rollout]]).append(entry.path)
-                else:
-                    physical[rollout] = entry.path
+            try:
+                if entry.is_dir():
+                    scan(entry.path, ancestors | {real}, True)
+                elif ids := codex_parse.rollout_ids(entry.name):
+                    thread, rollout = ids
+                    threads[thread].append(entry.path)
+                    if rollout in physical:
+                        duplicates.setdefault(rollout, [physical[rollout]]).append(entry.path)
+                    else:
+                        physical[rollout] = entry.path
+            except OSError:
+                complete = False
 
     for name in ("sessions", "archived_sessions"):
-        scan(os.path.join(home, name), set())
+        scan(os.path.join(home, name), set(), folders is not None and name in folders)
     for paths in threads.values():
         paths.sort()
-    _inventory_cache[home] = directories, threads, physical, duplicates
-    return threads, _with_complete_copies(physical, duplicates, home)
+    _inventory_cache.pop(home, None)
+    if complete:
+        _inventory_cache[home] = directories, threads, physical, duplicates
+    return threads, _with_complete_copies(physical, duplicates, home), complete
 
 
 def _with_complete_copies(physical, duplicates, home):
@@ -191,8 +246,6 @@ def _boundary(path: str, offset: int, stamp: tuple) -> int:
 def lineage(head: str, home: str | None = None, *, on_error=None) -> list[Part]:
     """The selected rollout and its explicitly referenced ancestors, oldest first."""
     if home is None:
-        from .index import codex_home
-
         home = codex_home()
     parts = [Part(head)]
     ids = codex_parse.rollout_ids(head)

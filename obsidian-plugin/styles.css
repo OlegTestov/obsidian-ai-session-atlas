@@ -28,7 +28,7 @@
   box-sizing: border-box;
 }
 
-/* Catalog settings: multi-line fields sit below the description, full width, without hyphenation. */
+/* Keep multiline catalog lists wide enough for paths and rules. */
 .session-atlas-area { flex-wrap: wrap; }
 .session-atlas-area .setting-item-info { flex: 1 1 100%; }
 .session-atlas-area .setting-item-control { flex: 1 1 100%; margin-top: 8px; }
@@ -347,9 +347,8 @@ body.theme-dark {
 .sa-group-chip.is-dragging { opacity: 0.55; }
 .workspace-tab-header.sa-group-drop-before { border-inline-start: 3px solid var(--interactive-accent); }
 .workspace-tab-header.sa-group-drop-after { border-inline-end: 3px solid var(--interactive-accent); }
-.session-atlas-status-group .setting-item.session-atlas-status-section,
 .setting-item.session-atlas-status-section { display: block; border: none; padding: 0; }
-.session-atlas-status .setting-item { padding-block: 12px; }
+.setting-group .session-atlas-status > .setting-item:not(.setting-item-heading) { padding: 0; }
 .session-atlas-status button[hidden] { display: none; }
 
 /* First-run notice: what the install turned on. */
@@ -359,4 +358,30 @@ body.theme-dark {
   display: inline-flex;
   margin-inline-end: 0.35em;
   vertical-align: middle;
+}
+
+.extra-setting-button.session-atlas-env-paste {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  line-height: var(--line-height-tight);
+}
+
+.session-atlas-command-preview,
+.session-atlas-command-full {
+  display: block;
+  margin-top: 0.4em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-monospace);
+}
+
+.session-atlas-command-details {
+  margin-top: 0.4em;
+}
+
+.session-atlas-command-details summary { cursor: pointer; }
+
+.session-atlas-command-owned {
+  background: var(--background-modifier-hover);
 }

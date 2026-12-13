@@ -1,31 +1,23 @@
-// Agent terminal tab: xterm.js + a pseudo-terminal on system tools (pty.js).
-// The tab state (agent kind, tab id, folder and command) is kept by Obsidian in the layout and
-// handed back after a restart: the command runs again, and the tab script brings back its session
-// from the registry. From outside the tab looks like a Terminal plugin tab (emulator.terminal,
-// emulator.pseudoterminal.shell), so the Active view code works with both.
+// Agent terminal tab: xterm.js and a native PTY (pty.js). Obsidian saves the tab's kind, id,
+// folder and title. The launcher finds the session to restore in the registry.
 import { ItemView, Menu, Notice } from "obsidian";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import * as os from "os";
-import { randomUUID } from "crypto";
-import { themeFromCss, applyTheme, followCodexSurface, followTextContrast } from "./term-theme";
-import { spawnPty } from "./pty";
+import { themeFromCss, applyTheme, followTextContrast } from "./term-theme";
 import { AGENT_VIEW_TYPE, DEFAULT_FONT_SIZE } from "./constants";
 import { registry, keepHeldTabs, holdForReclaim } from "./held";
 import { selectWithModifier, isCopyKey, copySelection, pasteClipboard, menuItems, copyTarget, writeClipboard } from "./term-copy";
 import { pathLinkProvider, pathClicks, localTarget } from "./term-links";
 import { resolvePath } from "./open-path";
-import { shellQuote, agentTabEnv, terminalAgent, restoreAgent, supportsTerminal } from "./agents";
-import { getAgent } from "./agent-registry";
-import { openCodeChildEnv, readOpenCodeTab, sendOpenCodeFirstPrompt } from "./opencode-tab";
-import { normalizeCodexHome } from "./codex-hook";
+import { terminalAgent, supportsTerminal } from "./agents";
+import { canRestoreTerminal, getAgent, getAgentAdapter } from "./agent-registry";
+import { launchPlan, layoutState, preparePty, startPty, warnHeldPrompt } from "./term-launch";
 
-import { pasteImageEvent } from "./term-paste";
-import { saveClipboardImage } from "./term-image";
+import * as path from "path";
+import { interactiveEnv, launchAgentSettings, resolverProblem } from "./agent-resolver";
 import { nextTail } from "./esc-tail";
 
-const DEFAULT_SHELL = "/bin/zsh";
 const CLOSE_OSC = 7770;                 // scripts/agent-resume-terminal.zsh: "close;<tab id>"
 const CLOSE_WINDOW_MS = 60000;
 const BACKGROUND_ICON = "server";      // a Claude Code background job: it runs apart from the tab
@@ -56,6 +48,8 @@ class AgentTerminalView extends ItemView {
     super(leaf);
     this.plugin = plugin;
     this.state = {};
+    this.pty = null;
+    this.closed = false;
     this.emulator = null;
     this.mirrorSubscribers = new Set();
     this.escTail = "";
@@ -67,7 +61,7 @@ class AgentTerminalView extends ItemView {
     return title || (supportsTerminal(kind) ? getAgent(kind).label : "Terminal");
   }
 
-  /** Obsidian updates the tab label; the title above the content is ours to update. */
+  /** Obsidian updates the tab label. The title above the content is ours to update. */
   refreshTitle() {
     if (this.leaf.updateHeader) this.leaf.updateHeader();
     if (this.titleEl && this.titleEl.setText) this.titleEl.setText(this.getDisplayText());
@@ -84,8 +78,8 @@ class AgentTerminalView extends ItemView {
   }
   getIcon() {
     if (this.backgroundJob) return BACKGROUND_ICON;
-    const kind = this.state.kind ?? "claude";
-    if (kind === "shell") return terminalAgent("claude").icon;
+    const { kind } = this.state;
+    if (!kind || kind === "shell") return terminalAgent("claude").icon;
     return supportsTerminal(kind) ? terminalAgent(kind).icon : "terminal";
   }
 
@@ -104,20 +98,42 @@ class AgentTerminalView extends ItemView {
     }
   }
 
-  /** The tab's own menu (Obsidian builds it for background tabs too): the session group items. */
+  /** Obsidian builds this menu for background tabs too. */
   onTabMenu(menu) {
     if (super.onTabMenu) super.onTabMenu(menu);
     this.plugin.addGroupItems(menu, this.leaf);
     this.plugin.addBackgroundItems(menu, this.leaf);
   }
-  getState() { return Object.assign({}, this.state); }
+  getState() { return layoutState(this.state, this.promptTitle); }
 
   async setState(state, result) {
-    this.state = Object.assign({}, state || {});
-    if (super.setState) await super.setState(state, result);
+    this.state = layoutState(state || {});
+    if (super.setState) await super.setState(this.state, result);
     this.refreshTitle();
-    if (!this.pty && this.state.command && (this.state.kind === "shell" || restoreAgent(this.state.kind))) {
-      this.start();
+    if (this.pty || (this.state.kind !== "shell" && !canRestoreTerminal(this.state.kind))) return;
+    const plan = launchPlan(this, state || {});
+    if (!plan) return;
+    const legacyPrompt = typeof state?.firstPrompt === "string" && state.firstPrompt;
+    if (plan.seed?.prompt && plan.label) this.state.title = plan.label;
+    if (plan.seed?.prompt || legacyPrompt) {
+      this.promptTitle = this.state.title;
+      this.refreshTitle();
+    }
+    const kind = this.state.kind;
+    try {
+      if (kind !== "shell") {
+        if (!plan.held?.pty.agentHome) await this.plugin.shellProbe?.();
+        if (!plan.held) {
+          plan.resolved = await launchAgentSettings(this.plugin, kind, path.dirname(path.dirname(plan.script)));
+          if (plan.resolved.error) throw new Error(resolverProblem((key, vars) => this.plugin.t(key, vars), plan.resolved.error));
+        }
+        if (this.closed || this.pty || this.state.kind !== kind || this.state.instance !== state.instance) return;
+      }
+      const adapter = getAgentAdapter(kind);
+      if (adapter?.launch) await adapter.launch(this, plan);
+      else this.start(plan);
+    } catch (error) {
+      this.contentEl.createDiv({ text: error.message });
     }
   }
 
@@ -127,7 +143,10 @@ class AgentTerminalView extends ItemView {
     this.box = this.contentEl.createDiv({ cls: "session-atlas-terminal-box" });
   }
 
-  start() {
+  start(plan) {
+    const values = !plan.held && this.state.kind !== "shell"
+      ? interactiveEnv(this.plugin.settings?.agentSettings?.[this.state.kind]?.env,
+        id => this.plugin.agentSecretLookup?.(id) ?? null, this.plugin.lang?.()) : {};
     if (!this.box) this.box = this.contentEl.createDiv({ cls: "session-atlas-terminal-box" });
     const settings = this.plugin.settings || {};
     const term = new Terminal({
@@ -160,7 +179,8 @@ class AgentTerminalView extends ItemView {
     this.stopPathClicks = pathClicks(term, Object.assign({ open: (full, event) => this.openPath(full, event),
                                                            taken: (event) => event === this.linkEvent }, paths));
     selectWithModifier(term);
-    if (this.state.kind === "codex") this.codexSurface = followCodexSurface(term);
+    const adapter = getAgentAdapter(this.state.kind);
+    this.nativeTerminal = adapter?.attachTerminal?.(this, term);
     this.textContrast = followTextContrast(term);
     if (canFit(this.box)) { try { fit.fit(); } catch { /* the tab has no size yet */ } }
     // ⌘C with a selection copies; otherwise the key goes to the terminal as is.
@@ -175,66 +195,14 @@ class AgentTerminalView extends ItemView {
     });
 
     const key = this.state.instance || null;
-    const openCode = this.state.kind === "opencode";
-    const previouslyResumed = openCode && readOpenCodeTab(this.plugin.dataDir(), key)?.last;
-    const held = key ? registry().get(key) : null;
-    let pty;
-    if (held && !held.pty.exited) {
-      // The plugin was reloaded and the process is alive: pick it up and show what was on screen.
-      window.clearTimeout(held.timer);
-      pty = held.pty;
-      if (openCode && pty.openCodeAttempt && pty.openCodeLaunchAt == null) {
-        // Give an older attempt a bounded startup window from the moment it is adopted.
-        pty.openCodeLaunchAt = Date.now();
-        this.pty = pty;
-        this.plugin.saveOpenCodeLayout?.();
-      }
-      if (typeof pty.recent === "function") term.write(pty.recent());   // older versions kept no screen
-      pty.resize(term.cols, term.rows);
-    } else {
-      const shell = settings.shellPath || process.env.SHELL || DEFAULT_SHELL;
-      // The tab script reads extra agent arguments and the Agent Mail flags from this install's data folder.
-      const env = Object.assign({}, openCode ? openCodeChildEnv() : process.env,
-        { TERM: "xterm-256color", COLORTERM: "truecolor" },
-        agentTabEnv(this.plugin.dataDir()));
-      if (openCode) {
-        Object.assign(env, {
-          OBS_AGENT_ATLAS_HOME: this.plugin.dataDir(), OBS_AGENT_ATLAS_RUNTIME: this.plugin.runtimeDir(),
-          OBS_AGENT_ATLAS_PYTHON: this.plugin.serverPython || settings.pythonPath || "/usr/bin/python3",
-          OBS_AGENT_ATLAS_LANG: this.plugin.lang(),
-          OBS_AGENT_OPENCODE_ATTEMPT: randomUUID().replace(/-/g, ""),
-        });
-      }
-      if (!env.LANG) env.LANG = "en_US.UTF-8";      // launched from the Dock, Obsidian has no locale
-      const codexHome = this.state.kind === "codex" && normalizeCodexHome(settings.codexHome);
-      const command = codexHome ? `export CODEX_HOME=${shellQuote(codexHome)}; ${this.state.command}` : this.state.command;
-      if (openCode) {
-        this.openCodeLaunching = env.OBS_AGENT_OPENCODE_ATTEMPT;
-        this.openCodeLaunchAt = Date.now();
-        this.plugin.saveOpenCodeLayout?.();
-      }
-      try {
-        pty = spawnPty({ file: shell, args: ["-l", "-i", "-c", command],
-                         cwd: this.state.cwd || os.homedir(), env, cols: term.cols, rows: term.rows });
-        if (openCode) {
-          pty.openCodeAttempt = this.openCodeLaunching;
-          pty.openCodeLaunchAt = this.openCodeLaunchAt;
-        }
-      } finally {
-        if (openCode) {
-          this.pty = pty;
-          this.openCodeLaunching = null;
-          this.openCodeLaunchAt = null;
-          this.plugin.saveOpenCodeLayout?.();
-        }
-      }
-    }
-    // A tab without an id is listed too, under its PTY: quitting Obsidian must end its process as well.
+    const pty = startPty(this, plan, term, values);
+    // Quitting Obsidian must also end processes for tabs without an instance id.
     this.ptyKey = key || `pty-${pty.pid}`;
-    registry().set(this.ptyKey, { pty, timer: null, held: false });
-    this.pty = pty;
+    registry().set(this.ptyKey, { pty, state: this.state, timer: null, held: false });
     this.term = term;
-    if (openCode) sendOpenCodeFirstPrompt(this, pty, previouslyResumed);
+    if (plan.held) warnHeldPrompt(this, pty, plan);
+    else preparePty(this, pty, plan);
+    this.onPtyChange?.();
     const output = (text) => {
       term.write(text);
       this.escTail = nextTail(this.escTail, text);
@@ -242,7 +210,7 @@ class AgentTerminalView extends ItemView {
     };
     pty.onData(output);
     pty.onExit(() => {
-      if (openCode) this.plugin.saveOpenCodeLayout?.();
+      this.onPtyChange?.();
       output(`\r\n\x1b[2m[${this.plugin.t("terminal.exited")}]\x1b[0m\r\n`);
       this.mirrorSubscribers.forEach(send => send({ type: "exit" }));
     });
@@ -274,12 +242,6 @@ class AgentTerminalView extends ItemView {
       }, RESIZE_SETTLE_MS);
     });
     this.resizeObserver.observe(this.box);
-    // Capture before xterm's paste listener; other agents retain their native clipboard handling.
-    this.registerDomEvent(this.box, "paste", (event) => {
-      if (this.state.kind !== "codex") return;
-      const pending = pasteImageEvent(event, term, (image) => saveClipboardImage(this.plugin.dataDir(), image));
-      if (pending) pending.catch(() => new Notice(this.plugin.t("terminal.imagePasteFailed")));
-    }, { capture: true });
     this.registerDomEvent(this.box, "contextmenu", (event) => this.showMenu(event, term));
     // A drag with ⌥ selects without giving the terminal the keyboard: the next ⌘C went to the page.
     // xterm ends a forced selection on the document, so the check runs there, after its own handlers.
@@ -293,24 +255,24 @@ class AgentTerminalView extends ItemView {
       event.clipboardData.setData("text/plain", term.getSelection());
       event.preventDefault();
     });
-    // Same shape as Terminal plugin tabs: the Active view reads the screen and types through it.
+    // Match the Terminal plugin tab shape so Active can read the screen and type through it.
     const shellInfo = { pid: pty.pid, stdin: { write: (data) => pty.write(data) } };
     this.emulator = { terminal: term, pseudoterminal: Promise.resolve({ shell: Promise.resolve(shellInfo) }) };
     this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
       if (leaf === this.leaf) term.focus();
     }));
-    // Obsidian switches the theme with a class on body (theme-dark / theme-light) and fires css-change.
+    // Obsidian marks the theme on body and fires css-change.
     const followTheme = () => {
       if (applyTheme(term, document.body)) this.mirrorSubscribers.forEach(send => send({ type: "theme", theme: term.options.theme }));
     };
     this.registerEvent(this.app.workspace.on("css-change", followTheme));
     this.themeObserver = new MutationObserver(followTheme);
     this.themeObserver.observe(document.body, { attributes: true, attributeFilter: ["class"] });
-    // A tab loaded in the background at start-up leaves the keyboard where it is.
+    // Loading a background tab at startup leaves the keyboard where it is.
     if (this.state.focus !== false && !this.plugin.loadingInBackground) term.focus();
   }
 
-  /** A path clicked on the screen: opened, or shown in Finder with ⌘ held. */
+  /** Open a path on the screen. Holding ⌘ shows it in Finder. */
   openPath(full, event) {
     this.plugin.openLocalPath(full, { reveal: !!(event && event.metaKey) })
       .catch(() => new Notice(this.plugin.t("terminal.openFailed", { path: full })));
@@ -327,13 +289,13 @@ class AgentTerminalView extends ItemView {
     else new Notice(this.plugin.t("terminal.openFailed", { path: raw }));
   }
 
-  /** Copy and paste on the right click; xterm has already selected the word under the pointer. */
+  /** xterm has already selected the word under the pointer. */
   showMenu(event, term) {
     event.preventDefault();
     const menu = new Menu();
-    // Over a path: open it, show it in Finder, copy it.
     const target = this.hoveredPath;
     if (target) {
+      // Over a path, offer to open it, show it in Finder, or copy it.
       menu.addItem((entry) => entry.setTitle(this.plugin.t("terminal.openPath")).setIcon("file-symlink")
         .onClick(() => this.openPath(target, null)));
       menu.addItem((entry) => entry.setTitle(this.plugin.t("terminal.revealPath")).setIcon("folder-open")
@@ -342,19 +304,20 @@ class AgentTerminalView extends ItemView {
         .onClick(() => writeClipboard(target)));
       menu.addSeparator();
     }
+    const saveImage = getAgentAdapter(this.state.kind)?.saveImage;
     for (const item of menuItems(term)) {
       menu.addItem((entry) => entry.setTitle(this.plugin.t(`terminal.${item.id}`)).setIcon(item.icon)
         .setDisabled(item.disabled)
         .onClick(() => (item.id === "copy" ? copySelection(term) : pasteClipboard(term,
-          this.state.kind === "codex" ? (image) => saveClipboardImage(this.plugin.dataDir(), image) : undefined)
+          saveImage && (image => saveImage(this, image)))
           .catch(() => new Notice(this.plugin.t("terminal.imagePasteFailed"))))));
     }
     menu.showAtMouseEvent(event);
     return menu;
   }
 
+  /** A hidden terminal follows the card's size. */
   fitMirror(cols, rows) {
-    // A visible terminal tab keeps its size. A hidden tab follows the card.
     if (this.term && !canFit(this.box)) this.term.resize(cols, rows);
   }
 
@@ -363,6 +326,7 @@ class AgentTerminalView extends ItemView {
    * cleared its _loaded), the process is held for the next plugin copy (held.js).
    */
   async onClose() {
+    this.closed = true;
     // The header outlives the view (a plugin reload keeps the tab): the mark must not stay on it.
     this.mirrorSubscribers.forEach(send => send({ type: "exit" }));
     this.setBackgroundJob(null);
@@ -379,11 +343,11 @@ class AgentTerminalView extends ItemView {
       }
     }
     if (this.stopPathClicks) this.stopPathClicks();
-    if (this.codexSurface) this.codexSurface.dispose();
+    this.nativeTerminal?.dispose();
     if (this.textContrast) this.textContrast.dispose();
     if (this.term) this.term.dispose();
     this.pty = null;
-    if (this.state.kind === "opencode") this.plugin.saveOpenCodeLayout?.();
+    this.onPtyChange?.();
   }
 }
 

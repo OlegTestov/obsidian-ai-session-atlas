@@ -20,9 +20,9 @@ _last = {"lang": DEFAULT}          # language of the page's last request, for th
 
 # Plurals are lists: en [one, other], ru [one, few, many]; {n} is the number itself.
 MESSAGES: dict[str, dict] = {
-    "workspace.reload": {"en": "Atlas was updated — reload", "ru": "Atlas обновился — перезагрузите страницу"},
+    "workspace.reload": {"en": "Atlas was updated — reload", "ru": "Atlas обновился — перезагрузи страницу"},
     "workspace.conflict": {"en": "Workspaces changed in another window. Review the new layout.",
-                           "ru": "Воркспейсы изменились в другом окне. Проверьте новую раскладку."},
+                           "ru": "Воркспейсы изменились в другом окне. Проверь новую раскладку."},
     "workspace.save_failed": {"en": "Atlas could not save the workspace layout.",
                               "ru": "Atlas не удалось сохранить раскладку воркспейсов."},
     "opencode.not_installed": {"en": "OpenCode was not found on the login shell PATH.",
@@ -41,9 +41,9 @@ MESSAGES: dict[str, dict] = {
     "opencode.session_missing": {"en": "The session ID could not be confirmed in the OpenCode database.",
                                   "ru": "Не удалось подтвердить ID сессии в базе OpenCode."},
     "opencode.profile": {"en": "The OpenCode service uses a different database than the Atlas catalog: {path}. "
-                               "Action canceled.",
+                               "Select that data folder in Atlas or start the service with the intended profile.",
                          "ru": "Сервис OpenCode работает с другой базой, чем каталог Atlas: {path}. "
-                               "Действие отменено."},
+                               "Выбери эту папку данных в Atlas или запусти сервис с нужным профилем."},
     "opencode.profile_unknown": {"en": "The OpenCode service database could not be verified. Action canceled.",
                                  "ru": "Не удалось подтвердить путь к базе сервиса OpenCode. Действие отменено."},
     "opencode.service_changed": {"en": "The OpenCode service changed during the action.",
@@ -67,22 +67,22 @@ MESSAGES: dict[str, dict] = {
     "opencode.live_picker_unknown": {"en": "This option is no longer available in the session’s folder.",
                                      "ru": "Этот вариант больше недоступен в папке сессии."},
     "opencode.live_picker_busy": {"en": "Wait until the OpenCode session is idle.",
-                                  "ru": "Подождите, пока сессия OpenCode освободится."},
+                                  "ru": "Подожди, пока сессия OpenCode освободится."},
     "opencode.live_picker_uncertain": {"en": "Check the OpenCode tab before trying the action again. It may have run.",
-                                       "ru": "Действие могло выполниться. Проверьте вкладку OpenCode перед повтором."},
+                                       "ru": "Действие могло выполниться. Проверь вкладку OpenCode перед повтором."},
     "opencode.live_image_missing": {"en": "Attach the image again.",
-                                    "ru": "Прикрепите изображение заново."},
+                                    "ru": "Прикрепи изображение заново."},
     "opencode.live_image_size": {"en": "OpenCode images can total up to {mb} MB per message.",
                                  "ru": "К одному сообщению OpenCode можно прикрепить до {mb} МБ изображений."},
     "opencode.live_image_invalid": {"en": "{reason}", "ru": "{reason}"},
     "opencode.live_needs_tab": {"en": "Open this session in an Atlas tab first.",
-                                  "ru": "Сначала откройте эту сессию во вкладке Atlas."},
+                                  "ru": "Сначала открой эту сессию во вкладке Atlas."},
     "opencode.live_generation_changed": {"en": "OpenCode restarted. Check the refreshed card and try again.",
                                           "ru": "OpenCode перезапустился. Проверь обновлённую карточку и повтори."},
     "opencode.live_stale": {"en": "Already answered or gone.",
                               "ru": "Запрос уже обработан или исчез."},
     "opencode.invalid_answer": {"en": "Check the required fields and allowed choices.",
-                                  "ru": "Проверьте обязательные поля и допустимые варианты."},
+                                  "ru": "Проверь обязательные поля и допустимые варианты."},
     "opencode.live_dismissed": {"en": "Question dismissed in Atlas.",
                                  "ru": "Вопрос отклонён в Atlas."},
     "opencode.launch_options": {"en": "OpenCode launch options cannot select a session, prompt, or server.",
@@ -93,6 +93,8 @@ MESSAGES: dict[str, dict] = {
     "server.no_origin": {"en": "mutating request without Origin",
                          "ru": "мутирующий запрос без Origin"},
     "server.bad_csrf": {"en": "wrong CSRF token", "ru": "неверный CSRF-токен"},
+    "server.bad_launch_command": {"en": "This terminal launch no longer matches the session.",
+                                  "ru": "Команда запуска больше не соответствует сессии."},
     "server.bad_session_id": {
         "en": "invalid session id",
         "ru": "неверный id сессии"},
@@ -115,7 +117,7 @@ MESSAGES: dict[str, dict] = {
         "ru": "неизвестный тип результата"},
     "server.invalid_ai_agent": {
         "en": "Invalid ai_agent value {value} for AI execution. Choose a supported agent in Atlas settings.",
-        "ru": "Недопустимое значение ai_agent {value}. Выберите поддерживаемого агента в настройках Atlas."},
+        "ru": "Недопустимое значение ai_agent {value}. Выбери поддерживаемого агента в настройках Atlas."},
     "server.agent_changed": {
         "en": "The settings now send this to {agent}, not to the agent in the preview. Open the preview again.",
         "ru": "По настройкам это теперь уйдёт в {agent}, а не в агента из предпросмотра. Открой предпросмотр снова."},
@@ -149,6 +151,9 @@ MESSAGES: dict[str, dict] = {
     "delete.running": {
         "en": "the session is still running — stop it first; closing the tab does not stop a background session",
         "ru": "сессия ещё работает — сначала останови её; фоновую сессию закрытие вкладки не останавливает"},
+    "delete.changed": {
+        "en": "the session's files changed during deletion; review the new preview before trying again",
+        "ru": "файлы сессии изменились во время удаления — перед повтором проверь новый список файлов"},
     "delete.outside": {"en": "refusing to delete outside the Claude Code folder: {path}",
                        "ru": "не удаляю за пределами папки Claude Code: {path}"},
     "delete.outside_codex": {"en": "refusing to delete outside the Codex folder: {path}",
@@ -167,6 +172,15 @@ MESSAGES: dict[str, dict] = {
     "session_id.invalid": {
         "en": "invalid session id",
         "ru": "неверный id сессии"},
+    "session_id.agent_required": {
+        "en": "this page is older than the Atlas server: reload the page and try again",
+        "ru": "страница старше сервера Atlas: обнови страницу и повтори"},
+    "session_id.agent_mismatch": {
+        "en": "The catalog identifies this session as {owner}, but the request specified {agent}",
+        "ru": "В каталоге у этой сессии агент {owner}, а в запросе указан {agent}"},
+    "session_id.collision": {
+        "en": "The new session ID already belongs to another agent",
+        "ru": "Id новой сессии уже принадлежит другому агенту"},
 
     # --- actions.py ---
     "terminal.osascript_failed": {"en": "could not run osascript: {error}",
@@ -230,7 +244,12 @@ MESSAGES: dict[str, dict] = {
         "ru": "во временных и системных папках сессия не запускается"},
 
     # --- launch.py ---
+    "launch.cwd_control": {"en": "The session folder name contains a control character.",
+                           "ru": "В названии папки сессии есть управляющий символ."},
+    "launch.prompt_control": {"en": "The first prompt contains a control character (such as Escape).",
+                              "ru": "В первом запросе есть управляющий символ (например, Escape)."},
     "launch.prompt_not_text": {"en": "the prompt must be text", "ru": "запрос должен быть текстом"},
+    "server.invalid_agent": {"en": "Unknown catalog agent: {agent}", "ru": "Неизвестный агент каталога: {agent}"},
     "launch.bad_agent": {"en": "unknown agent — pick Claude Code or Codex",
                          "ru": "неизвестный агент — выбери Claude Code или Codex"},
     "launch.prompt_too_long": {"en": "the first prompt is too long",
@@ -356,7 +375,7 @@ MESSAGES: dict[str, dict] = {
 
     # --- runner.py ---
     "runner.opencode_model": {"en": "Enter the OpenCode model as provider/model in Atlas settings.",
-                             "ru": "Укажите модель OpenCode в настройках Atlas в формате провайдер/модель."},
+                             "ru": "Укажи модель OpenCode в настройках Atlas в формате провайдер/модель."},
     "runner.opencode_empty": {"en": "OpenCode returned an empty answer.",
                              "ru": "OpenCode вернул пустой ответ."},
     "runner.no_claude": {"en": "claude not found in PATH or in {paths}",

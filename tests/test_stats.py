@@ -28,7 +28,7 @@ def prompt(text, ts, uid):
 
 def _index(atlas_env):
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return conn
 
 
@@ -94,7 +94,7 @@ def test_appended_tail_is_not_counted_twice(atlas_env, write_session):
                  .replace("/loop 5m", "<command-name>/loop</command-name><command-args>5m</command-args>"))
         fh.write(answer("m2", "2026-09-01T10:04:00.000Z"))
     os.utime(path, None)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     s = stats.summary(conn, "all", now=NOW)
     assert (s["totals"]["answers"], s["totals"]["prompts"]) == (2, 2)
     assert s["totals"]["active_s"] == 60 + 120 + 60
@@ -136,7 +136,7 @@ def test_answer_continued_in_the_next_pass_adds_its_time(atlas_env, write_sessio
         fh.write(answer("m1", "2026-09-01T10:02:00.000Z", uuid="b",
                         tools=[("Bash", {"command": "ls"})]))
     os.utime(path, None)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     s = stats.summary(conn, "all", now=NOW)
     assert s["totals"]["answers"] == 1
     assert s["totals"]["active_s"] == 120

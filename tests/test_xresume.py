@@ -243,7 +243,8 @@ def test_same_agent_is_the_ordinary_resume_and_writes_nothing(corpus):
     before = sorted(os.listdir(os.path.dirname(corpus["paths"]["claude"])))
     r = convert.resume_with(corpus["conn"], X.CLAUDE_ID, "claude")
     assert r == {"agent": "claude", "session_id": X.CLAUDE_ID, "cwd": corpus["cwd"], "converted": False,
-                 "command": f"cd {shlex.quote(corpus['cwd'])} && claude --resume {X.CLAUDE_ID}"}
+                 "command": f"cd {shlex.quote(corpus['cwd'])} && claude --resume {X.CLAUDE_ID}",
+                 "launch": {"agent": "claude", "mode": "resume", "cwd": corpus["cwd"], "sessionId": X.CLAUDE_ID}}
     assert sorted(os.listdir(os.path.dirname(corpus["paths"]["claude"]))) == before
     assert convert.plan(corpus["conn"], X.CODEX_ID, "codex")["same_agent"] is True
     assert corpus["conn"].execute("SELECT count(*) FROM conversions").fetchone()[0] == 0
@@ -393,7 +394,7 @@ def test_busy_conversion_has_retryable_localized_response(corpus, monkeypatch, d
     handler = object.__new__(server.Handler)
     handler._json = lambda status, body: replies.append((status, body))
     with use_lang("en"):
-        handler._resume_with(corpus["conn"], {"session_id": X.CLAUDE_ID, "agent": "codex", "confirmed": True})
+        handler._resume_with(corpus["conn"], {"session_id": X.CLAUDE_ID, "target_agent": "codex", "confirmed": True})
     assert replies == [(503, {"error": "The catalog is busy. Please try again shortly."})]
 
 

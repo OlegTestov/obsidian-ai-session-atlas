@@ -80,10 +80,10 @@ def test_feed_reads_only_as_much_tail_as_needed(tmp_path, monkeypatch):
         parts.extend([filler] * 20)
     path.write_text("".join(parts), encoding="utf-8")
     monkeypatch.setattr(feed, "FIRST_WINDOW", 8 * 1024)
-    got = feed.feed_page(str(path), 5)["turns"]
+    got = feed.feed_page(str(path), 5, agent="claude")["turns"]
     assert [t["prompt"] for t in got] == [f"запрос {i}" for i in range(25, 30)]
-    assert feed.feed_page(str(path), 100)["turns"][0]["prompt"] == "запрос 10"     # no more than MAX_TURNS
-    assert feed.feed_page(str(tmp_path / "нет.jsonl")) == {"turns": [], "has_more": False}
+    assert feed.feed_page(str(path), 100, agent="claude")["turns"][0]["prompt"] == "запрос 10"
+    assert feed.feed_page(str(tmp_path / "нет.jsonl"), agent="claude") == {"turns": [], "has_more": False}
 
 
 def _session_file(tmp_path, n, pad=0):
@@ -100,19 +100,19 @@ def _session_file(tmp_path, n, pad=0):
 
 def test_feed_pages_from_the_end_back_to_the_start(tmp_path):
     path = _session_file(tmp_path, 45)
-    last = feed.feed_page(path, 20)
+    last = feed.feed_page(path, 20, agent="claude")
     assert last["turns"][0]["prompt"] == "запрос 25" and last["has_more"] is True
-    page = feed.feed_page(path, 20, before=last["turns"][0]["prompt_at"])
+    page = feed.feed_page(path, 20, before=last["turns"][0]["prompt_at"], agent="claude")
     assert page["turns"][0]["prompt"] == "запрос 5" and page["turns"][-1]["prompt"] == "запрос 24"
-    first = feed.feed_page(path, 20, before=page["turns"][0]["prompt_at"])
+    first = feed.feed_page(path, 20, before=page["turns"][0]["prompt_at"], agent="claude")
     assert [t["prompt"] for t in first["turns"]] == [f"запрос {i}" for i in range(5)]
     assert first["has_more"] is False
 
 
 def test_feed_since_returns_everything_from_the_anchor(tmp_path):
     path = _session_file(tmp_path, 30)
-    anchor = feed.feed_page(path, 20)["turns"][0]["prompt_at"]      # "запрос 10"
-    live = feed.feed_page(path, 20, since=anchor)["turns"]
+    anchor = feed.feed_page(path, 20, agent="claude")["turns"][0]["prompt_at"]      # "запрос 10"
+    live = feed.feed_page(path, 20, since=anchor, agent="claude")["turns"]
     assert live[0]["prompt"] == "запрос 10" and live[-1]["prompt"] == "запрос 29" and len(live) == 20
 
 
@@ -120,12 +120,12 @@ def test_feed_pages_reach_the_start_of_a_file_bigger_than_the_window(tmp_path, m
     monkeypatch.setattr(feed, "FIRST_WINDOW", 4096)
     monkeypatch.setattr(feed, "MAX_WINDOW", 8192)        # the first chunk hits the window limit
     path = _session_file(tmp_path, 60, pad=60)
-    last = feed.feed_page(path, 20)
+    last = feed.feed_page(path, 20, agent="claude")
     assert last["has_more"] is True
     seen = [t["prompt"].split()[1] for t in last["turns"]]
     before = last["turns"][0]["prompt_at"]
     while True:
-        page = feed.feed_page(path, 20, before=before)
+        page = feed.feed_page(path, 20, before=before, agent="claude")
         if not page["turns"]:
             break
         seen = [t["prompt"].split()[1] for t in page["turns"]] + seen
@@ -149,49 +149,49 @@ def _timeless_file(tmp_path, n):
 
 def test_turns_have_a_stable_id(tmp_path):
     path = _timeless_file(tmp_path, 5)
-    assert [t["id"] for t in feed.feed_page(path, 20)["turns"]] == [f"u-{i}" for i in range(5)]
+    assert [t["id"] for t in feed.feed_page(path, 20, agent="claude")["turns"]] == [f"u-{i}" for i in range(5)]
 
 
 def test_feed_since_id_starts_at_that_turn_inclusive_and_keeps_turns_without_time(tmp_path):
     path = _timeless_file(tmp_path, 30)
-    got = feed.feed_page(path, 20, since_id="u-27")
+    got = feed.feed_page(path, 20, since_id="u-27", agent="claude")
     assert [t["prompt"] for t in got["turns"]] == ["запрос 27", "запрос 28", "запрос 29"]   # 29 has no prompt_at
     assert "reset" not in got
-    only_last = feed.feed_page(path, 20, since_id="u-29")["turns"]
+    only_last = feed.feed_page(path, 20, since_id="u-29", agent="claude")["turns"]
     assert [t["prompt"] for t in only_last] == ["запрос 29"]
 
 
 def test_feed_since_id_that_is_gone_resets_to_the_last_page(tmp_path):
     path = _timeless_file(tmp_path, 30)
-    got = feed.feed_page(path, 5, since_id="u-missing")
+    got = feed.feed_page(path, 5, since_id="u-missing", agent="claude")
     assert got["reset"] is True and [t["id"] for t in got["turns"]] == [f"u-{i}" for i in range(25, 30)]
 
 
 def test_feed_since_time_keeps_a_later_turn_without_time(tmp_path):
     path = _timeless_file(tmp_path, 30)
-    got = feed.feed_page(path, 20, since="2026-09-27T10:27:00.000Z")["turns"]
+    got = feed.feed_page(path, 20, since="2026-09-27T10:27:00.000Z", agent="claude")["turns"]
     assert [t["prompt"] for t in got] == ["запрос 27", "запрос 28", "запрос 29"]
 
 
 def test_feed_before_id_pages_back_through_turns_without_time(tmp_path, monkeypatch):
     monkeypatch.setattr(feed, "FIRST_WINDOW", 2048)
     path = _timeless_file(tmp_path, 30)
-    page = feed.feed_page(path, 2, before_id="u-3")
+    page = feed.feed_page(path, 2, before_id="u-3", agent="claude")
     assert [t["id"] for t in page["turns"]] == ["u-1", "u-2"] and page["has_more"] is True
-    page = feed.feed_page(path, 2, before_id="u-1")
+    page = feed.feed_page(path, 2, before_id="u-1", agent="claude")
     assert [t["id"] for t in page["turns"]] == ["u-0"] and page["has_more"] is False
-    assert feed.feed_page(path, 2, before_id="u-nope") == {"turns": [], "has_more": False}
+    assert feed.feed_page(path, 2, before_id="u-nope", agent="claude") == {"turns": [], "has_more": False}
 
 
 def test_live_merge_has_no_duplicate_or_gap_at_the_boundary(tmp_path):
     """The client keeps older pages + a live tail; a refresh replaces the last turn and appends newer ones."""
     path = _timeless_file(tmp_path, 30)
-    last = feed.feed_page(path, 20)["turns"]
+    last = feed.feed_page(path, 20, agent="claude")["turns"]
     live = last[:]
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(user_text("запрос 30", ts="2026-09-27T10:30:00.000Z", uuid="u-30"))
         fh.write(assistant_text("ответ 30", ts="2026-09-27T10:30:30.000Z"))
-    fresh = feed.feed_page(path, 20, since_id=live[-1]["id"])["turns"]
+    fresh = feed.feed_page(path, 20, since_id=live[-1]["id"], agent="claude")["turns"]
     live = live[:-1] + fresh
     assert [t["id"] for t in live] == [f"u-{i}" for i in range(10, 31)]
 
@@ -209,7 +209,7 @@ def _same_time_file(tmp_path):
 
 def test_turns_with_the_same_time_get_distinct_ids(tmp_path):
     path = _same_time_file(tmp_path)
-    ids = [t["id"] for t in feed.feed_page(path, 20)["turns"]]
+    ids = [t["id"] for t in feed.feed_page(path, 20, agent="claude")["turns"]]
     assert len(set(ids)) == 3
     assert all(re.fullmatch(r"2026-09-27T10:00:00\.000Z:[0-9a-f]{8}", i) for i in ids)
 
@@ -228,9 +228,10 @@ def test_a_record_uuid_is_the_id():
 
 def test_since_id_and_before_id_find_the_repeated_turn_they_name(tmp_path):
     path = _same_time_file(tmp_path)
-    second = feed.feed_page(path, 20)["turns"][1]["id"]
-    assert [t["prompt"] for t in feed.feed_page(path, 20, since_id=second)["turns"]] == ["запрос 1", "запрос 2"]
-    assert [t["prompt"] for t in feed.feed_page(path, 20, before_id=second)["turns"]] == ["запрос 0"]
+    second = feed.feed_page(path, 20, agent="claude")["turns"][1]["id"]
+    since = feed.feed_page(path, 20, since_id=second, agent="claude")
+    assert [t["prompt"] for t in since["turns"]] == ["запрос 1", "запрос 2"]
+    assert [t["prompt"] for t in feed.feed_page(path, 20, before_id=second, agent="claude")["turns"]] == ["запрос 0"]
 
 
 def test_ids_do_not_depend_on_the_read_window(tmp_path):
@@ -242,16 +243,16 @@ def test_ids_do_not_depend_on_the_read_window(tmp_path):
     path.write_text(text, encoding="utf-8")
     whole = feed.build(records(text))
     assert len(whole) == 2
-    windowed = feed.build(feed._window(str(path), len(text.encode()), feed.FIRST_WINDOW))   # drops the first turn
+    windowed = feed.build(feed._window(str(path), len(text.encode()), feed.FIRST_WINDOW, "claude"))
     assert [t["prompt"] for t in windowed] == ["second"]
     assert windowed[0]["id"] == whole[1]["id"]
-    got = feed.feed_page(str(path), 20, since_id=windowed[0]["id"])
+    got = feed.feed_page(str(path), 20, since_id=windowed[0]["id"], agent="claude")
     assert "reset" not in got and [t["prompt"] for t in got["turns"]] == ["second"]
 
 
 def test_the_server_accepts_the_turn_id_forms():
-    from atlas import server
-    assert server.TURN_ID.fullmatch("2026-09-27T10:00:00.000Z:0a1b2c3d")
-    assert server.TURN_ID.fullmatch("2026-09-27T10:00:00.000Z:0a1b2c3d#12")
-    assert server.TURN_ID.fullmatch("5f0c9c2e-1111-2222-3333-444455556666")
-    assert not server.TURN_ID.fullmatch("a" * 81) and not server.TURN_ID.fullmatch("a b")
+    from atlas import card_routes
+    assert card_routes.TURN_ID.fullmatch("2026-09-27T10:00:00.000Z:0a1b2c3d")
+    assert card_routes.TURN_ID.fullmatch("2026-09-27T10:00:00.000Z:0a1b2c3d#12")
+    assert card_routes.TURN_ID.fullmatch("5f0c9c2e-1111-2222-3333-444455556666")
+    assert not card_routes.TURN_ID.fullmatch("a" * 81) and not card_routes.TURN_ID.fullmatch("a b")

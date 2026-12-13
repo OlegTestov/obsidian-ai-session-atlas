@@ -1,6 +1,6 @@
 """The end of a Codex rollout for a live card: turn state, last reply, your unanswered prompt, tokens.
 
-Read backwards from the tail, like `active.last_messages` for Claude Code. Lines that cannot
+Read backwards from the tail, like `claude_tail.last_messages` for Claude Code. Lines that cannot
 matter (reasoning, message items with images, tool output) are skipped by their head, undecoded.
 """
 from __future__ import annotations

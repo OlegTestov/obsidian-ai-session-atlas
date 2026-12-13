@@ -72,3 +72,9 @@ def reply_cost(model: str | None, fresh: int, cached: int, written: int, output:
              + (written or 0) * (pin if write_price is None else write_price)
              + (output or 0) * price["output"])
     return total / 1e6
+
+def activity_cost(row, prices, *, warm=False):
+    model, fresh, cached, written, output = (row[key] for key in ("model", "inp", "cr", "cw", "out"))
+    if warm:
+        return reply_cost(model, 0, (fresh or 0) + (cached or 0) + (written or 0), 0, output, prices)
+    return reply_cost(model, fresh, cached, written, output, prices)

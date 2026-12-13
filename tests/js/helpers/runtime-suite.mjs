@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { setGlobal } from "./globals.mjs";
 
 /** The plugin class from a built main.js, loaded with stand-ins for Obsidian and Electron. */
-function loadBundledPlugin(bundle) {
+export function loadBundledPlugin(bundle) {
   const noop = class {};
   const stubs = {
     obsidian: { Plugin: class { registerDomEvent() {} register() {} addRibbonIcon() {} addCommand() {} },
@@ -38,8 +38,9 @@ function loadBundledPlugin(bundle) {
   }
 }
 
-const freePort = () => new Promise((resolve) => {
+export const freePort = () => new Promise((resolve, reject) => {
   const srv = net.createServer();
+  srv.on("error", reject);
   srv.listen(0, "127.0.0.1", () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
 });
 

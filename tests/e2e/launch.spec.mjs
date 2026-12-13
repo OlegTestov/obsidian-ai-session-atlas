@@ -247,11 +247,10 @@ test.describe("Continue fresh", () => {
     expect(path.basename(handoff)).toMatch(CODEX_HANDOFF);
     expect(fs.readFileSync(handoff, "utf8")).toBe(HANDOFF_TEXT);
     const prompt = `Read ${handoff} and continue the work from where it stopped.`;
-    expect(sent).toMatchObject({ session_id: null, cwd, command: `cd ${quote(cwd)} && codex ${quote(prompt)}` });
+    expect(sent).toMatchObject({ session_id: null, cwd, command: `cd ${quote(cwd)} && codex ${quote(prompt)}`,
+      launch: {agent:"codex", mode:"new", cwd, prompt} });
     expect(words(sent.command)).toEqual(["cd", cwd, "&&", "codex", prompt]);
-    // Waiting: the launch is known, the thread is not.
-    const pending = (await card(source)).derived.filter(d => !d.confirmed_at);
-    expect(pending).toHaveLength(1);
+    expect((await card(source)).derived.filter(d => !d.confirmed_at)).toHaveLength(0);
 
     // Codex starts the thread: its first prompt names the handoff file.
     const thread = NEW_THREAD[lang];
@@ -262,7 +261,7 @@ test.describe("Continue fresh", () => {
       codex.user(at(0), prompt), codex.agent(at(0), "Reading the handoff."),
     ]);
     const reindex = await frame.locator("body").evaluate(async () => (await fetch("/api/reindex", {
-      method: "POST", headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN },
+      method: "POST", headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN, "X-Atlas-Page": window.ATLAS_PAGE_PROTOCOL },
       body: "{}" })).status);
     expect(reindex).toBe(200);
 
@@ -284,6 +283,7 @@ test.describe("Continue fresh", () => {
     const prompt = `Read ${launch.handoff_path} and continue the work from where it stopped.`;
     expect(sent).toMatchObject({ session_id: newId, cwd,
                                  command: `cd ${quote(cwd)} && claude --session-id ${newId} ${quote(prompt)}` });
-    expect((await card(source)).derived.map(d => d.new_session_id)).toContain(newId);
+    expect(sent.launch).toEqual({agent:"claude", mode:"new", cwd, sessionId:newId, prompt});
+    expect((await card(source)).derived.map(d => d.new_session_id)).not.toContain(newId);
   });
 });

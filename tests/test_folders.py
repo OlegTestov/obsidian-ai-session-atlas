@@ -105,13 +105,13 @@ def test_roots_are_the_vaults_then_home(home):
 
 def test_a_new_session_starts_in_a_typed_folder(atlas_env, home):
     conn = db.connect()
-    out = launch.new_session(conn, "vault", "привет")
+    out = launch.new_session(conn, "vault", "привет", agent="claude")
     assert out["cwd"] == str(home / "Notes")
     assert out["command"].startswith(f"cd {shlex.quote(str(home / 'Notes'))} && claude ")
-    assert launch.new_session(conn, f"{home}/Code/beta/", "")["cwd"] == str(home / "Code" / "beta")
+    assert launch.new_session(conn, f"{home}/Code/beta/", "", agent="claude")["cwd"] == str(home / "Code" / "beta")
     for bad in ("~/Code/alpha.txt", "~/Code/gone", "Code/beta", "~/Code/alpha/..", None):
         with pytest.raises(launch.LaunchError):
-            launch.new_session(conn, bad, "привет")
+            launch.new_session(conn, bad, "привет", agent="claude")
 
 
 def _post(base, token, route, body, lang="en"):
@@ -144,5 +144,5 @@ def test_workdirs_route_carries_field_text_and_quick_picks(atlas_env, home, live
 def test_new_session_route_explains_a_bad_folder(atlas_env, home, live_server):
     base, token = live_server
     with pytest.raises(urllib.error.HTTPError) as err:
-        _post(base, token, "/api/new-session", {"cwd": "~/Code/alpha.txt", "prompt": "x"})
+        _post(base, token, "/api/new-session", {"cwd": "~/Code/alpha.txt", "prompt": "x", "agent": "claude"})
     assert err.value.code == 400 and "alpha.txt" in json.loads(err.value.read())["error"]

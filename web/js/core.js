@@ -1,6 +1,6 @@
 // Shared code: API, date formatting, the address bar, search filter chips.
 // Classic script: shares one global scope with the other page files.
-/* exported tellHost, PAGE_SOURCE, LOW_CONFIDENCE, facets, api, fmtDateTime, ago, segmented -- used by other page scripts */
+/* exported tellHost, PAGE_SOURCE, LOW_CONFIDENCE, facets, api, sessionOperation, activeRead, fmtDateTime, ago, segmented -- used by other page scripts */
 /* exported loadStored, store, segButtons, hitSummary, renderPlan, writeHash -- used by other page scripts */
 /* exported readHash, query, renderChips -- used by other page scripts */
 const TOKEN = window.ATLAS_TOKEN;          // from the page's inline script
@@ -17,7 +17,7 @@ const PAGE_SOURCE = ["session-atlas", new URLSearchParams(location.search).get("
 function tellHost(type, payload) {
   if (!EMBEDDED) return false;
   if (type === "resume" && !payload.attempt) payload = {attempt:crypto.randomUUID(),lease:null,...payload};
-  window.parent.postMessage(Object.assign({ source: PAGE_SOURCE, type }, payload), "*");
+  window.parent.postMessage(Object.assign({ source: PAGE_SOURCE, type }, payload, { pageProtocol: window.ATLAS_PAGE_PROTOCOL }), "*");
   return true;
 }
 
@@ -31,7 +31,7 @@ let lastResetNote = "";
 async function api(path, body, signal) {
   const opts = body
     ? { method:"POST", headers:{ "Content-Type":"application/json", "X-Atlas-Token":TOKEN,
-                                  "X-Atlas-Lang":I18N.lang() },
+                                  "X-Atlas-Lang":I18N.lang(), "X-Atlas-Page":window.ATLAS_PAGE_PROTOCOL },
         body:JSON.stringify(body) }
     : { headers:{ "X-Atlas-Lang":I18N.lang() } };   // server answers in the page language
   if (signal) opts.signal = signal;
@@ -46,8 +46,18 @@ async function api(path, body, signal) {
   serverStatus(true);
   const data = await r.json().catch(() => ({ error:i18n("common.badResponse") }));
   if (!r.ok) throw Object.assign(new Error(data.error || ("HTTP " + r.status)), { status: r.status, state: data.state, reason: data.reason,
-    snapshot: Array.isArray(data.boards) ? data : undefined });
+    command: data.command, snapshot: Array.isArray(data.boards) ? data : undefined });
   return data;
+}
+
+function sessionOperation(operation, session, body = {}, signal) {
+  return api("/api/session/" + operation, { ...body, kind: session.agent, session_id: session.session_id }, signal);
+}
+
+function activeRead(operation, session, query = {}) {
+  return "/api/active/" + operation + "?" + new URLSearchParams({
+    ...query, kind: session.agent, session_id: session.session_id,
+  });
 }
 
 // Times in the database are UTC. Showing the raw string would be off by the timezone offset.

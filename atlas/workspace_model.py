@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from uuid import uuid4
 
-from . import codex_procs, index
+from . import codex_procs, codex_rollouts
 
 SIZE_MAX = 5
 NAME_MAX = 80
@@ -58,7 +58,7 @@ def root_session(value):
     sid = token(value, "session", nullable=True)
     if sid is None:
         return None
-    root, _ = codex_procs.restore_thread(sid, index.codex_home())
+    root, _ = codex_procs.restore_thread(sid, codex_rollouts.codex_home())
     return root
 
 

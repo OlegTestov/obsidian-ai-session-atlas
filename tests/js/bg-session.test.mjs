@@ -11,7 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { loadSrc } from "./helpers/load-src.mjs";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-bg-"));
-process.env.HOME = TMP;                 // SESSIONS_DIR is ~/.claude/sessions, read at load time
+process.env.HOME = TMP;
 const SESSIONS = path.join(TMP, ".claude", "sessions");
 fs.mkdirSync(SESSIONS, { recursive: true });
 const realLoad = Module._load;
@@ -467,4 +467,73 @@ it("tabs showing a job: found from one listing that does not block, other tabs l
     childProcess.execFileSync = realSync;
     fs.rmSync(path.join(SESSIONS, "9.json"));
   }
+});
+
+it("finds Claude background processes and their history only in the configured data folder", async t => {
+  const home = path.join(TMP, "custom-data");
+  const sessions = path.join(home, "sessions");
+  const project = path.join(home, "projects", "-project");
+  fs.mkdirSync(sessions, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+  const data = jobFile(JOB, { cwd: "/project" });
+  fs.writeFileSync(path.join(sessions, data.pid + ".json"), JSON.stringify(data));
+  fs.writeFileSync(path.join(project, data.sessionId + ".jsonl"), "{}\n");
+  const p = Object.assign(new BackgroundTabMethods(), {
+    settings: { agentSettings: { claude: { home } } },
+    processListing: async () => ps(`claude attach ${JOB}`),
+  });
+  const leaf = { view: { pty: { pid: 100 }, state: { kind: "claude" },
+    setBackgroundJob(job) { this.backgroundJob = job; } } };
+  p.claudeTabLeaves = () => [leaf];
+  t.mock.method(childProcess, "execFile", (_file, _args, _options, callback) => callback(null, ps(`claude attach ${JOB}`)));
+  t.mock.method(childProcess, "execFileSync", () => ps(`claude attach ${JOB}`));
+  assert.equal((await p.runningJob(JOB)).sessionId, data.sessionId);
+  assert.equal(p.resumeIdentityOf(data), data.sessionId);
+  assert.deepEqual(await p.tabsShowingJob(JOB), [leaf]);
+  assert.deepEqual(p.backgroundJobsOf([leaf]), [JOB]);
+  leaf.view.backgroundJob = null;
+  await p.refreshBackgroundMarks();
+  assert.equal(leaf.view.backgroundJob, JOB);
+});
+
+it("the Claude stop child only sees configured or inherited profiles", async t => {
+  const p = Object.assign(new BackgroundTabMethods(), { shellProbe: async () => ({}) });
+  let env;
+  t.mock.method(childProcess, "execFile", (_file, _args, options, callback) => {
+    env = options.env;
+    callback(null);
+  });
+  const previous = process.env.CLAUDE_CONFIG_DIR;
+  delete process.env.CLAUDE_CONFIG_DIR;
+  try {
+    assert.deepEqual(await p.stopBackgroundJob(JOB), { ok: true });
+    assert.equal(Object.hasOwn(env, "CLAUDE_CONFIG_DIR"), false);
+    process.env.CLAUDE_CONFIG_DIR = path.join(TMP, "inherited");
+    await p.stopBackgroundJob(JOB);
+    assert.equal(env.CLAUDE_CONFIG_DIR, process.env.CLAUDE_CONFIG_DIR);
+    p.settings = { agentSettings: { claude: { home: path.join(TMP, "configured") } } };
+    await p.stopBackgroundJob(JOB);
+    assert.equal(env.CLAUDE_CONFIG_DIR, p.settings.agentSettings.claude.home);
+  } finally {
+    if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previous;
+  }
+});
+
+it("marks and finds jobs in the folder pinned to a Claude tab before a settings change", async t => {
+  const home = path.join(TMP, "first-profile");
+  fs.mkdirSync(path.join(home, "sessions"), { recursive: true });
+  fs.writeFileSync(path.join(home, "sessions", "900.json"), JSON.stringify(jobFile()));
+  const leaf = { view: { pty: { pid: 100, agentHome: home }, state: { kind: "claude" },
+    setBackgroundJob(job) { this.backgroundJob = job; } } };
+  const p = Object.assign(new BackgroundTabMethods(), {
+    settings: { agentSettings: { claude: { home: path.join(TMP, "next-profile") } } },
+    claudeTabLeaves: () => [leaf], processListing: async () => ps(`claude attach ${JOB}`),
+  });
+  t.mock.method(childProcess, "execFile", (_file, _args, _options, callback) => callback(null, ps(`claude attach ${JOB}`)));
+  t.mock.method(childProcess, "execFileSync", () => ps(`claude attach ${JOB}`));
+  assert.deepEqual(await p.tabsShowingJob(JOB), [leaf]);
+  assert.deepEqual(p.backgroundJobsOf([leaf]), [JOB]);
+  await p.refreshBackgroundMarks();
+  assert.equal(leaf.view.backgroundJob, JOB);
 });

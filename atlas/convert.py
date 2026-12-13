@@ -14,8 +14,20 @@ import uuid
 from datetime import datetime, timezone
 from itertools import count
 
-from . import actions, agents, codex_procs, convert_read, convert_write, forks, index
+from . import (
+    actions,
+    agent_claude,
+    agent_codex,
+    agents,
+    codex_procs,
+    codex_rollouts,
+    convert_read,
+    convert_write,
+    forks,
+    index,
+)
 from .convert_write import ConvertError
+from .launch_argv import response as launch_response
 from .messages import msg
 
 __all__ = ["ConvertError", "plan", "resume_with"]
@@ -24,7 +36,7 @@ __all__ = ["ConvertError", "plan", "resume_with"]
 def _target(target: str) -> str:
     if target not in agents.all():
         raise ConvertError(msg("launch.bad_agent"))
-    return agents.require(target, (agents.CLAUDE, agents.CODEX), "conversion writes")
+    return agents.require_op(target, "convert_writer")
 
 
 def _source(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
@@ -33,7 +45,7 @@ def _source(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
                        (session_id,)).fetchone()
     if row is None:
         raise ConvertError(msg("server.no_such_session"))
-    agents.require(row["agent"], (agents.CLAUDE, agents.CODEX), "conversion reads")
+    agents.require_op(row["agent"], "convert_reader")
     cwd = actions.resume_cwd(conn, session_id)
     if not cwd:
         raise ConvertError(msg("server.no_workdir"))
@@ -71,10 +83,10 @@ def plan(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
 def _target_dir(target: str, cwd: str) -> str:
     if _target(target) == agents.CLAUDE:
         try:
-            return convert_write.claude_folder(index.PROJECTS_ROOT, cwd)
+            return convert_write.claude_folder(agent_claude.source_root(), cwd)
         except ConvertError:
             raise ConvertError(msg("convert.long_folder")) from None
-    return os.path.join(index.codex_home(), "sessions")
+    return os.path.join(codex_rollouts.codex_home(), "sessions")
 
 
 def _free_title(conn: sqlite3.Connection, title: str | None) -> str | None:
@@ -99,7 +111,7 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     src = _source(conn, session_id, target)
     if src["agent"] == target:
         return {"agent": target, "session_id": session_id, "cwd": src["cwd"], "converted": False,
-                "command": actions.session_resume_command(conn, src["cwd"], session_id, target)[0]}
+                **launch_response(actions.session_resume_launch(conn, src["cwd"], session_id, target)[0])}
     messages, omitted = _messages(src, session_id, target)
     # Claude Code files a session under its physical working folder (getcwd resolves links).
     cwd = os.path.realpath(src["cwd"])
@@ -108,16 +120,19 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     if target == agents.CLAUDE:
         new_id = str(uuid.uuid4())
         path = os.path.join(_target_dir(target, cwd), new_id + ".jsonl")
-        records = convert_write.claude_records(messages, new_id, cwd, None, at)
+        records = agents.operation(target, "convert_writer")(messages, new_id, cwd, None, at)
     else:
         new_id = convert_write.uuid7()
-        path = convert_write.codex_path(index.codex_home(), new_id, at)
-        records = convert_write.codex_records(messages, new_id, cwd, at,
-                                              convert_write.codex_provider(index.codex_home()))
+        path = convert_write.codex_path(codex_rollouts.codex_home(), new_id, at)
+        records = agents.operation(target, "convert_writer")(messages, new_id, cwd, at,
+                                                           convert_write.codex_provider(codex_rollouts.codex_home()))
     text = convert_write.serialize(records)
     # Share the indexer lock: a large indexing transaction can exceed SQLite's busy timeout.
     # Prepare history above, then publish the link before the discoverable transcript.
     with index.writer_lock():
+        agents.resolve_session(conn, session_id, src["agent"])
+        if agents.collision(conn, new_id, target):
+            raise ConvertError(msg("session_id.collision"))
         title = _free_title(conn, src["title"])
         trailer = (convert_write.serialize([convert_write.claude_title(new_id, title)])
                    if target == agents.CLAUDE and title else "")
@@ -138,10 +153,10 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
             raise
     result = {"agent": target, "session_id": new_id, "cwd": cwd, "converted": True, "path": path,
               "source_session_id": session_id, "omitted": omitted, "messages": len(messages),
-              "title": title, "command": actions.resume_command(cwd, new_id, agent=target)}
+              "title": title, **launch_response(actions.resume_launch(cwd, new_id, agent=target))}
     if target == agents.CODEX and title:
         # Codex finds the new rollout by its id. Run the native rename outside the indexer's lock.
-        _, warning = actions.rename_in_codex(new_id, title)
+        _, warning = agent_codex.write_title(path, new_id, title)
         if warning:
             result["title_warning"] = warning
     return result

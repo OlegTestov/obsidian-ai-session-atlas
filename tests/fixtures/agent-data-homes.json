@@ -1,0 +1,13 @@
+[
+  {"kind":"claude","saved":{"home":"~/my Claude"},"env":{"CLAUDE_CONFIG_DIR":"/inherited"},"catalog":"/fixture/my Claude","launch":"/fixture/my Claude","terminal":"/fixture/my Claude"},
+  {"kind":"claude","env":{"CLAUDE_CONFIG_DIR":"/inherited"},"catalog":"/inherited","launch":null,"terminal":"/inherited"},
+  {"kind":"claude","env":{},"catalog":"/fixture/.claude","launch":null,"terminal":"/fixture/.claude"},
+  {"kind":"codex","legacy":{"codexHome":"~/old"},"env":{"CODEX_HOME":"/inherited"},"catalog":"/fixture/old","launch":"/fixture/old","terminal":"/fixture/old"},
+  {"kind":"codex","legacy":{"codexHome":"~/old"},"env":{"CODEX_HOME":"/inherited","ATLAS_CODEX_HOME":"/catalog-only"},"catalog":"/catalog-only","launch":"/fixture/old","terminal":"/fixture/old"},
+  {"kind":"codex","legacy":{"codexHome":"~/old","agents":{"codex":{"home":"~/v2"}}},"env":{"ATLAS_CODEX_HOME":"/catalog-only"},"catalog":"/fixture/v2","launch":"/fixture/v2","terminal":"/fixture/v2"},
+  {"kind":"codex","saved":{"home":""},"legacy":{"codexHome":"~/old","agents":{"codex":{"home":"~/v2"}}},"env":{"CODEX_HOME":"/inherited"},"catalog":"/inherited","launch":null,"terminal":"/inherited"},
+  {"kind":"opencode","legacy":{"opencode_home":"/old"},"env":{"ATLAS_OPENCODE_HOME":"/catalog-only","XDG_DATA_HOME":"/xdg"},"catalog":"/catalog-only","launch":"/old"},
+  {"kind":"opencode","saved":{"home":"/custom"},"env":{"ATLAS_OPENCODE_HOME":"/catalog-only"},"catalog":"/custom","launch":"/custom"},
+  {"kind":"opencode","saved":{"home":""},"legacy":{"opencode_home":"/old"},"env":{"XDG_DATA_HOME":"/xdg"},"catalog":"/xdg/opencode","launch":null},
+  {"kind":"opencode","env":{},"catalog":"/fixture/.local/share/opencode","launch":null}
+]

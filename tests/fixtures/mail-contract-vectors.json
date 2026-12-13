@@ -1,0 +1,37 @@
+{
+  "valid": [
+    {
+      "row": {"id": "fixture-uuid", "label": "Fixture UUID", "short": "UUID", "idPattern": "uuid", "mailPrefix": "u", "mailCodec": "uuid", "mailDelivery": "terminal"},
+      "vectors": [
+        {"id": "01234567-89ab-cdef-0123-456789abcdef", "mailbox": "atlas-u-0123456789abcdef0123456789abcdef", "isTabMailbox": true},
+        {"id": "01234567-89AB-CDEF-0123-456789ABCDEF", "mailbox": null, "name": "atlas-ux0123456789abcdef0123456789abcdef", "isTabMailbox": false}
+      ]
+    },
+    {
+      "row": {"id": "fixture-lower", "label": "Fixture Lower", "short": "Lower", "idPattern": "^\\d{8}-\\d{6}-\\w+$", "mailPrefix": "f", "mailCodec": "lower", "mailDelivery": "service"},
+      "vectors": [
+        {"id": "20261123-123456-Ab12Cd", "mailbox": "atlas-f-20261123-123456-ab12cd", "isTabMailbox": true},
+        {"id": "20261123-١٢٣٤٥٦-Ab12Cd", "mailbox": null, "name": "atlas-f-20261123-١٢٣٤٥٦-ab12cd", "isTabMailbox": false},
+        {"id": "20261123-123456-Kb12Cd", "mailbox": null, "name": "atlas-f-20261123-123456-Kb12cd", "isTabMailbox": false},
+        {"id": "20261123-123456-abcdefghijklmnopqrst", "mailbox": null, "name": "atlas-f-20261123-123456-abcdefghijklmnopqrst", "isTabMailbox": false}
+      ]
+    },
+    {
+      "row": {"id": "fixture-none", "label": "Fixture None", "short": "None", "idPattern": "^fh-[a-z]+$"},
+      "vectors": [
+        {"id": "fh-local", "mailbox": null, "name": "atlas-n-fh-local", "isTabMailbox": false}
+      ]
+    }
+  ],
+  "invalidRow": {"id": "fixture-invalid", "label": "Fixture Invalid", "short": "Invalid", "idPattern": "^fh-[a-z]+$"},
+  "invalid": [
+    {"fields": {"mailPrefix": "c", "mailCodec": "lower", "mailDelivery": "terminal"}, "error": "Duplicate mail prefix"},
+    {"fields": {"mailPrefix": "f", "mailCodec": "lower", "mailDelivery": "none"}, "error": "Malformed mail contract"},
+    {"fields": {"mailPrefix": "f", "mailDelivery": "terminal"}, "error": "Malformed mail contract"},
+    {"fields": {"mailCodec": "lower", "mailDelivery": "service"}, "error": "Malformed mail contract"},
+    {"fields": {"mailPrefix": "too-long", "mailCodec": "lower", "mailDelivery": "service"}, "error": "Malformed mail contract"},
+    {"fields": {"mailPrefix": "f", "mailCodec": "unused", "mailDelivery": "terminal"}, "error": "Malformed mail contract"},
+    {"fields": {"mailPrefix": "f", "mailCodec": "lower", "mailDelivery": "queue"}, "error": "Malformed mail contract"},
+    {"fields": {"mailPrefix": "f", "mailCodec": "lower", "mailDelivery": "terminal", "mailPattern": "fh-"}, "error": "Unanchored mail id pattern"}
+  ]
+}

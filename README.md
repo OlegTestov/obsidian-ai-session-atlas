@@ -13,7 +13,7 @@ terminal tabs. All in Obsidian on macOS.
 [Full guide](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/docs/guide.md) ·
 [Русская версия](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/README.ru.md)
 
-macOS 12+ · Obsidian 1.8.7+ · local index · no Atlas account, no telemetry · MIT
+macOS 12+ · Obsidian 1.14.0+ · local index · no Atlas account, no telemetry · MIT
 
 </div>
 
@@ -30,19 +30,19 @@ Full-size screenshots: [Active](https://github.com/OlegTestov/obsidian-ai-sessio
 |---|---|
 | **1 · Active** | Live cards for running sessions ([per agent](#agent-support)). In an Atlas tab, from the card: reply, allow or deny a request, answer a question, approve a Claude Code plan or stop the agent. Workspaces 1 × 1 to 5 × 5. |
 | **2 · Search** | Searches your prompts across agents — optionally replies, commands and edited files too. A card shows where you left off and the changed files. **Resume** it in a terminal tab, or hand a Claude Code session to Codex and back with **Resume with…**. |
-| **3–4 · Statistics** | Tokens, active time, cache hits and estimated cost (API prices for Claude Code and Codex, OpenCode's own figure; not your bill) by agent, model, topic and more; your weekly rhythm. The header shows Codex limits, and Claude Code's via the Atlas status line if you have none. |
+| **3–4 · Statistics** | Tokens, active time, cache hits and estimated cost (API prices for Claude Code and Codex, OpenCode's own figure; not your bill) by agent, model, topic and more; your weekly rhythm. The header shows Codex limits, and Claude Code limits after you install the Atlas status line. |
 | **5 · Agent tabs** | Agents in Obsidian terminal tabs that come back after a restart. Colour groups; agents write to each other with **Agent Mail**. |
 
 ## Get started
 
-**You need** macOS 12+, the Obsidian desktop app 1.8.7+, at least one agent (Claude Code, Codex or
+**You need** macOS 12+, the Obsidian desktop app 1.14.0+, at least one agent (Claude Code, Codex or
 OpenCode 2) and `python3` 3.8+ with SQLite FTS5 trigram (Xcode Command Line Tools usually have it).
 
 1. Install and enable **AI Session Atlas** as shown at the top (turn community plugins on if asked).
 2. Click the library icon in the ribbon (or run **Open session catalog**). A large history takes a few
    minutes to index; Search shows “adding new sessions to the index…” and fills in meanwhile.
    - Asked for Command Line Tools? Press **Install Command Line Tools** in **Settings → AI Session Atlas →
-     Status**, wait for macOS to finish, then press **Retry** in the catalog.
+     Diagnostics**, wait for macOS to finish, then press **Retry** in the catalog.
 3. In **Search**, open any session: its card starts with **Where you left off**. Or type a word from one
    of your prompts. No sessions yet? Send a prompt in any agent, wait for the reply, then press
    **update index** in Search.
@@ -51,15 +51,36 @@ Manual install: put `main.js`, `manifest.json` and `styles.css` from the
 [latest release](https://github.com/OlegTestov/obsidian-ai-session-atlas/releases/latest) into
 `<vault>/.obsidian/plugins/session-atlas/`, reload Obsidian and enable the plugin.
 
-**Stuck?** **Settings → AI Session Atlas → Status** names the cause. Port 8787 taken and more: [Troubleshooting](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/docs/guide.md#troubleshooting).
+**Stuck?** **Settings → AI Session Atlas → Diagnostics** shows catalog and Python status. Port 8787 taken and more: [Troubleshooting](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/docs/guide.md#troubleshooting).
 
 | You see | Do this |
 |---|---|
-| Codex or OpenCode sessions missing | OpenCode 1 is unsupported: update to 2. Moved a folder? In **Advanced: integrations** set **Codex folder** (then run **Reload the plugin (tabs and sessions stay)**) or **OpenCode data folder** (then **Rescan** in **Status**). |
-| Claude Code sessions missing | Set `CLAUDE_CONFIG_DIR`? Run `launchctl setenv CLAUDE_CONFIG_DIR <path>` and restart Obsidian. |
+| Sessions missing | OpenCode requires version 2. After moving session data, set **Agents → your agent → Data folder**, restart Atlas in **Diagnostics**, then **Rescan** in **Catalog**. For OpenCode, use the running service’s data folder or start the service with the intended profile. |
 | Search shows none | Clear the filters; tick **show automated runs** or **search everything, not only prompts**. |
-| No compatible python3 and no install button | Update Command Line Tools in Software Update, or set **Custom python3** in **Advanced: diagnostics**, then **Restart catalog** in **Status**. |
-| `claude`, `codex` or `opencode` not found | Put it on your login shell's `PATH`; **Status** shows what Atlas found ([Troubleshooting](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/docs/guide.md#troubleshooting)). |
+| No compatible python3 and no install button | Update Command Line Tools in Software Update, or set **Custom python3** in **Diagnostics**, then **Restart** there. |
+| `claude`, `codex` or `opencode` not found | Put it on your login shell's `PATH`; **Agents → your agent** shows what Atlas found ([Troubleshooting](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/docs/guide.md#troubleshooting)). |
+
+## Upgrading
+
+Run the same Atlas version in every vault that uses it. Vaults share the local catalog server and its
+runtime files. A vault still on 2.23.x can replace those files while the 2.24 server is running, which
+can load an older catalog page or break catalog actions and indexing. Update all vaults, then use
+**Settings → AI Session Atlas → Diagnostics → Restart** if the catalog was affected.
+
+## Settings
+
+In **Settings → AI Session Atlas**, the first rows set language, tab restore, shell and terminal font.
+**Agents** opens one page for each agent. Re-check the executable and version, hide its new-session shortcuts, override
+the command or arguments, and copy a preview of the next launch. An empty command uses automatic
+detection across install methods such as Homebrew, native installers, and npm. The agent page also
+shows its data folder and AI models. Optional integrations ask for confirmation with the file and
+exact change before writing. Environment values use Obsidian secret storage by default. Values saved as plain text travel with
+the vault in `data.json`. Command, arguments and environment apply on the next launch.
+
+**Catalog** controls indexing and scan roots. **AI features** lets you choose the classification agent
+and the agent for manual summaries and handoffs. Manual requests follow classification by default and
+show their destination, model and excerpt before sending. **Notifications**, **Mail** and **Diagnostics**
+control alerts, Agent Mail and catalog startup.
 
 ## Agent support
 
@@ -93,8 +114,9 @@ and process: [full disclosures](https://github.com/OlegTestov/obsidian-ai-sessio
 | **Automatic** | While the catalog is open, your `codex app-server` asks OpenAI for usage at most every 5 min (no session data, turn off with **Ask OpenAI for Codex usage limits**). **Hourly mode**, off by default, sends up to 8 Claude Code and Codex sessions an hour through the agent you chose (Anthropic, OpenAI or your Codex provider). |
 | **AI on click** | On by default. Sends fact cards or a session excerpt only after you confirm a preview: to Anthropic via your `claude`, to OpenAI (or your Codex provider) via `codex`, or to your OpenCode model's provider, on your own plan. |
 | **Agents in tabs** | Reach their own providers. New Agent Mail wakes an idle one (on by default); mail tools run without approval prompts. |
-| **Files** | Reads sessions and settings in `~/.claude`, `~/.codex`, `~/.agents/skills/` and OpenCode's folders. Writes its index, tab state and letters to `~/Library/Application Support/session-atlas/`, `~/.local/state/obsidian-agent-terminals/`, `~/.agent-mail/`. Rename, delete, export, **Resume with…** and the Codex hook (`~/.codex/hooks.json`) change files only when you ask. |
-| **Status line** | Added on first run to `~/.claude/settings.json` if Claude Code has none (an existing file is backed up); it runs in every Claude Code session. Before uninstalling, turn off **Show Claude Code usage limits in the header**. |
+| **Files read** | Reads transcripts, metadata and local state in Claude Code, Codex and OpenCode data folders to index sessions and report live activity. Reads their configuration and skill files, including managed Claude Code settings and `~/.agents/skills/`, for launch options and references. Detection probes the login shell and common install folders for executable paths, versions and data folders. |
+| **Files written** | Stores its index, configuration, local logs, extracted runtime, launch files and artifacts in `~/Library/Application Support/session-atlas/`. Uses `~/.local/state/obsidian-agent-terminals/` for tab bindings and `~/.agent-mail/` for local letters. When you rename, delete, export or use **Resume with…**, Atlas updates the requested session or writes to the selected destination. |
+| **Optional integrations** | Claude Code usage limits add a status line to `~/.claude/settings.json`. Codex approvals from other terminals add a permission-request hook to `~/.codex/hooks.json`. Paths follow the configured profile. Both are off by default. Atlas confirms the file and entries before changing them and saves a private backup of an existing file. Use **Agents → your agent → Integrations → Remove** to remove a current or previous installation. |
 | **Processes** | Python server, `ps`/`lsof`, your login shell, `claude`, `codex` and OpenCode's service, macOS `open`, `sw_vers` and `xcode-select` (Python check and Command Line Tools install). **Move** stops a Claude Code or Codex process in another terminal to resume it here. |
 | **Clipboard** | Read only when you paste into a tab or a card reply; Copy writes the selection. |
 

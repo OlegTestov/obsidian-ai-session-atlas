@@ -118,6 +118,7 @@ def test_registry_thread_in_current_format_resumes_after_restart(tab):
 
 # --- Claude Code ---------------------------------------------------------------------------------
 
+
 def _transcript(claude: Path, sid: str, *records) -> None:
     folder = claude / "projects" / "-Users-u-Code-other"
     folder.mkdir(parents=True, exist_ok=True)
@@ -191,7 +192,15 @@ def test_job_already_open_in_another_tab_closes_this_one(tab, job, seeded):
     job()
     root, proc = _attach_view(tab["work"].parent, orphaned=False)
     try:
-        _child_of(root)
+        child = _child_of(root)
+        for _ in range(60):
+            command = subprocess.run(["ps", "-ww", "-p", str(child), "-o", "command="],
+                                     capture_output=True, text=True).stdout.strip()
+            if command.endswith(f"/viewer/claude attach {JOB}"):
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("the fixture attach did not start")
         args = ("claude", "cl-d1", "resume", PARENT) if seeded else ("claude", "cl-d1", "attach", JOB)
         out, calls = _run_out(tab, *args, answer="n")
         assert "already open in another tab" in out
@@ -271,7 +280,16 @@ def test_fork_of_a_running_job_still_forks(tab, job):
 def test_attach_seed_records_the_job_session_and_follows_it_after_restart(tab, job):
     _transcript(tab["claude"], JOB_SID)
     job()
+    options = Path(tab["env"]["OBS_AGENT_TERMINAL_ARGS_DIR"])
+    options.mkdir()
+    (options / "claude").write_text("--session-id ignored-by-attach")
+    # Simulate a wrapped attach whose argv is not recognizable to the observer.
+    ps = Path(tab["env"]["PATH"].split(":")[0]) / "ps"
+    ps.write_text('#!/bin/zsh\n[[ "$*" == "-axww -o ppid=,command=" ]] && exit 0\nexec /bin/ps "$@"\n')
+    ps.chmod(0o700)
     assert tab["run"]("claude", "cl-7", "attach", JOB)[0] == ["attach", JOB]
+    assert (tab["state"] / "resume.tsv").read_text().split("\t")[6] == "provisional"
+    (options / "claude").unlink()
     assert f"claude\tcl-7\t{JOB_SID}\t" in (tab["state"] / "resume.tsv").read_text(encoding="utf-8")
     assert tab["run"]("claude", "cl-7", "attach", JOB)[0] == ["attach", JOB]     # still running
     for f in (tab["claude"] / "sessions").iterdir():
@@ -292,22 +310,25 @@ def test_attach_seed_of_a_job_that_ended_resumes_its_transcript(tab, job):
     assert tab["run"]("claude", "cl-9", "attach", JOB)[0][-2:] == ["--resume", JOB_SID]
 
 
-def _codex_writes(tab, thread_id, cwd):
+def _codex_writes(tab, thread_id, cwd, *, hold_open=False):
     """codex records its arguments and writes the rollout of the thread it starts, as 0.160 does."""
     line = cx_meta_current(thread_id, cwd).strip().replace("'", "")
+    tab["env"]["OBS_AGENT_CODEX_TRACK_EVERY"] = "0.1"
+    rollout = f"$d/rollout-2026-10-05T11-08-50-{thread_id}.jsonl"
+    hold = f'exec -a codex /bin/sleep 1 3>> "{rollout}"\n' if hold_open else ""
     (Path(tab["env"]["PATH"].split(":")[0]) / "codex").write_text(
         STUB + 'd="$CODEX_HOME/sessions/2026/10/05"; mkdir -p "$d"\n'
-        f"print -r -- '{line}' > \"$d/rollout-2026-10-05T11-08-50-{thread_id}.jsonl\"\n", encoding="utf-8")
+        f"print -r -- '{line}' > \"{rollout}\"\n" + hold, encoding="utf-8")
 
 
 def test_new_thread_in_this_folder_is_recorded(tab):
-    _codex_writes(tab, TID, str(tab["work"]))
+    _codex_writes(tab, TID, str(tab["work"]), hold_open=True)
     tab["run"]("codex", "cx-7", "new", "", "сделай отчёт")
     assert f"codex\tcx-7\t{TID}\t" in (tab["state"] / "resume.tsv").read_text(encoding="utf-8")
 
 
 def test_new_thread_of_another_folder_is_not_claimed(tab):
-    """Another tab's Codex started a thread at the same moment, elsewhere: not this tab's."""
+    """A rollout observed on disk alone gives the tracker no process evidence."""
     _codex_writes(tab, OTHER, "/Users/u/Code/elsewhere")
     tab["run"]("codex", "cx-8", "new", "", "сделай отчёт")
     assert OTHER not in (tab["state"] / "resume.tsv").read_text(encoding="utf-8")
@@ -358,15 +379,9 @@ def test_running_elsewhere_taken_over_on_yes(tab, running):
 def test_tab_restored_after_restart_checks_too(tab, running):
     """Obsidian brings the tab back by itself; its registry entry must not start a duplicate."""
     _transcript(tab["claude"], PARENT)
-    sessions = tab["claude"] / "sessions"
-    hidden = {p: p.read_text() for p in sessions.iterdir()}
-    for p in hidden:
-        p.unlink()                                  # first open: nothing else runs, the tab records it
-    tab["run"]("claude", "cl-r3", "resume", PARENT)
-    for p, text in hidden.items():
-        p.write_text(text)
-    Path(tab["env"]["CALLS"]).unlink()
-    out, calls = _run_out(tab, "claude", "cl-r3", answer="n")
+    tab["state"].mkdir()
+    (tab["state"] / "resume.tsv").write_text(f"claude\tcl-r3\t{PARENT}\t{tab['work']}\t1\n")
+    out, calls = _run_out(tab, "claude", "cl-r3", "restore", answer="n")
     assert "already running" in out and calls == []
 
 
@@ -508,6 +523,17 @@ def test_new_codex_launch_disables_daemon_only_when_supported(tab):
     _rollout(tab["codex"], TID, _current(TID, str(tab["work"])))
     assert tab["run"]("codex", "cx-daemon-mode", "resume", TID)[0] == ["--no-daemon", "resume", TID]
 
+    options = Path(tab["env"]["OBS_AGENT_TERMINAL_ARGS_DIR"])
+    options.mkdir()
+    (options / "codex").write_text("--model 'model with space' --no-daemon")
+    mail = options.parent / "mail"
+    mail.mkdir()
+    tab["env"]["OBS_AGENT_MAIL_ARGS_DIR"] = str(mail)
+    (mail / "codex").write_text("-c 'mcp_servers.agent-mail.command=fixture'")
+    call, _ = tab["run"]("codex", "cx-daemon-mode", "restore")
+    assert call == ["-c", "mcp_servers.agent-mail.command=fixture", "--model", "model with space",
+                    "--no-daemon", "resume", TID]
+
 
 def test_codex_quitting_mid_record_leaves_no_lock_behind(tab):
     """The tab's tracker may be inside the registry lock when codex quits: it must still let go, or
@@ -519,13 +545,13 @@ def test_codex_quitting_mid_record_leaves_no_lock_behind(tab):
         STUB + 'd="$CODEX_HOME/sessions/2026/10/05"; mkdir -p "$d"; f="$d/rollout-2026-10-05T11-08-50-'
         f"{TID}.jsonl\"\nprint -r -- '{line}' > \"$f\"\n"
         # Named codex in `ps`, holding the rollout open as codex does, for a moment.
-        '( sleep 1; kill $$ ) & exec -a codex /usr/bin/tail -f "$f" > /dev/null\n', encoding="utf-8")
+        '( sleep 1; kill $$ ) & exec -a codex /usr/bin/tail -f "$f" 3>> "$f" > /dev/null\n', encoding="utf-8")
     (bin_dir / "mv").write_text("#!/bin/sh\nsleep 1.5\nexec /bin/mv \"$@\"\n", encoding="utf-8")
     (bin_dir / "mv").chmod(0o755)
     env = dict(tab["env"], OBS_AGENT_CODEX_TRACK_EVERY="0.2")
     started = time.monotonic()
     subprocess.run(["zsh", str(SCRIPT), "codex", "cx-9", "new", "", "сделай отчёт"], cwd=tab["work"], env=env,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=True)
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False)
     assert time.monotonic() - started < 12
     assert f"codex\tcx-9\t{TID}\t" in (tab["state"] / "resume.tsv").read_text(encoding="utf-8")
     time.sleep(2)                                  # a stray slow mv of a killed tracker has finished

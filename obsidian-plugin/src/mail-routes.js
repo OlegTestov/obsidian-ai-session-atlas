@@ -2,34 +2,52 @@
 import * as fs from "fs";
 import * as path from "path";
 import { randomUUID } from "crypto";
-import { getAgent, validId } from "./agent-registry";
-import { supportsTerminal } from "./agents";
+import { mailboxFor, mailMode, validId } from "./agent-registry";
 
 const DIRECTORY = ".atlas-tabs";
-const ROUTE = /^atlas-(?:[cx]-[0-9a-f]{32}|o-ses_[a-z0-9]{20,28})$/;
 
-function tabRoutes(sessions, tabs, limitForTab = () => null, includeOpenCode = false) {
+function tabRoutes(sessions, tabs, limitForTab = () => null, settings) {
   const routes = new Map();
-  const ambiguous = new Set();
   for (const session of sessions) {
     const id = session?.session_id;
     const agent = session?.agent;
-    if ((agent === "opencode" && !includeOpenCode) || !supportsTerminal(agent) || !validId(agent, id)) continue;
+    if (mailMode(agent, settings) === "none") continue;
+    const mailbox = mailboxFor(agent, id);
+    if (!mailbox || !validId(agent, id)) continue;
     if (!Array.isArray(session.ancestors)) continue;
     const tab = tabs.find(t => session.ancestors.includes(t.pid));
     const title = tab?.title?.trim();
     if (!title || title.length > 1000) continue;
-    const mailbox = `atlas-${getAgent(agent).mailPrefix}-${id.replaceAll("-", "").toLowerCase()}`;
-    if (agent === "opencode" && routes.has(mailbox) && routes.get(mailbox).id !== id) {
-      routes.delete(mailbox);
-      ambiguous.add(mailbox);
-    }
-    if (ambiguous.has(mailbox)) continue;
-    const usageLimit = agent === "opencode" ? null : limitForTab(id, agent, tab);
+    const usageLimit = limitForTab(id, agent, tab);
     const pid = Number.isInteger(session.pid) && session.pid > 1 ? session.pid : null;
-    routes.set(mailbox, { mailbox, title, id, agent, ...(pid && { pid }), ...(usageLimit && { usage_limit: usageLimit }) });
+    routes.set(`${mailbox}/${id}`, { mailbox, title, id, agent, ...(pid && { pid }), ...(usageLimit && { usage_limit: usageLimit }) });
   }
   return routes;
+}
+
+// Open only regular files, without following the final symlink or blocking on a FIFO.
+function readSmall(file, limit) {
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const info = fs.fstatSync(fd);
+    if (!info.isFile() || info.size > limit) return "";
+    const buffer = Buffer.alloc(Math.min(info.size, limit) + 1);
+    const size = fs.readSync(fd, buffer, 0, buffer.length, null);
+    return size <= limit ? buffer.toString("utf8", 0, size) : "";
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+function entries(dir) {
+  try {
+    return fs.lstatSync(dir).isDirectory() ? fs.readdirSync(dir, { withFileTypes: true }) : [];
+  } catch {
+    return [];
+  }
 }
 
 class MailRoutes {
@@ -85,4 +103,4 @@ class MailRoutes {
   }
 }
 
-export { DIRECTORY, ROUTE, MailRoutes, tabRoutes };
+export { DIRECTORY, MailRoutes, entries, readSmall, tabRoutes };

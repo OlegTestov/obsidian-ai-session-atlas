@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from atlas import actions, autoclassify, db, enrich, index, prompts, runner, search
+from atlas import actions, autoclassify, catchup, db, enrich, index, launch_argv, prompts, runner, search
 from tests.conftest import user_text, write_config
 
 
@@ -32,7 +32,7 @@ def _conn(atlas_env):
 def test_apostrophe_in_path_does_not_break_the_command():
     cwd = "/Users/u/Anna's Code/demo"
     import shlex
-    cmd = actions.resume_command(cwd, "11111111-1111-1111-1111-111111111111")
+    cmd = actions.resume_command(cwd, "11111111-1111-1111-1111-111111111111", agent="claude")
     # The apostrophe is escaped, so it is not visible literally — what matters is that the shell
     # parses the command back into exactly the same arguments.
     assert shlex.split(cmd.split("&&", 1)[0]) == ["cd", cwd]
@@ -40,14 +40,14 @@ def test_apostrophe_in_path_does_not_break_the_command():
 
 
 def test_invalid_session_id_yields_no_command():
-    assert actions.resume_command("/tmp", "не-uuid; rm -rf /") is None
-    assert not actions.valid_session_id("'; osascript -e 'x")
+    assert actions.resume_command("/tmp", "не-uuid; rm -rf /", agent="claude") is None
+    assert not actions.valid_session_id("'; osascript -e 'x", agent="claude")
 
 
 def test_new_session_command_carries_a_real_first_prompt():
-    cmd = actions.new_session_command("/Users/u/demo",
+    cmd = launch_argv.copy_command(actions.handoff_launch("/Users/u/demo",
                                       "22222222-2222-2222-2222-222222222222",
-                                      "/path/to/HANDOFF.md")
+                                      "/path/to/HANDOFF.md", agent="claude"))
     assert "--session-id" in cmd
     assert "/path/to/HANDOFF.md" in cmd
     assert "Прочитай" in cmd
@@ -58,7 +58,7 @@ def test_new_session_command_carries_a_real_first_prompt():
 def test_double_press_returns_the_same_job(atlas_env, write_session):
     write_session("p", [user_text("работа")], session_id="11111111-1111-1111-1111-111111111111")
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     first, created1 = actions.claim_job(conn, "11111111-1111-1111-1111-111111111111",
                                         "handoff", "hash-a")
     second, created2 = actions.claim_job(conn, "11111111-1111-1111-1111-111111111111",
@@ -87,10 +87,11 @@ def test_pending_launch_becomes_lineage_only_after_the_session_appears(atlas_env
     conn = _conn(atlas_env)
     new_id = actions.register_pending_launch(conn, "source-1", "/tmp/h.md")
     assert actions.confirm_launches(conn) == 0
-    assert actions.lineage(conn, new_id)["derived_from"]["confirmed_at"] is None
+    assert actions.lineage(conn, new_id)["derived_from"] is None
+    assert actions.lineage(conn, "source-1")["derived"] == []
 
     write_session("p", [user_text("продолжаю по хендоффу")], session_id=new_id)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert actions.confirm_launches(conn) == 1
     assert actions.lineage(conn, new_id)["derived_from"]["confirmed_at"] is not None
 
@@ -125,7 +126,7 @@ def test_runner_transcripts_are_not_indexed(atlas_env, write_session):
     write_session("-Users-x-session-atlas-runner", [user_text("сжимаю сессию")])
     write_session("normal", [user_text("настоящая работа")])
     conn = _conn(atlas_env)
-    stats = index.index_all(conn, root=str(atlas_env["projects"]))
+    stats = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats["seen"] == 1
 
 
@@ -216,6 +217,37 @@ def test_bad_session_id_is_refused_before_any_work(live_server):
     assert exc.value.code == 400
 
 
+def test_stale_terminal_command_returns_current_attach_for_retry(live_server, monkeypatch, atlas_env, write_session):
+    from atlas.launch_argv import Launch
+
+    base, token = live_server
+    sid = "11111111-1111-1111-1111-111111111111"
+    write_session("p", [user_text("resume this fixture")], session_id=sid)
+    with db.connect() as conn:
+        index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
+    resume = "cd /work && claude --resume " + sid
+    fresh = "cd /work && claude attach deadbeef"
+    monkeypatch.setattr(actions, "resume_cwd", lambda *_: "/work")
+    monkeypatch.setattr(actions, "session_resume_launch", lambda *_: (
+        Launch("claude", "attach", "/work", jobId="deadbeef"), "/work"))
+    calls = []
+
+    def start(cwd, command):
+        calls.append((cwd, command))
+        return True, "ok"
+
+    monkeypatch.setattr(actions, "open_in_terminal", start)
+    headers = {"Origin": base, "X-Atlas-Token": token}
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _post(f"{base}/api/terminal", {"session_id": sid, "agent": "claude", "command": resume}, headers)
+    assert err.value.code == 409
+    assert json.load(err.value)["command"] == fresh
+    assert calls == []
+    response = _post(f"{base}/api/terminal", {"session_id": sid, "agent": "claude", "command": fresh}, headers)
+    assert response.status == 200
+    assert calls == [("/work", fresh)]
+
+
 def test_page_never_injects_transcript_text_as_html():
     """Transcripts contain HTML and JS of written artifacts — a real XSS vector."""
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -252,7 +284,7 @@ def test_sensitive_sessions_are_never_queued_for_external_classification(atlas_e
     sid = "77777777-7777-7777-7777-777777777777"
     write_session("p", [user_text("личные документы")], session_id=sid)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert sid in classify.pending(conn)
 
     conn.execute("INSERT INTO user_overrides(session_id, sensitivity, updated_at) "
@@ -294,7 +326,7 @@ def test_rename_appends_one_line_and_keeps_the_transcript_intact(atlas_env, writ
     path = write_session("p", [user_text("исходная работа")], session_id=sid)
     before = Path(path).read_text(encoding="utf-8")
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
 
     result = actions.rename_session(conn, sid, "  Понятное   имя  ")
     assert result["title"] == "Понятное имя"
@@ -307,7 +339,7 @@ def test_rename_appends_one_line_and_keeps_the_transcript_intact(atlas_env, writ
     rec_added = json.loads(added[0])
     assert rec_added == {"type": "custom-title", "customTitle": "Понятное имя", "sessionId": sid}
 
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     meta = search.load_session(conn, sid)
     assert meta["title"] == "Понятное имя"
     assert meta["title_source"] == "manual"
@@ -318,7 +350,7 @@ def test_rename_can_skip_the_transcript(atlas_env, write_session):
     path = write_session("p", [user_text("работа")], session_id=sid)
     before = Path(path).read_text(encoding="utf-8")
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     result = actions.rename_session(conn, sid, "Только в каталоге", write_to_transcript=False)
     assert result["written_to_transcript"] is False
     assert Path(path).read_text(encoding="utf-8") == before
@@ -336,7 +368,10 @@ def test_rename_refuses_empty_and_bad_id(atlas_env):
 def test_rename_opens_the_transcript_in_append_mode():
     """Pins the mode itself: a mutation to "w" once survived a revert via the bytecode cache."""
     import inspect
-    src = inspect.getsource(actions.rename_session)
+
+    from atlas.agent_claude import write_title
+
+    src = inspect.getsource(write_title)
     assert '"a", encoding="utf-8"' in src
     assert '"w"' not in src
 
@@ -407,7 +442,7 @@ def test_running_classification_is_visible_to_a_fresh_page(atlas_env, write_sess
     sid = "bbbbbbbb-1111-2222-3333-444444444444"
     write_session("p", [user_text("работа")], session_id=sid)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
 
     handler = server.Handler.__new__(server.Handler)
     assert handler._facets(conn)["classify_job"] is None
@@ -565,9 +600,8 @@ def test_csrf_token_file_is_private_from_creation(atlas_env, monkeypatch):
 
 def test_index_pass_with_a_lot_of_stderr_finishes(capsys):
     """stderr of the indexer goes to a file: a pipe nobody reads would stall the process."""
-    from atlas import server
     noisy = [sys.executable, "-c", "import sys; sys.stderr.write('x' * 300000); sys.exit(3)"]
-    p = server._Pass(noisy)
+    p = catchup._Pass(noisy)
     p.join(20)
     assert not p.is_alive()
     assert "exit code 3" in capsys.readouterr().err

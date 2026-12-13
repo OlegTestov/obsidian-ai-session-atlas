@@ -73,6 +73,19 @@ def standin(tmp_path, monkeypatch):
     return {"home": str(home), "script": str(script), "runs": runs}
 
 
+def test_codex_app_server_only_exports_an_explicit_profile(standin, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("ATLAS_CODEX_HOME", raising=False)
+    default = tmp_path / ".codex"
+    default.mkdir()
+    codex_usage.read_rate_limits(standin["script"], str(default))
+    assert standin["runs"]()[-1]["home"] is None
+    monkeypatch.setenv("CODEX_HOME", standin["home"])
+    codex_usage.read_rate_limits(standin["script"], standin["home"])
+    assert standin["runs"]()[-1]["home"] == standin["home"]
+
+
 def test_reads_the_codex_bucket_through_the_app_server(standin):
     got = codex_usage.read_rate_limits(standin["script"], standin["home"])
     assert got == LIVE
@@ -201,13 +214,13 @@ def test_active_route_asks_codex_only_on_request(standin, atlas_env, live_server
 
 
 def test_limits_route_shares_active_shape_and_codex_cache(standin, atlas_env, live_server, monkeypatch):
-    from atlas import server
+    from atlas import limits, server
 
     monkeypatch.setenv("ATLAS_CODEX_HOME", standin["home"])
     monkeypatch.setattr(server, "active_sessions", lambda conn: [])
     monkeypatch.setattr(server.active, "recently_closed", lambda *args, **kwargs: [])
     claude = {"windows": [{"key": "five_hour", "used_percentage": 27}]}
-    monkeypatch.setattr(server.limits, "read_limits", lambda: claude)
+    monkeypatch.setattr(limits, "read_limits", lambda: claude)
     base, _ = live_server
 
     def get(route):
@@ -215,7 +228,7 @@ def test_limits_route_shares_active_shape_and_codex_cache(standin, atlas_env, li
             return json.load(response)
 
     light = get("/api/limits")
-    assert light.keys() == {"limits", "codex_limits"}
+    assert light.keys() == {"limits", "codex_limits", "limits_by_agent"}
     assert light["limits"] == claude
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline and not light["codex_limits"]:
@@ -225,6 +238,8 @@ def test_limits_route_shares_active_shape_and_codex_cache(standin, atlas_env, li
     assert light["codex_limits"]["source"] == "live"
     assert active["codex_limits"]["windows"] == light["codex_limits"]["windows"]
     assert active["limits"] == light["limits"]
+    for payload in (light, active):
+        assert payload["limits_by_agent"] == {"claude": payload["limits"], "codex": payload["codex_limits"]}
     assert len(standin["runs"]()) == 1
 
 
@@ -290,7 +305,8 @@ def test_limits_route_checks_host_and_origin_without_opening_index(atlas_env, li
     # Like the other read-only routes, this accepts the local origin without a token.
     request = urllib.request.Request(base + "/api/limits", headers={"Origin": base})
     with urllib.request.urlopen(request) as response:
-        assert json.load(response) == {"limits": None, "codex_limits": None}
+        assert json.load(response) == {"limits": None, "codex_limits": None,
+                                       "limits_by_agent": {"claude": None, "codex": None}}
     assert codex_usage._state["tried"] is None
 
 

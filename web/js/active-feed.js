@@ -91,8 +91,8 @@ function cardViewMenu(s, pid) {
   trigger.setAttribute("aria-controls", menu.id);
   trigger.setAttribute("aria-expanded", "false");
   for (const [view, icon] of Object.entries(VIEW_ICONS)) {
-    const unavailable = view === "terminal" && !hostInlineTabs.has(pid);
-    if (unavailable && s.agent === "opencode") continue;
+    const unavailable = view === "terminal" && (!AtlasLogic.liveEligible(s, "terminal") || !hostInlineTabs.has(pid));
+    if (unavailable && AtlasLogic.capabilities(s).serviceControls) continue;
     const item = el("button");
     item.type = "button";
     item.tabIndex = -1;
@@ -158,7 +158,7 @@ function cardViewMenu(s, pid) {
 
 function visibleCardView(s, pid) {
   const view = cardViewMode(s.session_id);
-  return view === "terminal" && !hostInlineTabs.has(pid) ? "turns" : view;
+  return view === "terminal" && (!AtlasLogic.liveEligible(s, "terminal") || !hostInlineTabs.has(pid)) ? "turns" : view;
 }
 
 function attachCardPanel(card, session, pid) {
@@ -228,7 +228,7 @@ function conversationPanel(session, view) {
   let fetched = null, fetchedAt = 0;
   let history = "";
 
-  const url = `/api/active/feed/${encodeURIComponent(sid)}?turns=${FEED_TURNS}&view=${view}`;
+  const url = activeRead("feed", session, { turns: FEED_TURNS, view });
   const historyQuery = () => history ? `&history=${encodeURIComponent(history)}` : "";
   const watch = new IntersectionObserver(entries => {
     shown = entries[0].isIntersecting;

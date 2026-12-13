@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from atlas import config, stats_cache
+from atlas import catchup, config, stats_cache
 from atlas.stats_cache import FRESH_S, RETRY_S, SIZE, Snapshots
 
 
@@ -176,11 +176,11 @@ def test_http_hits_answer_at_once_while_the_index_is_busy(atlas_env, write_sessi
     the writer lock after an index setting changed (the reindex check would wait for it)."""
     import urllib.request
 
-    from atlas import db, index, server
+    from atlas import db, index
     from tests.conftest import assistant_text, user_text, write_config
     write_session("p", [user_text("hello"), assistant_text("hi")])
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     conn.close()
     clock = Clock()
     monkeypatch.setattr(stats_cache, "SNAPSHOTS", Snapshots(clock=clock))
@@ -190,9 +190,9 @@ def test_http_hits_answer_at_once_while_the_index_is_busy(atlas_env, write_sessi
         def is_alive(self): return True
         def join(self, timeout=None): time.sleep(timeout or 0)
         def stop(self): pass
-    monkeypatch.setattr(server, "_Pass", Busy)
-    monkeypatch.setattr(server, "_catchup_proc", None)
-    monkeypatch.setattr(server, "_catchup_at", 0.0)
+    monkeypatch.setattr(catchup, "_Pass", Busy)
+    monkeypatch.setattr(catchup, "_catchup_proc", None)
+    monkeypatch.setattr(catchup, "_catchup_at", 0.0)
     base, _ = live_server
 
     def get():

@@ -117,7 +117,7 @@ def produce(conn: sqlite3.Connection, session_id: str, artifact_kind: str, job_i
     default_model, effort = runner.model_for(artifact_kind, backend)
     model = model or default_model
     effort = primary_effort or effort
-    payload = confirmed_payload or runner.build_payload(conn, session_id, artifact_kind)
+    payload = confirmed_payload or runner.build_payload(conn, session_id, artifact_kind, backend_name=backend)
     runner.check_egress(conn, session_id, payload["content_hash"], artifact_kind, backend, model)
     if actions.is_cancelled(conn, job_id):
         raise RuntimeError(msg("enrich.cancelled"))
@@ -148,7 +148,7 @@ def produce(conn: sqlite3.Connection, session_id: str, artifact_kind: str, job_i
             if payload is None:
                 raise
         else:
-            payload = runner.build_payload(conn, session_id, artifact_kind, scale=0.6)
+            payload = runner.build_payload(conn, session_id, artifact_kind, backend_name=backend, scale=0.6)
         if confirmed_payload is None and payload["content_hash"] != original["content_hash"]:
             raise runner.EgressDenied(msg("server.artifact_changed")) from None
         raw = dispatch(payload, backend, model, effort)

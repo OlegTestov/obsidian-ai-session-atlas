@@ -107,15 +107,19 @@ async function restoreAll() {
       const card = await api("/api/session/" + encodeURIComponent(x.session_id));
       if (card.error) throw new Error(card.error);
       const a = card.actions || {};
-      if (!a.resume_command || (card.agent !== "opencode" && !a.can_open_terminal)) {
+      if (!a.resume_command || (!AtlasLogic.capabilities(card).serviceResume && !a.can_open_terminal)) {
         throw new Error(a.resume_error || i18n("active.restoreNoCommand"));
       }
       const attempt = pendingWorkspaceLaunch()?.resume === x.session_id
         ? pendingWorkspaceLaunch().attempt : crypto.randomUUID();
       const opened = await runWorkspaceLaunch("resume",{session_id:x.session_id,cwd:a.resume_cwd,
-        command:a.resume_command,title:x.title || card.title || agentShort(card)},
+        command:a.resume_command,...(a.resume_launch ? {launch:a.resume_launch} : {}),title:x.title || card.title || agentShort(card)},
       {attempt,resume:x.session_id,generation:workspaceState.generation});
-      if (!opened) throw new Error(i18n(opened === false ? "active.restoreTabFailed" : "active.restoreNoReply"));
+      if (opened === null) {
+        failed.push(`${x.title || x.session_id} (${i18n("active.restoreNoReply")})`);
+        break;
+      }
+      if (!opened) throw new Error(i18n("active.restoreTabFailed"));
       done.push(x.session_id);
       if (x !== candidates.at(-1)) await new Promise(r => window.setTimeout(r, RESTORE_GAP_MS));
     } catch (error) {
@@ -149,21 +153,20 @@ async function restoreAll() {
 // ends the session where it runs, and only then it opens here.
 
 function canMove(s, pid) {
-  if (s.agent === "opencode") return EMBEDDED && hostReady && !pid && s.opencode_running === true;
-  // Unknown app: it may be Obsidian itself, so ending it blindly is not offered.
-  return EMBEDDED && hostReady && !pid && !!s.host_app && s.host_app !== "Obsidian";
+  if (!EMBEDDED || !hostReady || pid || !AtlasLogic.liveEligible(s, "move")) return false;
+  return AtlasLogic.capabilities(s).serviceResume || (!!s.host_app && s.host_app !== "Obsidian");
 }
 
 function moveButton(s, mini) {
   const b = el("button", "primary" + (mini ? " mini" : ""), i18n("active.move"));
   b.type = "button";
-  b.title = s.agent === "opencode" ? i18n("opencode.moveHint") : i18n("active.moveHint", { app: s.host_app || i18n("active.otherTerminal") });
+  b.title = AtlasLogic.capabilities(s).serviceResume ? i18n("opencode.moveHint") : i18n("active.moveHint", { app: s.host_app || i18n("active.otherTerminal") });
   b.addEventListener("click", e => { e.stopPropagation(); confirmMove(s); });
   return b;
 }
 
 function confirmMove(s) {
-  if (s.agent === "opencode") {
+  if (AtlasLogic.capabilities(s).serviceResume) {
     modal(i18n("active.moveTitle"), i18n("opencode.moveBody", { title: s.title }), "",
       i18n("active.move"), async () => {
         const button = $("#m-ok");
@@ -172,7 +175,8 @@ function confirmMove(s) {
         const isCurrent = () => dialog.open && button.onclick === callback;
         button.disabled = true;
         try {
-          const data = await api("/api/opencode/resume", { session_id: s.session_id });
+          if (!currentLiveControl(s)) throw new Error(i18n("active.staleHint"));
+          const data = await sessionOperation("resume", s);
           if (!await openCodeInTab(data, s.title, crypto.randomUUID())) throw new Error(i18n("opencode.openFailed"));
           if (isCurrent()) dialog.close();
           window.setTimeout(loadActive, 2000);
@@ -193,7 +197,10 @@ function confirmMove(s) {
       $("#m-ok").disabled = true;
       $("#m-note").textContent = i18n("active.moveEnding");
       let r;
-      try { r = await api("/api/relocate", { session_id: s.session_id, pid: s.pid }); }
+      try {
+        if (!currentLiveControl(s)) throw new Error(i18n("active.staleHint"));
+        r = await sessionOperation("move", s, { pid: s.pid });
+      }
       catch (e) {
         $("#m-note").textContent = i18n("active.moveFailed", { msg: e.message });
         $("#m-ok").disabled = false;
@@ -204,6 +211,7 @@ function confirmMove(s) {
         return;
       }
       tellHost("resume", { session_id: s.session_id, cwd: r.cwd, command: r.command,
+                           ...(r.launch ? {launch:r.launch} : {}),
                            title: s.title || agentShort(s) });
       $("#modal").close();
       window.setTimeout(loadActive, 3000);

@@ -1,0 +1,2645 @@
+{
+  "base": "777b4e9",
+  "launches": [
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " hello",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " hello"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " hello",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " hello"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " hello",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " hello"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " hello",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " hello"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " -dash",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " -dash",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " -dash",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " -dash",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "two words",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "two words"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "two words",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "two words"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "two words",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "two words"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "two words",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "two words"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "-direct",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "-direct"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "-direct",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "-direct"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "-direct",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "-direct"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "new",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "-direct",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "-direct"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555",
+        "--fork-session"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555",
+        "--fork-session"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555",
+        "--fork-session"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555",
+        "--fork-session"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "attach",
+        "deadbeef",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "attach",
+        "deadbeef"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "attach",
+        "deadbeef",
+        "",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "attach",
+        "deadbeef"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "attach",
+        "deadbeef",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "attach",
+        "deadbeef"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "attach",
+        "deadbeef",
+        "",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "attach",
+        "deadbeef"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "",
+        "",
+        "",
+        "parked"
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "attach",
+        "deadbeef"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "",
+        "",
+        "",
+        "parked"
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "attach",
+        "deadbeef"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "",
+        "",
+        "",
+        "parked"
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "attach",
+        "deadbeef"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "",
+        "",
+        "",
+        "parked"
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "attach",
+        "deadbeef"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "restore",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "restore",
+        "",
+        "",
+        "missing"
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--session-id",
+        "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+      ]
+    },
+    {
+      "agent": "claude",
+      "seed": [
+        "attach",
+        "deadbeef",
+        "",
+        "ended"
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "claude",
+        "--mcp-config={\"mcpServers\":{}}",
+        "--allowedTools=mcp__agent-mail__*",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "--settings",
+        "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"/fixture/runtime/scripts/agent-session-hook.zsh\\\"\",\"timeout\":5}]}]}}",
+        "--resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\""
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\""
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "--model",
+        "model with space",
+        "--flag=value"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--model",
+        "model with space",
+        "--flag=value"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " hello",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        " hello"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " hello",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        " hello"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " hello",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        " hello"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " hello",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        " hello"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " hello",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " hello"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " hello",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " hello"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " hello",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " hello"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " hello",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " hello"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " -dash",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " -dash",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " -dash",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " -dash",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " -dash",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " -dash",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " -dash",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        " -dash",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " -dash"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "two words",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "two words"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "two words",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "two words"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "two words",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "two words"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "two words",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "two words"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "two words",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "two words"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "two words",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "two words"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "two words",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "two words"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "two words",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "two words"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "a 'quote\non two lines",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "a 'quote\non two lines"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "-direct",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        " -direct"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "-direct",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        " -direct"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "-direct",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        " -direct"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "-direct",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        " -direct"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "-direct",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " -direct"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "-direct",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " -direct"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "-direct",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " -direct"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "-direct",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        " -direct"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "fork",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "fork",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "fork",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "mail",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "fork",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "fork",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "fork",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "fork",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "resume-fork",
+        "11111111-2222-3333-4444-555555555555",
+        "",
+        ""
+      ],
+      "settings": "both",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "fork",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "none",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "mail",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "mail",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "user",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "both",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "both",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--no-daemon",
+        "-c",
+        "mcp_servers.agent-mail.command=\"/path with space/mail\"",
+        "--model",
+        "model with space",
+        "--flag=value",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "restore",
+        "",
+        "",
+        "11111111-2222-3333-4444-555555555555"
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex",
+        "resume",
+        "11111111-2222-3333-4444-555555555555"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "restore",
+        "",
+        "",
+        "missing"
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "codex"
+      ]
+    },
+    {
+      "agent": "codex",
+      "seed": [
+        "new",
+        "",
+        "two words",
+        ""
+      ],
+      "settings": "daemon",
+      "noDaemon": true,
+      "argv": [
+        "codex",
+        "--model",
+        "model with space",
+        "--no-daemon",
+        "two words"
+      ]
+    },
+    {
+      "agent": "opencode",
+      "seed": [
+        "",
+        "",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "opencode",
+        "/fixture/path with 'quote"
+      ]
+    },
+    {
+      "agent": "opencode",
+      "seed": [
+        "",
+        "",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "opencode",
+        "/fixture/path with 'quote",
+        "--model",
+        "model with space",
+        "--flag=value"
+      ]
+    },
+    {
+      "agent": "opencode",
+      "seed": [
+        "new",
+        "",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "opencode",
+        "/fixture/path with 'quote"
+      ]
+    },
+    {
+      "agent": "opencode",
+      "seed": [
+        "new",
+        "",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "opencode",
+        "/fixture/path with 'quote",
+        "--model",
+        "model with space",
+        "--flag=value"
+      ]
+    },
+    {
+      "agent": "opencode",
+      "seed": [
+        "resume",
+        "ses_12345678901234567890123456",
+        "",
+        ""
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "opencode",
+        "/fixture/path with 'quote",
+        "--session",
+        "ses_12345678901234567890123456"
+      ]
+    },
+    {
+      "agent": "opencode",
+      "seed": [
+        "resume",
+        "ses_12345678901234567890123456",
+        "",
+        ""
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "opencode",
+        "/fixture/path with 'quote",
+        "--session",
+        "ses_12345678901234567890123456",
+        "--model",
+        "model with space",
+        "--flag=value"
+      ]
+    },
+    {
+      "agent": "opencode",
+      "seed": [
+        "mapped",
+        "",
+        "",
+        "ses_12345678901234567890123456"
+      ],
+      "settings": "none",
+      "noDaemon": false,
+      "argv": [
+        "opencode",
+        "/fixture/path with 'quote",
+        "--session",
+        "ses_12345678901234567890123456"
+      ]
+    },
+    {
+      "agent": "opencode",
+      "seed": [
+        "mapped",
+        "",
+        "",
+        "ses_12345678901234567890123456"
+      ],
+      "settings": "user",
+      "noDaemon": false,
+      "argv": [
+        "opencode",
+        "/fixture/path with 'quote",
+        "--session",
+        "ses_12345678901234567890123456",
+        "--model",
+        "model with space",
+        "--flag=value"
+      ]
+    }
+  ],
+  "copies": [
+    {
+      "agent": "claude",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "jobId": null,
+      "prompt": "",
+      "command": "cd '/fixture/path with '\"'\"'quote' && claude --session-id aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    },
+    {
+      "agent": "claude",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "jobId": null,
+      "prompt": "resume",
+      "command": "cd '/fixture/path with '\"'\"'quote' && claude --session-id aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee ' resume'"
+    },
+    {
+      "agent": "claude",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "jobId": null,
+      "prompt": "-dash",
+      "command": "cd '/fixture/path with '\"'\"'quote' && claude --session-id aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee ' -dash'"
+    },
+    {
+      "agent": "claude",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "jobId": null,
+      "prompt": "two words",
+      "command": "cd '/fixture/path with '\"'\"'quote' && claude --session-id aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee 'two words'"
+    },
+    {
+      "agent": "claude",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "jobId": null,
+      "prompt": "a 'quote\non two lines",
+      "command": "cd '/fixture/path with '\"'\"'quote' && claude --session-id aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee 'a '\"'\"'quote\non two lines'"
+    },
+    {
+      "agent": "codex",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": null,
+      "prompt": "",
+      "command": "cd '/fixture/path with '\"'\"'quote' && codex"
+    },
+    {
+      "agent": "codex",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": null,
+      "prompt": "resume",
+      "command": "cd '/fixture/path with '\"'\"'quote' && codex ' resume'"
+    },
+    {
+      "agent": "codex",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": null,
+      "prompt": "-dash",
+      "command": "cd '/fixture/path with '\"'\"'quote' && codex ' -dash'"
+    },
+    {
+      "agent": "codex",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": null,
+      "prompt": "two words",
+      "command": "cd '/fixture/path with '\"'\"'quote' && codex 'two words'"
+    },
+    {
+      "agent": "codex",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": null,
+      "prompt": "a 'quote\non two lines",
+      "command": "cd '/fixture/path with '\"'\"'quote' && codex 'a '\"'\"'quote\non two lines'"
+    },
+    {
+      "agent": "opencode",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": null,
+      "prompt": "",
+      "command": "cd '/fixture/path with '\"'\"'quote' && opencode '/fixture/path with '\"'\"'quote'"
+    },
+    {
+      "agent": "opencode",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": null,
+      "prompt": "resume",
+      "command": "cd '/fixture/path with '\"'\"'quote' && opencode '/fixture/path with '\"'\"'quote' --prompt resume"
+    },
+    {
+      "agent": "opencode",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": null,
+      "prompt": "-dash",
+      "command": "cd '/fixture/path with '\"'\"'quote' && opencode '/fixture/path with '\"'\"'quote' --prompt -dash"
+    },
+    {
+      "agent": "opencode",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": null,
+      "prompt": "two words",
+      "command": "cd '/fixture/path with '\"'\"'quote' && opencode '/fixture/path with '\"'\"'quote' --prompt 'two words'"
+    },
+    {
+      "agent": "opencode",
+      "mode": "new",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": null,
+      "prompt": "a 'quote\non two lines",
+      "command": "cd '/fixture/path with '\"'\"'quote' && opencode '/fixture/path with '\"'\"'quote' --prompt 'a '\"'\"'quote\non two lines'"
+    },
+    {
+      "agent": "claude",
+      "mode": "resume",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": "11111111-2222-3333-4444-555555555555",
+      "jobId": null,
+      "prompt": "",
+      "command": "cd '/fixture/path with '\"'\"'quote' && claude --resume 11111111-2222-3333-4444-555555555555"
+    },
+    {
+      "agent": "claude",
+      "mode": "fork",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": "11111111-2222-3333-4444-555555555555",
+      "jobId": null,
+      "prompt": "",
+      "command": "cd '/fixture/path with '\"'\"'quote' && claude --resume 11111111-2222-3333-4444-555555555555 --fork-session"
+    },
+    {
+      "agent": "codex",
+      "mode": "resume",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": "11111111-2222-3333-4444-555555555555",
+      "jobId": null,
+      "prompt": "",
+      "command": "cd '/fixture/path with '\"'\"'quote' && codex resume 11111111-2222-3333-4444-555555555555"
+    },
+    {
+      "agent": "codex",
+      "mode": "fork",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": "11111111-2222-3333-4444-555555555555",
+      "jobId": null,
+      "prompt": "",
+      "command": "cd '/fixture/path with '\"'\"'quote' && codex fork 11111111-2222-3333-4444-555555555555"
+    },
+    {
+      "agent": "claude",
+      "mode": "attach",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": null,
+      "jobId": "deadbeef",
+      "prompt": "",
+      "command": "cd '/fixture/path with '\"'\"'quote' && claude attach deadbeef"
+    },
+    {
+      "agent": "opencode",
+      "mode": "resume",
+      "cwd": "/fixture/path with 'quote",
+      "sessionId": "ses_12345678901234567890123456",
+      "jobId": null,
+      "prompt": "",
+      "command": "cd '/fixture/path with '\"'\"'quote' && opencode '/fixture/path with '\"'\"'quote' --session ses_12345678901234567890123456"
+    }
+  ]
+}

@@ -8,16 +8,13 @@ from __future__ import annotations
 
 import glob
 import os
-import re
 import shutil
 import subprocess
 import time
 
-from . import agents, codex_parse, codex_rollouts, index
+from . import agent_process, agents, codex_parse, codex_rollouts
 from .codex_rollouts import session_meta as session_meta
 
-# The native binary; a platform-suffixed copy runs under the npm wrapper.
-BINARY = re.compile(r"(?:^|/)codex(?:-(?:aarch64|x86_64)-(?:apple-darwin|unknown-linux-musl))?$")
 # Subcommands that do not open the terminal UI. Everything else (none, `resume`, `fork`, a prompt) does.
 NOT_INTERACTIVE = {"exec", "e", "review", "login", "logout", "mcp", "mcp-server", "app-server",
                    "completion", "sandbox", "debug", "apply", "a", "cloud", "features", "help",
@@ -40,13 +37,16 @@ _map_cache: dict[tuple, tuple] = {}         # (home, pid, start) → (checked at
 _open_cache: dict[tuple, list] = {}         # (home, pid, start) → rollouts observed at that check
 
 
-def is_interactive_command(command: str) -> bool:
+def is_interactive_command(command: str, paths=()) -> bool:
     """`ps` gives argv joined by spaces: a quoted prompt splits, but its first word is not a subcommand."""
-    parts = (command or "").split()
-    if not parts or not BINARY.search(parts[0]):
+    # Codex’s npm wrapper owns no session. Its native child is the interactive process.
+    if agent_process.interpreter_command(command):
+        return False
+    parts = agent_process.command_args(agents.CODEX, command, paths)
+    if parts is None:
         return False
     skip = False
-    for word in parts[1:]:
+    for word in parts:
         if skip:
             skip = False
             continue
@@ -59,8 +59,9 @@ def is_interactive_command(command: str) -> bool:
 
 def interactive_pids(table: dict) -> dict[int, str]:
     """pid → process start, for every interactive `codex` in the process table."""
+    paths = agent_process.configured_paths(agents.CODEX)
     return {pid: row[1] for pid, row in table.items()
-            if len(row) > 2 and is_interactive_command(row[2])}
+            if len(row) > 2 and is_interactive_command(row[2], paths)}
 
 
 def _inside(path: str, home: str) -> bool:
@@ -148,7 +149,7 @@ def main_rollout(paths: dict[str, bool], resume_id: str | None = None, home: str
     """Prefer an open human rollout. If only children are open, find their root on disk."""
     if not paths or any(not session_meta(p).get("subagent") for p in paths):
         return _open_head(paths, resume_id)
-    home = home or index.codex_home()
+    home = home or codex_rollouts.codex_home()
     opened = {thread_id(p): p for p in paths}
     for path in sorted(paths, key=lambda p: (paths[p], codex_rollouts.mtime(p)), reverse=True):
         head = _root_head(path, opened, home)
@@ -161,7 +162,7 @@ def find_rollout(session_id: str | None, home: str | None = None) -> str | None:
     """The selected human rollout, from Codex's own state or the latest write."""
     if not agents.valid_id(agents.CODEX, session_id):
         return None
-    home = home or index.codex_home()
+    home = home or codex_rollouts.codex_home()
     paths = all_rollouts(session_id, home)
     if not paths:
         return None
@@ -171,7 +172,7 @@ def find_rollout(session_id: str | None, home: str | None = None) -> str | None:
 
 def selected_rollout(session_id: str, home: str | None = None, table: dict | None = None) -> str | None:
     """A recently observed live writer takes priority for transcript views."""
-    home = home or index.codex_home()
+    home = home or codex_rollouts.codex_home()
     if table is not None:
         rollouts_for(table, home=home)
     now = time.monotonic()
@@ -182,14 +183,14 @@ def selected_rollout(session_id: str, home: str | None = None, table: dict | Non
 
 
 def all_rollouts(session_id: str, home: str | None = None) -> list[str]:
-    return codex_rollouts.all_rollouts(session_id, home or index.codex_home())
+    return codex_rollouts.all_rollouts(session_id, home or codex_rollouts.codex_home())
 
 
-def _resume_id(command: str) -> str | None:
+def _resume_id(command: str, paths=()) -> str | None:
     """Only an explicit resume id, never a UUID mentioned in a prompt or a fork's source."""
-    parts = (command or "").split()
+    parts = agent_process.command_args(agents.CODEX, command, paths) or []
     skip = False
-    for i, word in enumerate(parts[1:], 1):
+    for i, word in enumerate(parts):
         if skip:
             skip = False
         elif word.startswith("-"):
@@ -201,26 +202,26 @@ def _resume_id(command: str) -> str | None:
     return None
 
 
-def _from_argv(command: str, home: str) -> str | None:
-    return find_rollout(_resume_id(command), home)
+def _from_argv(command: str, home: str, paths=()) -> str | None:
+    return find_rollout(_resume_id(command, paths), home)
 
 
 def rollouts_for(table: dict, run=None, home: str | None = None, fresh: bool = False,
                  now: float | None = None, pending_cwds: dict[int, str] | None = None) -> dict[int, str]:
     """Map interactive Codex processes to rollouts and optionally collect cwd for pending cards."""
-    home = home or index.codex_home()
+    home = home or codex_rollouts.codex_home()
     now = time.monotonic() if now is None else now
     live = interactive_pids(table)
     keys = {pid: (home, pid, start) for pid, start in live.items()}
     stale = [pid for pid, key in keys.items()
              if fresh or key not in _map_cache or now - _map_cache[key][0] > MAP_TTL]
     if stale:
+        paths = agent_process.configured_paths(agents.CODEX)
         # A modern CLI delegates to a shared daemon. Its explicit resume id can be displayed
         # only while that exact file is open there; never choose the daemon's newest file.
         daemons = [pid for pid, row in table.items() if len(row) > 2
-                   and len(row[2].split()) > 1 and BINARY.search(row[2].split()[0])
-                   and row[2].split()[1] == "app-server"]
-        resume_ids = {pid: _resume_id(table[pid][2]) for pid in stale}
+                   and (agent_process.command_args(agents.CODEX, row[2], paths) or [])[:1] == ["app-server"]]
+        resume_ids = {pid: _resume_id(table[pid][2], paths) for pid in stale}
         candidates = daemons if any(resume_ids.values()) else []
         files = _process_files(stale + candidates, run)
         all_files, cwd = files if files is not None else ({}, {})
@@ -244,7 +245,7 @@ def rollouts_for(table: dict, run=None, home: str | None = None, fresh: bool = F
                 _map_cache[keys[pid]] = (now, path, cwd.get(pid), had_rollout)
                 _open_cache[keys[pid]] = list(opened) + ([path] if path in resumed and path not in opened else [])
             elif keys[pid] not in _map_cache:      # keep an older answer; retried next time
-                path = _from_argv(table[pid][2], home)
+                path = _from_argv(table[pid][2], home, paths)
                 _map_cache[keys[pid]] = (0.0, path, None, bool(path))
     for key in [k for k in _map_cache if k[0] == home and k not in keys.values()]:
         del _map_cache[key]                         # the process is gone
@@ -271,16 +272,15 @@ def _owns_rollouts(command: str, shared_daemon: bool) -> bool:
 
 
 def _is_shared_daemon(command: str) -> bool:
-    parts = command.split()
-    return len(parts) > 1 and bool(BINARY.search(parts[0])) and parts[1] == "app-server" \
-        and "--managed-daemon" in parts
+    parts = agent_process.command_args(agents.CODEX, command) or []
+    return parts[:1] == ["app-server"] and "--managed-daemon" in parts
 
 
 def subagent_rollouts(pid: int, table: dict, session_id: str, home: str | None = None) -> list[str]:
     """Subagent threads of this thread the process held open at its last check (rollouts_for).
     A subagent's own subagents count too: each names its parent, up to this thread."""
     row = table.get(pid)
-    paths = _open_cache.get((home or index.codex_home(), pid, row[1]), []) if row else []
+    paths = _open_cache.get((home or codex_rollouts.codex_home(), pid, row[1]), []) if row else []
     parents = {thread_id(p): session_meta(p).get("parent") for p in paths if session_meta(p).get("subagent")}
     sid = (session_id or "")
 
@@ -299,7 +299,7 @@ def subagents_on_disk(session_id: str, home: str | None = None, now: float | Non
     """Subagent rollouts of this thread started today or yesterday, whichever process writes them: a
     Codex started outside an Atlas tab runs its threads in the app-server daemon, not in the process
     the card follows, so the open files of that process do not show them."""
-    home = home or index.codex_home()
+    home = home or codex_rollouts.codex_home()
     now = time.time() if now is None else now
     paths = []
     for day in sorted({time.strftime("%Y/%m/%d", time.localtime(now - back)) for back in (0, 86400)}):
@@ -323,12 +323,12 @@ def owner_rollout(pid: int, session_id: str, table: dict, run=None, home: str | 
     """This exact process runs this thread now: checked with a fresh lsof."""
     if pid not in interactive_pids(table):
         return None
-    home = home or index.codex_home()
+    home = home or codex_rollouts.codex_home()
     files = _process_files([pid], run)
     if files is None:
         return None
     opened = _rollouts_in_home(files[0], home).get(pid, {})
-    path = main_rollout(opened, _resume_id(table[pid][2]), home)
+    path = main_rollout(opened, _resume_id(table[pid][2], agent_process.configured_paths(agents.CODEX)), home)
     return path if path and thread_id(path) == session_id else None
 
 
@@ -337,29 +337,31 @@ def owner(pid: int, session_id: str, table: dict, run=None, home: str | None = N
 
 
 def _codex_pids(table: dict) -> list[int]:
+    paths = agent_process.configured_paths(agents.CODEX)
     return [pid for pid, row in table.items() if len(row) > 2
-            and (words := row[2].split()) and BINARY.search(words[0])]
+            and agent_process.command_args(agents.CODEX, row[2], paths) is not None]
 
 
 def running(session_id: str, table: dict, run=None, home: str | None = None) -> bool:
     """Guard file mutations using every open rollout, including those held by a daemon."""
-    home = home or index.codex_home()
+    home = home or codex_rollouts.codex_home()
     files = _process_files(_codex_pids(table), run)
     if files is None:
         return True             # a failed inspection cannot establish that deletion is safe
     return _held(session_id, _rollouts_in_home(files[0], home).values(), home)
 
 
-def move_owner(pid: int, session_id: str, table: dict, run=None) -> tuple[str | None, bool]:
+def move_owner(pid: int, session_id: str, table: dict, run=None, home=None) -> tuple[str | None, bool]:
     """Read the current owner and all other holders from the same lsof snapshot."""
     if pid not in interactive_pids(table):
         return None, False
-    home = index.codex_home()
+    home = home or codex_rollouts.codex_home()
     files = _process_files(_codex_pids(table), run)
     if files is None:
         return None, False
     opened = _rollouts_in_home(files[0], home)
-    path = main_rollout(opened.pop(pid, {}), _resume_id(table[pid][2]), home)
+    resume_id = _resume_id(table[pid][2], agent_process.configured_paths(agents.CODEX))
+    path = main_rollout(opened.pop(pid, {}), resume_id, home)
     if path and thread_id(path) == session_id:
         return path, _held(session_id, opened.values(), home)
     return None, False

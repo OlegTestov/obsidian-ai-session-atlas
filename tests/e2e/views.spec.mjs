@@ -57,7 +57,9 @@ test("subscription limits fit in the header on every view", async ({ page, open,
     { key: "five_hour", label: "5 hours", used_percentage: first, resets_at: reset },
     { key: "seven_day", label: "week", used_percentage: week },
   ] });
-  const data = { limits: limits(78, 3), codex_limits: limits(42, 100) };
+  const claude = limits(78, 3);
+  const codex = limits(42, 100);
+  const data = { limits: claude, codex_limits: codex, limits_by_agent: { claude, codex } };
   const active = { ...await api("/api/active", lang), ...data };
   await page.route("**/api/active?*", route => route.fulfill({ json: active }));
   await page.route("**/api/limits", route => route.fulfill({ json: data }));

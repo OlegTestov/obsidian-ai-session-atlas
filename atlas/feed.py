@@ -1,6 +1,6 @@
 """Session turns for paged conversations and step views.
 
-A turn starts with your message (see `active.is_message`). Tool calls collapse into short
+A turn starts with your message (see `claude_tail.is_message`). Tool calls collapse into short
 lines: "edited 3 files", "commands: 2". The transcript tail is read with a growing window
 until it holds enough turns; a prompt outside that window may have a continued turn in the tail.
 """
@@ -11,7 +11,7 @@ import json
 import os
 from collections import OrderedDict, deque
 
-from . import active, agents, codex_feed, codex_parse, codex_rollouts, feed_seek, prompt_queue, steps as stepmod
+from . import agents, cards, claude_tail, codex_feed, codex_parse, codex_rollouts, feed_seek, prompt_queue, steps
 from .messages import msg, plural as nplural
 
 DEFAULT_TURNS = 8
@@ -103,7 +103,7 @@ def summarize(calls: list[tuple[str, dict]]) -> list[dict]:
 
 def _prompt(rec: dict):
     content = (rec.get("message") or {}).get("content")
-    return active.prompt_text(content), active._images_in(content)
+    return claude_tail.prompt_text(content), claude_tail._images_in(content)
 
 
 def _prompt_stamp(rec: dict, prompt: str) -> str:
@@ -119,7 +119,7 @@ def _new_turn(rec: dict, full_text: bool) -> dict:
             "prompt_len": len(prompt),
             "prompt_at": rec.get("timestamp"), "images": images,
             "calls": [], "reply": None, "reply_at": None, "interrupted": False,
-            "collector": stepmod.Collector()}
+            "collector": steps.Collector()}
 
 
 class Conversation:
@@ -138,7 +138,7 @@ class Conversation:
         return message
 
     def assistant(self, text, at, calls):
-        self.reply = self.add({"kind": "assistant", "at": at, "text": active.markdown_tail(text, REPLY_CHARS),
+        self.reply = self.add({"kind": "assistant", "at": at, "text": cards.markdown_tail(text, REPLY_CHARS),
                                "text_len": len(text)}, calls)
 
     def user(self, rec, calls):
@@ -177,7 +177,7 @@ def build(records, with_events: bool = False, *, full_text: bool = False, contin
         rec = delivered or rec
         kind = rec.get("type")
         mid_turn = False
-        if kind == "user" and active.is_message(rec):
+        if kind == "user" and claude_tail.is_message(rec):
             mid_turn = bool(rec.get("mid_turn"))
             if not mid_turn or (with_events and delivered is None):
                 turns.append(_new_turn(rec, full_text))
@@ -186,7 +186,7 @@ def build(records, with_events: bool = False, *, full_text: bool = False, contin
             turns.append({"id": CONTINUED_ID, "continued": True, "prompt": None, "prompt_len": 0,
                           "prompt_at": None, "started_at": rec.get("timestamp"), "images": 0,
                           "calls": [], "reply": None, "reply_at": None, "interrupted": False,
-                          "collector": stepmod.Collector()})
+                          "collector": steps.Collector()})
         if not turns:
             continue
         turn = turns[-1]
@@ -199,7 +199,7 @@ def build(records, with_events: bool = False, *, full_text: bool = False, contin
         if kind == "goal_continuation" and turn.get("continued"):
             turn["goal"] = True
         content = (rec.get("message") or {}).get("content")
-        if kind == "user" and active._text_of(content).startswith(active.INTERRUPTED):
+        if kind == "user" and claude_tail._text_of(content).startswith(claude_tail.INTERRUPTED):
             turn["interrupted"] = True
         if kind == "user" and isinstance(content, list) and not rec.get("isSidechain"):
             turn["collector"].result(rec, content)
@@ -232,7 +232,7 @@ def build(records, with_events: bool = False, *, full_text: bool = False, contin
             conversation.finish(turn, calls)
         turn["reply_len"] = len(reply)
         if reply and not full_text:
-            turn["reply"] = active.markdown_tail(reply, REPLY_CHARS)
+            turn["reply"] = cards.markdown_tail(reply, REPLY_CHARS)
     return turns
 
 
@@ -247,7 +247,7 @@ def _agent_activity(rec: dict) -> bool:
     )
 
 
-def _window(path: str, size: int, window: int, agent: str = agents.CLAUDE, *,
+def _window(path: str, size: int, window: int, agent: str, *,
             with_events=False, first_prompt=None) -> list[dict]:
     start = max(0, size - window)
     with open(path, "rb") as fh:
@@ -259,10 +259,8 @@ def _window(path: str, size: int, window: int, agent: str = agents.CLAUDE, *,
         if cut and lines:
             start += len(lines[0]) + 1
             lines = lines[1:]
-        if agent == agents.CODEX:
-            # A partial window can start after Codex has already accepted the task's first prompt.
-            prior = (lambda: feed_seek.inside_codex_task(fh, start)) if start and not with_events else None
-            return codex_feed.records(lines, prior, first_prompt=first_prompt)
+        if agents.supports(agent, "feed_records"):
+            return agents.operation(agent, "feed_records")(fh, lines, start, with_events, first_prompt)
     out = []
     for raw in lines:
         try:
@@ -313,9 +311,9 @@ def _continued_turns(path, records, agent, snapshot, prompt, gap, with_events, f
     tail[0]["id"] = f"{CONTINUED_ID}:{snapshot}"
     if gap:
         tail[0]["gap_before"] = True
-    if agent == agents.CODEX and prompt is not None and not tail[0].get("goal"):
+    if prompt is not None and not tail[0].get("goal") and agents.supports(agent, "feed_goal"):
         with open(path, "rb") as fh:
-            if feed_seek.has_goal(fh, prompt.end, snapshot):
+            if agents.operation(agent, "feed_goal")(fh, prompt.end, snapshot):
                 tail[0]["goal"] = True
     return tail
 
@@ -358,15 +356,14 @@ def _continued_page(path, agent, lineage, size, turns, groups, with_events, full
 def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = False,
               before: str | None = None, since: str | None = None,
               before_id: str | None = None, since_id: str | None = None, *,
-              agent: str | None = None, full_text: bool = False, history: str | None = None) -> dict:
+              agent: str, full_text: bool = False, history: str | None = None) -> dict:
     """A page of the feed. before/before_id: turns earlier than that time/turn (scrolling up); since/since_id:
     the turns from that time/turn on, inclusive, because a live turn keeps growing (the open feed's live end).
     Keyed by turn id or time, not by index from the end: a live session's end keeps growing, so indexes
     would shift. An id works for turns without a time; one that is gone answers `reset` with the last page.
     A stale Codex history token answers `history_changed` with the last page, even if its cursor survives.
     A continuation cursor reads the prompt page that preceded the displayed activity."""
-    agent = agents.transcript_agent(path) if agent is None else agent
-    agent = agents.require(agent, (agents.CLAUDE, agents.CODEX), "conversation feed")
+    agents.require_op(agent, "feed_page")
     if not path:
         return {"turns": [], "has_more": False}
     turns = max(1, min(MAX_TURNS, int(turns)))
@@ -375,7 +372,7 @@ def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = 
     except OSError:
         return {"turns": [], "has_more": False}
     size = stat.st_size
-    lineage = codex_rollouts.lineage(path) if agent == agents.CODEX else []
+    lineage = agents.operation(agent, "feed_lineage")(path) if agents.supports(agent, "feed_lineage") else []
     history_state = _codex_history(lineage, stat, history) if lineage else {}
     if history_state.get("history_changed"):
         before = before_id = since = since_id = None

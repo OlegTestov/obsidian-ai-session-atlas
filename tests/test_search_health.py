@@ -11,7 +11,7 @@ from urllib.request import urlopen
 
 import pytest
 
-from atlas import cli, db, index, search_health, search_rows, server, store
+from atlas import catchup, cli, db, index, search_health, search_rows, server, store
 from tests.conftest import assistant_tool, user_text
 
 MARKER = "privatejournalmarker"
@@ -23,7 +23,7 @@ def _journal(home):
 
 
 def _index(conn, env):
-    return index.index_all(conn, root=str(env["projects"]))
+    return index.index_all(conn, roots={"claude": str(env["projects"])})
 
 
 def test_healthy_clone_replays_wal_without_holding_live_writer_lock(atlas_env, write_session, monkeypatch):
@@ -213,10 +213,10 @@ def test_maybe_start_checks_only_when_idle_and_due(monkeypatch):
         return {"result": "ok"}
 
     monkeypatch.setattr(search_health, "check", check)
-    monkeypatch.setattr(server, "_catchup_proc", SimpleNamespace(is_alive=lambda: True))
+    monkeypatch.setattr(catchup, "_catchup_proc", SimpleNamespace(is_alive=lambda: True))
     search_health.maybe_start()
     assert threads == []
-    monkeypatch.setattr(server, "_catchup_proc", None)
+    monkeypatch.setattr(catchup, "_catchup_proc", None)
     search_health.maybe_start()
     monkeypatch.setattr(search_health, "_probe_after", 0)
     search_health.maybe_start()
@@ -233,11 +233,11 @@ def test_maybe_start_checks_only_when_idle_and_due(monkeypatch):
 def test_catch_up_offers_a_check_only_when_pass_is_idle(monkeypatch):
     calls = []
     monkeypatch.setattr(search_health, "maybe_start", lambda: calls.append(True))
-    monkeypatch.setattr(server, "_catchup_at", server.time.monotonic())
-    monkeypatch.setattr(server, "_catchup_proc", SimpleNamespace(is_alive=lambda: True))
-    assert server.catch_up(wait=False) is True and calls == []
-    monkeypatch.setattr(server, "_catchup_proc", None)
-    assert server.catch_up(wait=False) is False and calls == [True]
+    monkeypatch.setattr(catchup, "_catchup_at", server.time.monotonic())
+    monkeypatch.setattr(catchup, "_catchup_proc", SimpleNamespace(is_alive=lambda: True))
+    assert catchup.catch_up(wait=False) is True and calls == []
+    monkeypatch.setattr(catchup, "_catchup_proc", None)
+    assert catchup.catch_up(wait=False) is False and calls == [True]
 
 
 def test_committed_snapshot_tail_and_purge_journal(atlas_env, write_session):
@@ -298,7 +298,7 @@ def test_journal_rotation_and_io_errors(atlas_env, monkeypatch):
 
 
 def test_index_status_reports_search_health(live_server, monkeypatch):
-    monkeypatch.setattr(server, "catch_up", lambda **kwargs: False)
+    monkeypatch.setattr(catchup, "catch_up", lambda **kwargs: False)
     db.connect().close()
     checked = search_health.check()
     base, _ = live_server

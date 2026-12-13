@@ -1,9 +1,8 @@
 // Restore after an Obsidian restart, which ends every process in terminal tabs. The plugin remembers
 // which sessions were open in its tabs and, after start, offers to bring back those that are not
 // alive. A session closed while Obsidian was running drops off the list by itself.
-import { HOST_SOURCE } from "./constants";
-import { restoreAgent } from "./agents";
-import { validId } from "./agent-registry";
+import { AGENT_VIEW_TYPE, HOST_SOURCE, VIEW_TYPE } from "./constants";
+import { canRestoreTerminal, getAgentAdapter, validId } from "./agent-registry";
 
 const RESTORE_MAX_AGE_MS = 3 * 24 * 3600 * 1000;
 const RESTORE_REFRESH_MS = 3600 * 1000;
@@ -13,28 +12,41 @@ const RESTORE_REFRESH_MS = 3600 * 1000;
 const RESTORE_GRACE_MS = 20000;
 
 const freshRestore = (row, now) => now - (row.at || 0) < RESTORE_MAX_AGE_MS;
-const restoreKey = row => `${row.agent ?? "claude"}:${row.session_id}`;
+const restoreKey = row => `${row.agent}:${row.session_id}`;
+const restoreRows = rows => Array.isArray(rows)
+  ? rows.filter(row => row && typeof row === "object").map(row => ({ ...row, agent: row.agent ?? "claude" }))
+  : [];
 
 class RestoreMethods {
+  saveAtlasLayoutOnQuit(tasks) {
+    const { workspace } = this.app;
+    if (!workspace.getLeavesOfType(AGENT_VIEW_TYPE).length && !workspace.getLeavesOfType(VIEW_TYPE).length) return;
+    tasks.add(async () => {
+      try { await workspace.requestSaveLayout().run(); }
+      catch (error) { console.error("AI Session Atlas: could not save workspace on quit", error); }
+    });
+  }
+
   /** Before the first poll: what was open last time are candidates until it is clear which are alive. */
   initRestore() {
-    this.restorable = Array.isArray(this.settings && this.settings.openSessions)
-      ? this.settings.openSessions.filter(row => restoreAgent(row.agent ?? "claude")) : [];
+    this.restorable = restoreRows(this.settings?.openSessions).filter(row => canRestoreTerminal(row.agent));
     this.restorePending = new Set(this.restorable.filter(row =>
-      row.agent === "codex" && validId("codex", row.session_id)));
+      getAgentAdapter(row.agent)?.restoreCandidate && validId(row.agent, row.session_id)));
     this.restoreChecked = false;
   }
 
   /** Every poll: live candidates are dropped, sessions open in tabs are remembered. */
-  async trackOpenSessions(sessions, now = Date.now()) {
+  async trackOpenSessions(sessions, now = Date.now(), pollHealth = {}) {
     const alive = new Set(sessions.map(restoreKey));
-    this.restorable = (this.restorable || []).filter(x => !alive.has(restoreKey(x)) && freshRestore(x, now));
-    if (this.restorePending?.size) await this.resolveRestoreCandidates(alive);
+    this.restorable = (this.restorable || []).filter(x => pollHealth[x.agent] === false
+      || (!alive.has(restoreKey(x)) && freshRestore(x, now)));
+    if (this.restorePending?.size) await this.resolveRestoreCandidates(alive, pollHealth);
     this.restoreChecked = true;
-    const open = [];
+    const saved = (this.settings && this.settings.openSessions) || [];
+    const open = restoreRows(saved).filter(row => pollHealth[row.agent] === false);
     for (const s of sessions) {
-      const agent = s.agent ?? "claude";
-      if (!restoreAgent(agent)) continue;
+      const { agent } = s;
+      if (s.stale || !agent || !canRestoreTerminal(agent)) continue;
       // A process held without a tab (the plugin was toggled) is still ours: an Obsidian restart
       // would end it, and it must be offered back like an open tab.
       if ((await this.tabForSession(s)) || this.heldForSession(s)) {
@@ -42,8 +54,7 @@ class RestoreMethods {
                     agent });
       }
     }
-    const saved = (this.settings && this.settings.openSessions) || [];
-    const previous = new Map(saved.map(row => [restoreKey(row), row]));
+    const previous = new Map(restoreRows(saved).map(row => [restoreKey(row), row]));
     let changed = open.length !== saved.length;
     // Refresh a tab's saved timestamp at most once per hour, even when other tabs open or close.
     for (const row of open) {
@@ -57,14 +68,19 @@ class RestoreMethods {
     }
   }
 
-  async resolveRestoreCandidates(alive) {
+  async resolveRestoreCandidates(alive, pollHealth = {}) {
     const pending = this.restorePending;
-    const rows = this.restorable.filter(row => pending.has(row));
+    const rows = this.restorable.filter(row => pending.has(row) && pollHealth[row.agent] !== false);
     const answers = new Map(await Promise.all(rows.map(async row =>
-      [row, await this.fetchAtlasJson("/api/restore/codex/" + encodeURIComponent(row.session_id))])));
+      [row, await this.fetchAtlasJson("/api/session/restore-candidate?" + new URLSearchParams({ kind: row.agent, session_id: row.session_id }))])));
     const candidates = new Map();
     this.restorePending = new Set();
     for (const row of this.restorable) {
+      if (pollHealth[row.agent] === false) {
+        candidates.set(restoreKey(row), row);
+        if (pending.has(row)) this.restorePending.add(row);
+        continue;
+      }
       const result = answers.get(row);
       let candidate = row;
       if (result) {
@@ -90,8 +106,7 @@ class RestoreMethods {
       type: "restorable",
       ready: !!this.restoreChecked && Date.now() - (this.loadedAt || 0) >= RESTORE_GRACE_MS,
       sessions: (this.restorable || []).filter(row => freshRestore(row, Date.now()) && !this.restorePending?.has(row))
-        .map(({ session_id, title, at, agent }) =>
-        ({ session_id, title, at, agent: agent ?? "claude" })),
+        .map(({ session_id, title, at, agent }) => ({ session_id, title, at, agent })),
     }, this.atlasOrigin());
   }
 

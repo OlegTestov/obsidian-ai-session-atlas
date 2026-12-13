@@ -18,20 +18,28 @@ const RESERVED = new Set([8787, 8788]);      // the real catalog and the dev ins
 // own argv[0] and keep ambient Codex processes out of the fixture server's process table.
 const FIXTURE_SERVER = `
 import sys
-from atlas import active, cli, codex_procs
+from atlas import cli, codex_procs
+try:
+    from atlas import live_processes
+except ImportError:  # Running the reference recorder against the pinned base.
+    from atlas import active as live_processes
 
 fixture_codex = sys.argv.pop(1)
-process_table = active.process_table
+fixture_shells = set(map(int, sys.argv.pop(1).split(",")))
+process_table = live_processes.process_table
 
 def fixture_process_table():
     table = {}
     for pid, row in process_table().items():
         command = row[2].split(None, 1)
-        if not command or command[0] == fixture_codex or not codex_procs.BINARY.search(command[0]):
-            table[pid] = row
+        native = getattr(codex_procs, "BINARY", None)
+        is_codex = bool(command and (native.search(command[0]) if native else
+                                    codex_procs.is_interactive_command(row[2])))
+        if not command or command[0] == fixture_codex or not is_codex:
+            table[pid] = (1, *row[1:]) if pid in fixture_shells else row
     return table
 
-active.process_table = fixture_process_table
+live_processes.process_table = fixture_process_table
 raise SystemExit(cli.main())
 `;
 // argv: Codex home, thread id, goal, queued text. Schemas as codex-cli 0.167 creates them.
@@ -186,7 +194,8 @@ export default async function globalSetup() {
   };
 
   try {
-    const corpus = writeCorpus(root, PYTHON);
+    const now = Date.now();
+    const corpus = writeCorpus(root, PYTHON, now);
     const codexStandIn = writeCodexStandIn(root);
     const env = {
       ...process.env,
@@ -223,7 +232,8 @@ export default async function globalSetup() {
 
     const port = await freePort();
     const log = fs.openSync(path.join(root, "server.log"), "a");
-    const server = spawn(PYTHON, ["-c", FIXTURE_SERVER, codexProcess, "serve", "--port", String(port)],
+    const server = spawn(PYTHON, ["-c", FIXTURE_SERVER, codexProcess, [claudeProc.shell, codexProc.shell].join(","),
+                                  "serve", "--port", String(port)],
                          { cwd: app, env: { ...env, PYTHONPATH: app }, stdio: ["ignore", log, log], detached: true });
     cleanup.push(() => process.kill(-server.pid, "SIGTERM"));
     const base = `http://127.0.0.1:${port}`;
@@ -247,7 +257,7 @@ export default async function globalSetup() {
       return live.codex_limits && live.codex_limits.source === "live";
     }, "Codex limits read from the stand-in app server", 15000);
 
-    const state = { base, port, root, corpus, ids: IDS, codexProcess, pids: { claude: claudeProc, codex: codexProc },
+    const state = { base, port, root, corpus, now, ids: IDS, codexProcess, pids: { claude: claudeProc, codex: codexProc },
                     codexStandInLog: codexStandIn.log };
     fs.writeFileSync(path.join(root, "state.json"), JSON.stringify(state));
     process.env.E2E_STATE = path.join(root, "state.json");

@@ -1,8 +1,6 @@
-import { Notice, Setting, setIcon } from "obsidian";
+import { Notice, Setting } from "obsidian";
 import * as childProcess from "child_process";
-import { once } from "events";
 import { agentKinds, getAgent } from "./agent-registry";
-import { AGENT_ICONS } from "./agent-icons";
 import { automatic, definition, group, pluginText } from "./settings-fields";
 
 const MIN_MACOS = 12;
@@ -11,24 +9,27 @@ function installClt() {
   childProcess.spawn("/usr/bin/xcode-select", ["--install"], { detached: true, stdio: "ignore" }).unref();
 }
 
-async function restartCatalog(plugin) {
-  const server = plugin.serverProcess;
-  // Wait for the server we own to release its port before ensureServer probes it.
-  const controller = new AbortController();
-  try {
-    const exited = server && once(server, "exit", { signal: controller.signal });
-    await Promise.all([exited, Promise.resolve().then(() => plugin.stopServer())]);
-    await plugin.ensureServer();
-  } catch (error) {
-    new Notice(plugin.t("setup.restartFailed", { error: error?.message ?? String(error) }));
-  } finally {
-    controller.abort();
-  }
+function restartCatalog(plugin) {
+  return plugin.restartingCatalog ??= (async () => {
+    try {
+      await plugin.startingServer;
+      if (plugin.serverProcess) {
+        const error = await plugin.stopServer();
+        if (error) throw error;
+      }
+      return await plugin.ensureServer();
+    } catch (error) {
+      new Notice(plugin.t("setup.restartFailed", { error: error?.message ?? String(error) }));
+      return false;
+    } finally {
+      plugin.restartingCatalog = null;
+    }
+  })();
 }
 
-async function rescanCatalog(plugin) {
+async function rescanCatalog(plugin, kind) {
   new Notice(plugin.t("setup.reindexStarted"));
-  const res = await plugin.atlasRequest("POST", "/api/reindex", {}, 30 * 60 * 1000);
+  const res = await plugin.atlasRequest("POST", "/api/reindex", kind ? { agent: kind } : {}, 30 * 60 * 1000);
   new Notice(plugin.t(res.status === 200 ? "setup.reindexDone" : "setup.reindexFailed"));
 }
 
@@ -45,21 +46,6 @@ function catalogDetail(plugin, info) {
 
 function reportEnvironmentError(error) {
   console.error("AI Session Atlas: environment checks failed", error);
-}
-
-function openCodeStatus(state, found) {
-  if (state === "v1") return "setup.opencodeV1";
-  if (state === "unsupported") return "setup.opencodeUnsupported";
-  return found || state === "v2" ? "setup.found" : "setup.notFoundOptional";
-}
-
-function openCodeDetail(t, info, found) {
-  const state = info?.opencode?.state;
-  const base = t(openCodeStatus(state, found));
-  const service = info?.opencode_service;
-  if (state === "v1" || state === "unsupported" || !service?.message) return base;
-  const version = service.version ? ` · ${service.version}` : "";
-  return service.message + version;
 }
 
 function renderStatus(tab, container, inspect, readIndex) {
@@ -92,13 +78,12 @@ function renderStatus(tab, container, inspect, readIndex) {
   });
   const checks = box.createDiv();
   let timer;
-  let index, openCodeRow, openCodeFound;
+  let index;
   let renderId = 0;
   const updateIndex = info => {
     index = info;
     catalog.setDesc(catalogDetail(plugin, info));
     rescan.setDisabled(!!info?.indexing);
-    openCodeRow?.setDesc(openCodeDetail(t, info, openCodeFound));
   };
   const pollIndex = id => {
     timer = view.setTimeout(async () => {
@@ -114,6 +99,19 @@ function renderStatus(tab, container, inspect, readIndex) {
       }
     }, index?.indexing ? 1500 : 30000);
   };
+  const showProblem = () => {
+    const reason = (plugin.serverProblemShort || plugin.serverProblem || "").trim().split("\n", 1)[0];
+    catalog.setDesc(reason ? `${t("setup.serverDown")} · ${reason}` : t("setup.serverDown"));
+  };
+  const pollHealth = id => {
+    timer = view.setTimeout(async () => {
+      if (id !== renderId || !box.isConnected) return;
+      const health = await plugin.healthInfo().catch(() => null);
+      if (id !== renderId || !box.isConnected) return;
+      if (health?.app === "session-atlas") await refresh(health).catch(reportEnvironmentError);
+      else { showProblem(); pollHealth(id); }
+    }, 2500);
+  };
   rescan.onClick(async () => {
     view.clearTimeout(timer);
     const id = ++renderId;
@@ -123,18 +121,24 @@ function renderStatus(tab, container, inspect, readIndex) {
     if (id === renderId && box.isConnected) await refresh();
   });
 
-  async function refresh() {
+  async function refresh(health) {
     const id = ++renderId;
-    const { macos, python, clt, shell, up } = await inspect();
+    await plugin.restartingCatalog;
+    if (id !== renderId || !box.isConnected) return;
+    const { macos, python, clt, up } = await inspect(health);
     const info = up ? await readIndex() : null;
     if (id !== renderId || !box.isConnected) return;
     checks.empty();
     const row = (name, detail) => new Setting(checks).setName(name).setDesc(detail);
+    if (agentKinds.every(kind => {
+      const result = tab.agentStates.get(kind)?.result;
+      return result && !result.path && !result.error;
+    })) row(t("agentSettings.noAgents", { agents: agentKinds.map(kind => getAgent(kind).label).join(", ") }));
     index = info;
     if (info) pollIndex(id);
     if (!up) {
-      const reason = (plugin.serverProblemShort || plugin.serverProblem || "").trim().split("\n", 1)[0];
-      catalog.setDesc(reason ? `${t("setup.serverDown")} · ${reason}` : t("setup.serverDown"));
+      pollHealth(id);
+      showProblem();
     } else {
       catalog.setDesc(catalogDetail(plugin, info));
     }
@@ -142,22 +146,6 @@ function renderStatus(tab, container, inspect, readIndex) {
     rescan.setDisabled(!info || !!info.indexing);
     restart.buttonEl.hidden = !!info;
     restart.setDisabled(false);
-    if (agentKinds.some(kind => shell[kind])) {
-      for (const kind of agentKinds.filter(kind => kind !== "opencode")) {
-        const detail = shell[kind] ? "setup.found" : kind === "claude" ? "setup.claudeMissing" : "setup.notFoundOptional";
-        row(getAgent(kind).label, t(detail));
-      }
-    } else {
-      row(t("setup.noAgents"), "");
-    }
-    openCodeFound = !!shell.opencode;
-    openCodeRow = row(getAgent("opencode").label, openCodeDetail(t, info, openCodeFound));
-    if (openCodeRow.nameEl?.createSpan) {
-      const icon = openCodeRow.nameEl.createSpan({ cls: "sa-opencode-mark" });
-      icon.setAttribute("aria-hidden", "true");
-      setIcon(icon, AGENT_ICONS.opencode);
-      openCodeRow.nameEl.prepend(icon);
-    }
     if (macos && Number(macos.split(".")[0]) < MIN_MACOS) {
       row("macOS", t("setup.macosOld", { version: macos, min: MIN_MACOS }));
     }
@@ -175,11 +163,11 @@ function statusDefinitions(tab) {
   const { plugin } = tab;
   const t = key => plugin.t(key);
   let pending;
-  const inspect = () => {
+  const inspect = health => {
     pending ||= Promise.all([
-      plugin.macosVersion(), plugin.findPython(), plugin.commandLineToolsInstalled(), plugin.shellProbe(), plugin.healthInfo(),
-    ]).then(([macos, python, clt, shell, health]) => ({
-      macos, python, clt, shell, up: health?.app === "session-atlas",
+      plugin.macosVersion(), plugin.findPython(), plugin.commandLineToolsInstalled(), health ?? plugin.healthInfo(),
+    ]).then(([macos, python, clt, current]) => ({
+      macos, python, clt, up: current?.app === "session-atlas",
     })).finally(() => { pending = null; });
     return pending;
   };
@@ -199,14 +187,14 @@ function statusDefinitions(tab) {
     return () => indexListeners.delete(update);
   };
 
-  const status = { ...group(tab, "setup.heading", [{
+  const status = {
     ...definition(tab, "setup.index", null, setting => {
       setting.settingEl.empty();
       setting.settingEl.addClass("session-atlas-status-section");
       return renderStatus(tab, setting.settingEl, inspect, readIndex);
     }),
     aliases: [...agentKinds.map(kind => getAgent(kind).label), ...["setup.open", "setup.reindex", "setup.restartCatalog"].map(t)],
-  }]), cls: "session-atlas-status-group" };
+  };
 
   const readOnly = (name, detail, controls) => definition(tab, name, null, setting => {
     let active = true;
@@ -231,10 +219,6 @@ function statusDefinitions(tab) {
     pluginText(tab, "pythonPath", "adv.python", {
       placeholder: automatic(tab), normalize: value => value.trim(),
     }, () => plugin.writeMailArgs?.()),
-    ...agentKinds.map(kind => ({
-      ...readOnly("setup.agentPath", ({ shell }) => shell[kind] || t("setup.unknown")),
-      name: plugin.t("setup.agentPath", { agent: getAgent(kind).label }),
-    })),
     readOnly("setup.address", () => plugin.atlasOrigin(), (setting, { up }) => {
       setting.addButton(button => button.setButtonText(t("setup.restart")).onClick(async () => {
         button.setDisabled(true);
@@ -251,4 +235,4 @@ function statusDefinitions(tab) {
   return { status, diagnostics, watchIndex };
 }
 
-export { statusDefinitions };
+export { restartCatalog, rescanCatalog, statusDefinitions };

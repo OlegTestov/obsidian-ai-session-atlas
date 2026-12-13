@@ -592,17 +592,6 @@ def _trim_quote(text: str, limit: int = QUOTE_LIMIT) -> str:
     return head.rstrip() + " …"
 
 
-def _opencode_turns(conn, session_id, limit, *, reverse=False):
-    direction = "DESC" if reverse else "ASC"
-    mapped = not search_rows.pending(conn)
-    source = ("fts_rows r JOIN fts ON fts.rowid=r.row_id AND r.index_name='fts'" if mapped else "fts")
-    key = "r.session_id" if mapped else "fts.session_id"
-    turn = "r.turn" if mapped else "fts.turn"
-    return conn.execute(
-        f"SELECT fts.user_text, fts.assistant_text FROM {source} "
-        f"WHERE {key}=? AND {turn}>0 ORDER BY {turn} {direction} LIMIT ?", (session_id, limit))
-
-
 def local_state(conn: sqlite3.Connection, session_id: str) -> dict | None:
     """The "where we left off" block, built from the transcript without any model call.
 
@@ -613,12 +602,10 @@ def local_state(conn: sqlite3.Connection, session_id: str) -> dict | None:
         "WHERE session_id=?", (session_id,)).fetchone()
     if row is None:
         return None
-    if row["agent"] == agents_mod.OPENCODE:
-        detail = conn.execute("SELECT last_answer FROM opencode_details WHERE session_id=?", (session_id,)).fetchone()
-        recent = detail["last_answer"] if detail else ""
-        files = conn.execute("SELECT COUNT(*) FROM session_files WHERE session_id=?", (session_id,)).fetchone()[0]
-        return {"last_prompt": _trim_quote(row["last_prompt"]), "last_answer": " ".join(recent.split())[:600],
-                "cwd": row["cwd_last"], "branch": None, "files": files}
+    if agents_mod.supports(row["agent"], "local_state"):
+        detail = agents_mod.operation(row["agent"], "local_state")(conn, session_id)
+        return {"last_prompt": _trim_quote(row["last_prompt"]), "last_answer": detail["last_answer"],
+                "cwd": row["cwd_last"], **detail}
     facts = agents_mod.parse_session(row["source_path"], session_id, row["agent"])
     tail = facts.assistant_text[-1] if facts.assistant_text else ""
     summary = facts.summaries[-1] if facts.summaries else None
@@ -646,6 +633,6 @@ def load_prompts(conn: sqlite3.Connection, session_id: str, limit: int = 40) -> 
     ).fetchone()
     if row is None:
         return []
-    if row["agent"] == agents_mod.OPENCODE:
-        return [r["user_text"] for r in _opencode_turns(conn, session_id, -1) if r["user_text"]][:limit]
+    if agents_mod.supports(row["agent"], "load_prompts"):
+        return agents_mod.operation(row["agent"], "load_prompts")(conn, session_id, limit)
     return agents_mod.parse_session(row["source_path"], session_id, row["agent"]).user_text[:limit]

@@ -4,11 +4,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import sqlite3
 import time
 
 from . import agent_opencode, agents, opencode_service as service, opencode_tabs, search_rows
+from .launch_argv import Launch, copy_command, response
 from .messages import msg
 
 TOKEN = re.compile(r"[A-Za-z0-9_-]{16,80}")
@@ -20,19 +20,15 @@ def _valid(sid):
 
 
 def command(cwd, sid=None, first_prompt=""):
-    args = ["opencode", cwd]
-    if sid:
-        args += ["--session", sid]
-    if first_prompt:
-        args += ["--prompt", first_prompt]
-    return "cd " + shlex.quote(cwd) + " && " + shlex.join(args)
+    return copy_command(Launch(agents.OPENCODE, "resume" if sid else "new", cwd, sid, prompt=first_prompt))
 
 
 def resume(sid):
     cwd = opencode_tabs.checked_directory(sid)
     if not os.path.isdir(cwd):
         raise service.ServiceError("session_missing")
-    return {"agent": agents.OPENCODE, "cwd": cwd, "session_id": sid, "command": command(cwd, sid)}
+    return {"agent": agents.OPENCODE, "cwd": cwd, "session_id": sid,
+            **response(Launch(agents.OPENCODE, "resume", cwd, sid))}
 
 
 def _client():
@@ -61,7 +57,10 @@ def _patch(sid, body, verify):
         raise service.ServiceError("request_failed")
 
 
-def rename(conn, sid, title):
+def rename(conn, sid, title, *, write_to_transcript=True):
+    from .actions import MAX_TITLE
+
+    title = " ".join(title.split())[:MAX_TITLE] if isinstance(title, str) else ""
     if not title:
         raise ValueError(msg("rename.empty"))
     with opencode_tabs.action_lock():
@@ -110,6 +109,21 @@ def _block_reason(client, ids):
     if ids & client.data("session/active").keys():
         return "running"
     return _tab_block_reason(ids)
+
+
+def catalog_delete_preview(conn, sid, *, agent, passive=False):
+    agents.resolve_session(conn, sid, agent)
+    if not passive:
+        return delete_preview(sid)
+    try:
+        return delete_eligibility(sid)
+    except service.ServiceError as exc:
+        return {"disabled_reason": None if exc.state == "stopped" else str(exc)}
+
+
+def catalog_delete(conn, sid, *, agent, children=None, generation=None):
+    agents.resolve_session(conn, sid, agent)
+    return delete(sid, children, generation=generation)
 
 
 def delete_eligibility(sid):

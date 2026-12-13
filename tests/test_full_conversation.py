@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from atlas import active, cli, db, feed, feed_seek, index, opencode_feed, prompt_queue, search, store
+from atlas import claude_tail, cli, db, feed, feed_seek, index, opencode_feed, prompt_queue, search, store
 from tests.conftest import assistant_text, assistant_tool, cx, cx_agent, cx_exec, cx_meta, cx_user, rec, user_text
 from tests.test_prompt_queue import op
 
@@ -44,7 +44,7 @@ def test_claude_conversation_interleaves_blocks_steps_and_real_human_input(write
         queued("Synthetic", human=False),
         assistant_text("Third"), assistant_tool("Read", {"file_path": "README.md"}),
     ])
-    [live] = feed.feed_page(path, full_text=True)["turns"]
+    [live] = feed.feed_page(path, full_text=True, agent="claude")["turns"]
     assert timeline(live) == [
         ("assistant", "First"), ("steps", ["1 command"]), ("assistant", "Second"),
         ("steps", ["3 commands"]), ("user", "And this"), ("reply", "Third"), ("steps", ["read 1 file"]),
@@ -52,11 +52,11 @@ def test_claude_conversation_interleaves_blocks_steps_and_real_human_input(write
     assert next(item for item in live["timeline"] if item["kind"] == "user")["at"] == AT
     with open(path, "a") as fh:
         fh.write(assistant_text("Final answer"))
-    page = feed.feed_page(path, since_id=live["id"], full_text=True)
+    page = feed.feed_page(path, since_id=live["id"], full_text=True, agent="claude")
     [updated] = page["turns"]
     assert updated["id"] == "start" and page["has_more"] is None
     assert timeline(updated)[-3:] == [("assistant", "Third"), ("steps", ["read 1 file"]), ("reply", "Final answer")]
-    [steps] = feed.feed_page(path, with_events=True)["turns"]
+    [steps] = feed.feed_page(path, with_events=True, agent="claude")["turns"]
     assert "timeline" not in steps and len(steps["steps"]) == 2
 
 
@@ -66,7 +66,7 @@ def test_delivered_claude_prompt_is_indexed_once_and_queue_clears(atlas_env, wri
     path = write_session("p", [user_text("Start here"), assistant_text("Working")])
     root = str(atlas_env["projects"])
     with db.connect(str(atlas_env["home"] / "atlas.sqlite3")) as conn:
-        index.index_all(conn, root=root)
+        index.index_all(conn, roots={"claude": root})
         assert not search.search(conn, "jacaranda", scope="prompts")
         with open(path, "a") as fh:
             fh.write(queued([{"type": "text", "text": "remember"},
@@ -76,10 +76,10 @@ def test_delivered_claude_prompt_is_indexed_once_and_queue_clears(atlas_env, wri
                      + queued("unsearchablenotice", "task-notification", "task-notification")
                      + op("enqueue", prompt, ts=enqueued))
         assert not prompt_queue.queued_messages(path)
-        assert active.last_messages(path)["prompt"] == prompt
+        assert claude_tail.last_messages(path)["prompt"] == prompt
         with open(path, "a") as fh:
             fh.write(op("remove", prompt) + assistant_text("Done"))
-        index.index_all(conn, root=root)
+        index.index_all(conn, roots={"claude": root})
         found, = search.search(conn, "jacaranda", scope="prompts")
         assert found["human_turns"] == 2 and found["last_prompt"] == prompt
         assert search.load_prompts(conn, found["session_id"]) == ["Start here", prompt]
@@ -87,7 +87,7 @@ def test_delivered_claude_prompt_is_indexed_once_and_queue_clears(atlas_env, wri
         for word in ("unsearchablepeer", "unsearchablenotice", "privatebase64"):
             assert not search.search(conn, word, scope="all")
         assert not prompt_queue.queued_messages(path)
-    [turn] = feed.feed_page(path)["turns"]
+    [turn] = feed.feed_page(path, agent="claude")["turns"]
     [message] = [entry for entry in turn["timeline"] if entry["kind"] == "user"]
     assert message["text"] == prompt and message["images"] == 1
     assert "privatebase64" not in json.dumps(turn)
@@ -98,11 +98,11 @@ def test_queued_message_metadata_cannot_replace_the_latest_delivered_prompt(atla
     path = write_session("p", [user_text("Start here"), queued("Follow the route"),
                                rec(type="last-prompt", lastPrompt="Start here")])
     with db.connect(str(atlas_env["home"] / "atlas.sqlite3")) as conn:
-        index.index_all(conn, root=root)
+        index.index_all(conn, roots={"claude": root})
         assert conn.execute("SELECT last_prompt FROM sessions").fetchone()[0] == "Follow the route"
         with open(path, "a") as fh:
             fh.write(user_text("Next request"))
-        index.index_all(conn, root=root)
+        index.index_all(conn, roots={"claude": root})
         assert conn.execute("SELECT last_prompt FROM sessions").fetchone()[0] == "Next request"
 
 
@@ -127,10 +127,10 @@ def test_delivery_does_not_remove_a_second_queued_copy(write_session):
 def test_stale_attachment_time_does_not_move_the_card_back(write_session):
     newer = AT.replace("30.000", "32.000")
     path = write_session("p", [user_text("Start"), assistant_text("Working", ts=newer), queued("Steer")])
-    found = active.last_messages(path)
+    found = claude_tail.last_messages(path)
     assert (found["last_at"], found["prompt_at"], found["reply_at"]) == (newer, newer, newer)
     assert found["prompt"] == "Steer"
-    [turn] = feed.feed_page(path)["turns"]
+    [turn] = feed.feed_page(path, agent="claude")["turns"]
     assert turn["timeline"][-1]["at"] == AT
 
 
@@ -145,7 +145,7 @@ def test_conversation_caps_interim_count_and_length(write_session):
     path = write_session("p", [user_text("Start here"), *(
         assistant_text(f"{i} " + "x" * 8000 + f" tail {i}") + assistant_tool("Bash", {"command": "ls"})
         for i in range(50)), assistant_text("Final answer")])
-    [turn] = feed.feed_page(path, full_text=True)["turns"]
+    [turn] = feed.feed_page(path, full_text=True, agent="claude")["turns"]
     interims = [entry for entry in turn["timeline"] if entry["kind"] == "assistant"]
     assert 0 < len(interims) <= 16
     assert turn["timeline"][0] == {"kind": "omitted", "messages": 50 - len(interims), "steps": 34}
@@ -161,7 +161,7 @@ def test_conversation_keeps_final_reply_when_newer_messages_fill_the_cap(write_s
         cmd, queued("Steer 0"), cmd, queued("Steer 1"), cmd,
         *(queued(f"Steer {i}") for i in range(2, 17)),
     ])
-    [turn] = feed.feed_page(path)["turns"]
+    [turn] = feed.feed_page(path, agent="claude")["turns"]
     assert turn["timeline"][:3] == [
         {"kind": "omitted", "messages": 1, "steps": 1},
         {"kind": "reply"},
@@ -184,6 +184,8 @@ def test_unreadable_claude_upgrade_does_not_starve_cli_index(write_session, writ
     with monkeypatch.context() as old:
         old.setattr(prompt_queue, "delivered_prompt", lambda rec: None)
         old.setattr(store, "STATE_VERSION", 4)
+        old.setitem(index.agents._CATALOG, "claude",
+                    index.agents.catalog_policy("claude")._replace(parser_revision=4))
         assert cli.main(["index"]) == 0
     db.set_meta(conn, "copies_scanned", "0")
     if needs_price:
@@ -220,15 +222,15 @@ def test_claude_steering_survives_continued_tail_and_previous(write_session, mon
         user_text("Root prompt", uuid="root"), assistant_text("Initial"),
         rec(type="progress", data="x" * 7000), queued("A late direction"),
     ])
-    [tail] = feed.feed_page(path)["turns"]
+    [tail] = feed.feed_page(path, agent="claude")["turns"]
     assert tail["continued"] and tail["gap_before"]
     assert timeline(tail) == [("user", "A late direction")]
     with open(path, "a") as fh:
         fh.write(assistant_text("Following it"))
-    [updated] = feed.feed_page(path, since_id=tail["id"])["turns"]
+    [updated] = feed.feed_page(path, since_id=tail["id"], agent="claude")["turns"]
     assert updated["id"] == tail["id"]
     assert timeline(updated) == [("user", "A late direction"), ("reply", "Following it")]
-    [first] = feed.feed_page(path, before_id=tail["id"])["turns"]
+    [first] = feed.feed_page(path, before_id=tail["id"], agent="claude")["turns"]
     assert first["id"] == "root" and first["reply"] == "Initial"
 
 
@@ -239,20 +241,20 @@ def test_codex_steering_uses_same_turn_and_preserves_steps(write_rollout, monkey
     start = cx("event_msg", {"type": "task_started", "turn_id": "t1"})
     path = write_rollout([cx_meta(tid), start, cx_user("Root prompt"), cx_agent("First note"),
                           cx_exec("make check")], thread_id=tid)
-    [first] = feed.feed_page(path)["turns"]
+    [first] = feed.feed_page(path, agent="codex")["turns"]
     with open(path, "a") as fh:
         fh.write(cx_agent("First note", AT) + cx_user("Change direction", AT) + cx_agent("Final answer"))
-    [updated] = feed.feed_page(path, since_id=first["id"])["turns"]
+    [updated] = feed.feed_page(path, since_id=first["id"], agent="codex")["turns"]
     assert updated["id"] == first["id"]
     assert timeline(updated) == [("assistant", "First note"), ("steps", ["1 command"]), ("assistant", "First note"),
                                  ("user", "Change direction"), ("reply", "Final answer")]
     original = Path(path).read_text()
     pad = cx("response_item", {"type": "function_call_output", "call_id": "pad", "output": "x" * 6000})
     Path(path).write_text(original.replace(cx_user("Change direction", AT), pad + cx_user("Change direction", AT)))
-    [tail] = feed.feed_page(path)["turns"]
+    [tail] = feed.feed_page(path, agent="codex")["turns"]
     assert tail["continued"] and tail["gap_before"]
     assert timeline(tail) == [("user", "Change direction"), ("reply", "Final answer")]
-    [earlier] = feed.feed_page(path, before_id=tail["id"])["turns"]
+    [earlier] = feed.feed_page(path, before_id=tail["id"], agent="codex")["turns"]
     assert earlier["id"] == first["id"] and earlier["prompt"] == "Root prompt"
 
 
@@ -267,7 +269,7 @@ def test_codex_pairs_copies_across_task_start_and_keeps_late_start_steering(writ
                           cx("event_msg", {"type": "task_started", "turn_id": "t1"}),
                           _codex_text_item("UserMessage", "Root"), cx_exec("ls"),
                           cx_user("Steer", AT), cx_exec("pwd"), cx_agent("Done")], thread_id=tid)
-    [turn] = feed.feed_page(path)["turns"]
+    [turn] = feed.feed_page(path, agent="codex")["turns"]
     assert turn["prompt"] == "Root"
     assert timeline(turn) == [("steps", ["1 command"]), ("user", "Steer"),
                               ("steps", ["1 command"]), ("reply", "Done")]
@@ -278,7 +280,7 @@ def test_codex_pairs_batched_copies_by_count(write_rollout):
     path = write_rollout([cx_meta(tid), cx_user("Root"), cx_agent("A"), cx_agent("B"), cx_agent("A"),
                           _codex_text_item("AgentMessage", "A"), _codex_text_item("AgentMessage", "B"),
                           _codex_text_item("AgentMessage", "A")], thread_id=tid)
-    [turn] = feed.feed_page(path)["turns"]
+    [turn] = feed.feed_page(path, agent="codex")["turns"]
     assert timeline(turn) == [("assistant", "A"), ("assistant", "B"), ("reply", "A")]
 
 
@@ -287,7 +289,7 @@ def test_codex_steps_keeps_steering_prompts(write_rollout):
     path = write_rollout([cx_meta(tid), cx("event_msg", {"type": "task_started", "turn_id": "t1"}),
                           cx_user("Root"), cx_exec("ls"), cx_user("Steer", AT),
                           cx_exec("pwd"), cx_agent("Done")], thread_id=tid)
-    turns = feed.feed_page(path, with_events=True)["turns"]
+    turns = feed.feed_page(path, with_events=True, agent="codex")["turns"]
     assert [(turn["prompt"], turn["steps"][0]["detail"]) for turn in turns] == [
         ("Root", ["ls"]), ("Steer", ["pwd"])]
 
@@ -305,7 +307,7 @@ def test_codex_poll_reuses_task_seek_after_append_and_invalidates_after_rewrite(
     with path.open("rb") as fh:
         prompt = feed_seek.find_prompt(fh, path.stat().st_size, "codex")
         assert prompt.record["timestamp"] == root_at
-    [tail] = feed.feed_page(str(path))["turns"]
+    [tail] = feed.feed_page(str(path), agent="codex")["turns"]
     assert tail["continued"]
     scans = []
     original = feed_seek._matching_records
@@ -317,17 +319,17 @@ def test_codex_poll_reuses_task_seek_after_append_and_invalidates_after_rewrite(
     monkeypatch.setattr(feed_seek, "_matching_records", measured)
     with path.open("a") as fh:
         fh.write(cx_agent("Newest"))
-    [updated] = feed.feed_page(str(path), since_id=tail["id"])["turns"]
+    [updated] = feed.feed_page(str(path), since_id=tail["id"], agent="codex")["turns"]
     assert updated["id"] == tail["id"] and updated["reply"] == "Newest"
     assert not any(size > 4096 and marks != feed_seek.codex_feed.GOAL_MARKS for size, marks in scans)
     path.write_text("".join(contents).replace('"Root"', '"Next"'))
-    [earlier] = feed.feed_page(str(path), before_id=tail["id"])["turns"]
+    [earlier] = feed.feed_page(str(path), before_id=tail["id"], agent="codex")["turns"]
     assert earlier["prompt"] == "Next" and earlier["prompt_at"] == root_at
     root_id = earlier["id"]
     with path.open("a") as fh:
         fh.write(cx("event_msg", {"type": "task_complete", "last_agent_message": "Done"}))
-    [finished] = feed.feed_page(str(path))["turns"]
-    [earlier] = feed.feed_page(str(path), before_id=finished["id"])["turns"]
+    [finished] = feed.feed_page(str(path), agent="codex")["turns"]
+    [earlier] = feed.feed_page(str(path), before_id=finished["id"], agent="codex")["turns"]
     assert earlier["id"] == root_id
 
 
@@ -340,9 +342,9 @@ def test_codex_previous_keeps_a_steer_with_an_oversized_pre_task_prompt(write_ro
     path = write_rollout([cx_meta(tid), cx_user(root),
                           cx("event_msg", {"type": "task_started", "turn_id": "t1"}),
                           cx_user("Steer", AT), pad, cx_agent("Done")], thread_id=tid)
-    [tail] = feed.feed_page(path)["turns"]
+    [tail] = feed.feed_page(path, agent="codex")["turns"]
     assert tail["continued"]
-    [earlier] = feed.feed_page(path, before_id=tail["id"], full_text=True)["turns"]
+    [earlier] = feed.feed_page(path, before_id=tail["id"], full_text=True, agent="codex")["turns"]
     assert earlier["prompt"] == root
     assert timeline(earlier) == [("user", "Steer")]
 

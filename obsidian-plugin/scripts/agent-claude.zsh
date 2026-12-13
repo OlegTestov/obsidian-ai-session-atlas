@@ -1,8 +1,4 @@
 # Claude Code launch policy, sourced by agent-resume-terminal.zsh.
-if [[ "$SEED_MODE" == attach ]] && ! valid_job_id "$SEED_ID"; then
-  invalid_attach_seed
-fi
-
 agent_banner() { print "Starting Claude Code terminal instance: $INSTANCE"; }
 agent_find_session() { get_resume_id claude "$INSTANCE"; }
 agent_run() { run_claude "$1"; }
@@ -28,11 +24,31 @@ hook_settings() {
   print -r -- "{\"hooks\":{\"SessionStart\":$entry,\"UserPromptSubmit\":$entry}}"
 }
 
+claude_flags() {
+  flags=("${mail[@]}" "$@" --settings "$(hook_settings)")
+  if [[ "$SEED_MODE" == settings-preview ]]; then
+    preview_labels[${#flags}]=agentSettings.sessionHooks
+  fi
+}
+
+claude_new_flags() {
+  flags+=(--session-id "$1")
+  [[ -n "$2" ]] && flags+=("$2")
+}
+
+agent_preview() {
+  local -a flags
+  claude_flags "$@"
+  claude_new_flags '<session-id>' ""
+  preview_words "${flags[@]}"
+}
+
 # A session that runs in a background job opens with `claude attach` (`--resume` refuses it). The
 # registry keeps the job's session: after a restart the tab attaches again while the job runs and
 # resumes its transcript once the job is gone. Attach takes no flags and runs no hooks.
 attach_claude_job() {
   local instance="$1" job="$2" job_session
+  job_session="$(claude_job_session "$job" live)" || { missing_session; return $?; }
   # After a restart both the tab of a parked session and a tab opened on its job lead here: one view
   # is enough. The plugin closes this tab when told so (OSC 7770 with the tab's id).
   if job_open_in_another_tab "$job"; then
@@ -41,9 +57,25 @@ attach_claude_job() {
     DUPLICATE_TAB=1
     return 0
   fi
-  job_session="$(claude_job_session "$job")" && upsert_resume_id claude "$instance" "$job_session"
+  provisional_session claude "$instance" "$job_session"
   print "Attaching to Claude Code background session: $job"
-  claude attach "$job"
+  (
+    for attempt in {1..50}; do
+      if ps -axww -o ppid=,command= | awk -v parent="$$" -v job="$job" '
+        $1 == parent && (($2 ~ /(^|\/)claude$/ && $3 == "attach" && $4 == job) ||
+          ($2 ~ /(^|\/)(zsh|bash|node)$/ && $3 ~ /(^|\/)claude$/ && $4 == "attach" && $5 == job)) { found = 1 }
+        END { exit !found }'; then
+        record_session claude "$instance" "$job_session"
+        break
+      fi
+      sleep 0.1
+    done
+  ) &!
+  local tracker=$!
+  agent_exec attach "$job"
+  local result=$?
+  kill "$tracker" 2>/dev/null
+  return "$result"
 }
 
 run_claude() {
@@ -60,59 +92,48 @@ run_claude() {
   # records a session only for a process that descends from this script.
   export OBS_AGENT_TAB_PID="$$"
 
-  local -a flags=("${mail[@]}" "${user_args[@]}" --settings "$(hook_settings)")
-
-  if [[ -n "$session_id" ]] && job="$(claude_live_job "$session_id")"; then
-    attach_claude_job "$instance" "$job"
-  elif [[ -n "$session_id" ]] && claude_session_exists "$session_id"; then
-    if running="$(claude_session_pid "$session_id")" && ! take_over_running "Claude Code" "$session_id" "$running"; then
-      return 0
-    fi
-    print "Resuming Claude Code session: $session_id"
-    claude "${flags[@]}" --resume "$session_id"
-  elif [[ -z "$session_id" && "$SEED_MODE" == attach ]] && valid_job_id "$SEED_ID"; then
-    # The job may have ended since the click: then its transcript is resumed.
-    local job_session=""
-    job_session="$(claude_job_session "$SEED_ID")"
-    if [[ -n "$job_session" ]] && ! claude_live_job "$job_session" >/dev/null \
-        && claude_session_exists "$job_session"; then
-      upsert_resume_id claude "$instance" "$job_session"
-      print "Resuming Claude Code session: $job_session"
-      claude "${flags[@]}" --resume "$job_session"
-    else
+  local mode="$SEED_MODE" prompt=""
+  if [[ -z "$session_id" && "$mode" == attach ]]; then
+    session_id="$(claude_job_session "$SEED_ID")"
+    if [[ -z "$session_id" ]] || claude_live_job "$session_id" >/dev/null ||
+        ! claude_session_exists "$session_id"; then
       attach_claude_job "$instance" "$SEED_ID"
+      return $?
     fi
-  elif [[ -z "$session_id" && "$SEED_MODE" == resume ]] && job="$(claude_live_job "$SEED_ID")"; then
+  fi
+  if [[ -n "$session_id" || "$mode" == resume ]] && job="$(claude_live_job "${session_id:-$SEED_ID}")"; then
     attach_claude_job "$instance" "$job"
-  elif [[ -z "$session_id" && "$SEED_MODE" == resume* ]] && claude_session_exists "$SEED_ID"; then
-    upsert_resume_id claude "$instance" "$SEED_ID"
-    if [[ "$SEED_MODE" == resume-fork ]]; then
-      # The fork's id is unknown in advance: the hook records it when the session starts.
-      print "Forking Claude Code session: $SEED_ID"
-      claude "${flags[@]}" --resume "$SEED_ID" --fork-session
-    else
-      if running="$(claude_session_pid "$SEED_ID")" && ! take_over_running "Claude Code" "$SEED_ID" "$running"; then
+    return $?
+  fi
+  resolve_launch_mode claude_session_exists fresh_notice || return $?
+  local -a reply flags
+  user_flags "$APP" || return $?
+  claude_flags "${reply[@]}"
+  case "$mode" in
+    resume|fork)
+      if [[ "$mode" == resume ]] && running="$(claude_session_pid "$session_id")" &&
+          ! take_over_running "Claude Code" "$session_id" "$running"; then
         return 0
       fi
-      print "Resuming Claude Code session: $SEED_ID"
-      claude "${flags[@]}" --resume "$SEED_ID"
-    fi
-  elif [[ -z "$session_id" && "$SEED_MODE" == new ]] && valid_id "$APP" "$SEED_ID" \
-      && ! claude_session_exists "$SEED_ID"; then
-    upsert_resume_id claude "$instance" "$SEED_ID"
-    print "Starting Claude Code session: $SEED_ID"
-    if [[ -n "$SEED_PROMPT" ]]; then
-      claude "${flags[@]}" --session-id "$SEED_ID" "$SEED_PROMPT"
-    else
-      claude "${flags[@]}" --session-id "$SEED_ID"
-    fi
-  else
-    if [[ -n "$session_id" ]]; then
-      print "⚠ Mapped session $session_id has no saved transcript on disk — starting a fresh session."
-    fi
-    session_id="$(new_uuid)"
-    upsert_resume_id claude "$instance" "$session_id"
-    print "Starting Claude Code session: $session_id"
-    claude "${flags[@]}" --session-id "$session_id"
-  fi
+      print "${${mode/resume/Resuming}/fork/Forking} Claude Code session: $session_id"
+      flags+=(--resume "$session_id")
+      if [[ "$mode" == fork ]]; then
+        flags+=(--fork-session)
+      else
+        provisional_session claude "$instance" "$session_id"
+      fi
+      ;;
+    *)
+      if [[ "$mode" == new ]] && valid_id "$APP" "$SEED_ID" && ! claude_session_exists "$SEED_ID"; then
+        session_id="$SEED_ID"
+        prompt="$SEED_PROMPT"
+      else
+        session_id="$(new_uuid)"
+      fi
+      provisional_session claude "$instance" "$session_id"
+      print "Starting Claude Code session: $session_id"
+      claude_new_flags "$session_id" "$prompt"
+      ;;
+  esac
+  OBS_AGENT_FIRST_PROMPT="${prompt:+1}" agent_exec "${flags[@]}"
 }

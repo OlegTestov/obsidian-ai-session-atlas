@@ -31,7 +31,7 @@ def test_stale_continuation_pages_back_across_the_replacement_gap(tmp_path, monk
             "".join(turn(f"New {i}", 10 + i, f"N{i}")) for i in range(6))
 
     def page(**cursor):
-        return feed.feed_page(path, turns=2, **cursor)
+        return feed.feed_page(path, turns=2, **cursor, agent="codex" if agent == "projected_codex" else agent)
 
     first = page()
     [old] = first["turns"]
@@ -63,7 +63,7 @@ def test_claude_poll_reuses_large_prompt_offsets(tmp_path, monkeypatch):
     prompt = user_text(paste, uuid="paste")
     prompt_bytes = prompt.encode()
     path.write_text(prompt + tool_result("x" * 2048) * 10 + assistant_text("Initial reply"))
-    [tail] = feed.feed_page(str(path))["turns"]
+    [tail] = feed.feed_page(str(path), agent="claude")["turns"]
     assert tail["continued"]
 
     find_prompt = feed_seek.find_prompt
@@ -82,15 +82,15 @@ def test_claude_poll_reuses_large_prompt_offsets(tmp_path, monkeypatch):
 
     monkeypatch.setattr(feed_seek, "find_prompt", track_seek)
     monkeypatch.setattr(feed_seek.json, "loads", track_decode)
-    [warm] = feed.feed_page(str(path), since_id=tail["id"])["turns"]
+    [warm] = feed.feed_page(str(path), since_id=tail["id"], agent="claude")["turns"]
     assert warm["id"] == tail["id"]
     assert seeks == [] and paste_reads == []
     with path.open("a") as fh:
         fh.write(assistant_text("Updated reply"))
-    [updated] = feed.feed_page(str(path), since_id=tail["id"])["turns"]
+    [updated] = feed.feed_page(str(path), since_id=tail["id"], agent="claude")["turns"]
     assert updated["id"] == tail["id"] and updated["reply"] == "Updated reply"
     assert seeks == [] and paste_reads == []
-    [previous] = feed.feed_page(str(path), before_id=tail["id"], full_text=True)["turns"]
+    [previous] = feed.feed_page(str(path), before_id=tail["id"], full_text=True, agent="claude")["turns"]
     assert previous["id"] == "paste" and previous["prompt"] == paste
     assert seeks == [] and paste_reads == [1]
 

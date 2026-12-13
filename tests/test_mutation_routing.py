@@ -45,3 +45,16 @@ def test_selector_mutations_never_run_real_process_cleanup(monkeypatch, name):
     assert mutations.run_node("obsidian-plugin/src/runtime.js", name) == 1
     assert calls[0][-2:] == ["--test-name-pattern=cleanup selects only", "tests/js/indexer-cleanup.test.mjs"]
     assert "tests/js/bundle.test.mjs" not in calls[0]
+
+
+@pytest.mark.parametrize("name, path", [
+    ("index: recovery repeats on every pass", "tests/test_legacy_search.py"),
+    ("index: one broken source repeats full recovery forever", "tests/test_legacy_search.py"),
+    ("S3 recovery: unavailable roots leave every pass pending", "tests/test_catalog_boundary.py"),
+    ("S2 reserved options: OpenCode shell defaults accept --continue", "tests/test_launch_contract.py"),
+])
+def test_catalog_and_launcher_mutations_have_focused_tests(monkeypatch, name, path):
+    calls = []
+    monkeypatch.setattr(mutations, "_run", lambda arguments: calls.append(arguments) or 1)
+    assert mutations.run_python(name) == 1
+    assert path in calls[0]

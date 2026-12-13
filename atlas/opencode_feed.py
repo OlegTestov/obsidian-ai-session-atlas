@@ -4,8 +4,8 @@ from __future__ import annotations
 import os
 import sqlite3
 
-from . import active, agent_opencode as source, feed, opencode_parse as parse, touched
-from .opencode_live import _data, _settled
+from . import agent_opencode as source, cards, claude_tail, feed, opencode_parse as parse, touched
+from .opencode_cards import _data, _settled
 
 TOOLS = {"read": "Read", "write": "Write", "edit": "Edit", "bash": "Bash", "shell": "Bash"}
 
@@ -49,11 +49,11 @@ def _records(rows, with_events=False):
                 status = parse._object(item.get("state")).get("status")
                 if status in {"completed", "error", "aborted", "failed"}:
                     time = parse._object(item.get("time"))
-                    end = active._iso_ms(time.get("completed")) or stamp
+                    end = cards.iso_ms(time.get("completed")) or stamp
                     result = {"type": "tool_result", "tool_use_id": tool["id"], "is_error": status != "completed"}
                     yield {"type": "user", "timestamp": end, "message": {"content": [result]}}
         elif kind == "idle" and data.get("outcome") in {"failed", "interrupted"}:
-            yield {"type": "user", "timestamp": stamp, "message": {"content": active.INTERRUPTED}}
+            yield {"type": "user", "timestamp": stamp, "message": {"content": claude_tail.INTERRUPTED}}
 
 
 def _turns(db, sid, view, turns, *, before_id, since_id, before, since):

@@ -36,7 +36,9 @@ valid_id() {
 
 # A Claude Code background job id, as `claude attach` takes it: 8 hex digits.
 valid_job_id() {
-  [[ "$1" =~ '^[0-9a-f]{8}$' ]]
+  local kind="${2:-claude}" MATCH
+  load_agent_patterns && [[ -n "${ATLAS_JOB_ID_PATTERNS[$kind]-}" &&
+    "$1" =~ "${ATLAS_JOB_ID_PATTERNS[$kind]}" && "$MATCH" == "$1" ]]
 }
 
 # A segment suffix names the physical rollout. Resume always takes the thread ID before it.
@@ -131,14 +133,21 @@ claude_live_job() {
 }
 
 # The session a background job works in (its process file), for the tab's registry.
+# An ended job can still supply its transcript for Resume. Attach requires its own live file.
 claude_job_session() {
-  local job="$1" file text
+  local job="$1" live="${2:-}" file text sid
   valid_job_id "$job" || return 1
   for file in "$CLAUDE_SESSIONS_DIR"/*.json(N); do
     text="$(<"$file")" 2>/dev/null || continue
     [[ "$(_json_field "$text" jobId)" == "$job" ]] || continue
-    text="$(_json_field "$text" sessionId)"
-    valid_id claude "$text" && { print -r -- "$text"; return 0; }
+    sid="$(_json_field "$text" sessionId)"
+    valid_id claude "$sid" || continue
+    if [[ "$live" == live ]]; then
+      [[ "$text" == *'"spare":true'* ]] && continue
+      _claude_process_alive "$(_json_field "$text" pid)" "$(_json_field "$text" procStart)" || continue
+    fi
+    print -r -- "$sid"
+    return 0
   done
   return 1
 }
@@ -162,11 +171,16 @@ claude_session_pid() {
 
 # A codex process holding this thread's rollout open (Codex keeps its live thread's file open).
 codex_files_pid() {
-  local pid
+  local pid cmd
+  local -a reply paths
   (( $# )) || return 1
+  [[ "$ATLAS_AGENT_BIN" == /* ]] && paths=("$ATLAS_AGENT_BIN" "${ATLAS_AGENT_BIN:A}")
   for pid in ${(f)"$(/usr/sbin/lsof -t -- "$@" 2>/dev/null)"}; do
-    local -a argv=(${=$(ps -o command= -p "$pid" 2>/dev/null)})
-    [[ "${argv[1]:t}" == codex* ]] && { print -r -- "$pid"; return 0; }
+    cmd="$(ps -ww -o command= -p "$pid" 2>/dev/null)"
+    if agent_process_args "$APP" "$cmd" "${paths[@]}"; then
+      print -r -- "$pid"
+      return 0
+    fi
   done
   return 1
 }

@@ -1,0 +1,44 @@
+{
+  "routes": "[{\"mailbox\":\"atlas-c-0123456789abcdef0123456789abcdef\",\"title\":\"✳ Проверка Ёлки\",\"id\":\"01234567-89ab-cdef-0123-456789abcdef\",\"agent\":\"claude\",\"pid\":11},{\"mailbox\":\"atlas-x-0123456789abcdef0123456789abcdee\",\"title\":\"⠋ Fixture Codex\",\"id\":\"01234567-89ab-cdef-0123-456789abcdee\",\"agent\":\"codex\",\"pid\":21},{\"mailbox\":\"atlas-o-ses_ababababababababababababab\",\"title\":\"Fixture opencode\",\"id\":\"ses_aBaBaBaBaBaBaBaBaBaBaBaBaB\",\"agent\":\"opencode\",\"pid\":31}]",
+  "terminal": [
+    [
+      "\u001b[200~You have 1 new message from fixture-sender. Read with mail_inbox (as: atlas-c-0123456789abcdef0123456789abcdef), then reply to the sender unless the letter ends with \"(no reply needed)\".\u001b[201~\r"
+    ],
+    [
+      "\u001b[200~You have 1 new message from fixture-sender. Read with mail_inbox (as: atlas-x-0123456789abcdef0123456789abcdee), then reply to the sender unless the letter ends with \"(no reply needed)\".\u001b[201~\r"
+    ]
+  ],
+  "calls": [
+    {
+      "method": "POST",
+      "route": "/api/opencode/mail/registration",
+      "root": "<fixture>"
+    },
+    {
+      "method": "POST",
+      "route": "/api/opencode/mail/nudge",
+      "session_id": "ses_aBaBaBaBaBaBaBaBaBaBaBaBaB",
+      "letter": "1700000000003-000000000003.json"
+    },
+    {
+      "method": "POST",
+      "route": "/api/opencode/mail/registration",
+      "root": "<fixture>"
+    }
+  ],
+  "afterFailedPoll": "[{\"mailbox\":\"atlas-c-0123456789abcdef0123456789abcdef\",\"title\":\"✳ Проверка Ёлки\",\"id\":\"01234567-89ab-cdef-0123-456789abcdef\",\"agent\":\"claude\",\"pid\":11},{\"mailbox\":\"atlas-x-0123456789abcdef0123456789abcdee\",\"title\":\"⠋ Fixture Codex\",\"id\":\"01234567-89ab-cdef-0123-456789abcdee\",\"agent\":\"codex\",\"pid\":21},{\"mailbox\":\"atlas-o-ses_ababababababababababababab\",\"title\":\"Fixture opencode\",\"id\":\"ses_aBaBaBaBaBaBaBaBaBaBaBaBaB\",\"agent\":\"opencode\",\"pid\":31}]",
+  "notices": [
+    [
+      "mail.sent{\"name\":\"✳ Проверка Ёлки\"}",
+      4000
+    ],
+    [
+      "mail.sent{\"name\":\"Fixture opencode\"}",
+      4000
+    ],
+    [
+      "mail.sent{\"name\":\"⠋ Fixture Codex\"}",
+      4000
+    ]
+  ]
+}

@@ -1,0 +1,9 @@
+[
+  {"config":{"ai_agent":"claude","models":{"handoff":["opus","high"]},"opencode_ai_model":"fixture/provider","codex_model":["fixture-codex","low"]},"models":{"claude":{"handoff":["opus","high"]},"opencode":{"model":"fixture/provider"},"codex":{"model":["fixture-codex","low"]}},"manual":"opencode","downgrade":"opencode"},
+  {"config":{"ai_agent":"claude","models":{"handoff":["opus","high"]},"opencode_ai_model":"fixture/provider","force_1m":true,"codex_model":["fixture-codex","low"],"agents":{"opencode":{"ai":{"model":""}},"claude":{"ai":{"handoff":["sonnet","low"],"force_1m":false}},"codex":{"ai":{"model":null}}}},"models":{"claude":{"handoff":["sonnet","low"],"force_1m":false},"codex":{"model":null},"opencode":{"model":""}},"manual":"same","downgrade":"same"},
+  {"config":{"opencode_ai_model":"fixture/provider","manual_ai_agent":"same"},"models":{"opencode":{"model":"fixture/provider"}},"manual":"same","downgrade":"same"},
+  {"config":{"opencode_ai_model":"fixture/provider","manual_ai_agent":"codex"},"models":{"opencode":{"model":"fixture/provider"}},"manual":"codex","downgrade":"same"},
+  {"config":{"opencode_ai_model":"   ","manual_ai_agent":"opencode"},"models":{"opencode":{"model":"   "}},"manual":"same","downgrade":"same"},
+  {"config":{"opencode_ai_model":" bad "},"models":{"opencode":{"model":" bad "}},"manual":{"invalid":" bad "}},
+  {"config":{"opencode_ai_model":"   fixture/provider/path   "},"models":{"opencode":{"model":"   fixture/provider/path   "}},"manual":"opencode","downgrade":"opencode"}
+]

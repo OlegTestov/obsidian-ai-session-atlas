@@ -40,7 +40,9 @@ describe("pseudo-terminal: one shell session", () => {
   let tty;
 
   it("is a real tty", async () => {
+    const before = Date.now();
     pty = spawn({ file: "/bin/sh", args: [], cwd: "/tmp", env, cols: 132, rows: 40 });
+    assert.ok(pty.startedAt >= before && pty.startedAt <= Date.now());
     pty.onData((d) => { out += d; });
     pty.onExit((c) => { exitCode = c; });
     await outputReady(() => /[$#] /.test(out), "the shell prompt");

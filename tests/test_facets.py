@@ -19,7 +19,7 @@ def _catalog(atlas_env, write_session):
     for sid in (MANUAL, MODEL, RULES, NONE):
         write_session("p", [user_text(f"работа {sid[:4]}")], session_id=sid)
     conn = db.connect(os.path.join(str(atlas_env["home"]), "atlas.sqlite3"))
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     conn.execute("DELETE FROM session_domains")
     # The manual session: the model said one thing, the owner another.
     _classified(conn, MANUAL, "personal", "разное")

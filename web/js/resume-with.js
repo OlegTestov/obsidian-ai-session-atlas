@@ -7,13 +7,13 @@
 (function (root) {
 
   /**
-   * Menu items. Inside Obsidian an agent the plugin has turned off is shown disabled (Claude Code is on
-   * unless the plugin says otherwise, Codex only when it says so); outside there is no plugin to ask.
-   * The session's own agent is always available: it is the ordinary resume.
+   * Conversion destinations follow the host switches. The session's own resume stays available.
    */
   function choices(own, host, embedded) {
-    return root.AtlasLogic.AGENTS.filter(agent => agent !== "opencode").map((agent) => {
-      const on = !embedded || (agent === "claude" ? !(host && host.claude === false) : host?.[agent] === true);
+    const { AGENTS, findAgent, newSessionAgents } = root.AtlasLogic;
+    const offered = newSessionAgents(host);
+    return AGENTS.filter(agent => agent === own || findAgent(agent).capabilities?.convertTo).map((agent) => {
+      const on = !embedded || offered.includes(agent);
       return { agent, own: agent === own, enabled: agent === own || on };
     });
   }
@@ -147,8 +147,9 @@ function menuKeys(e) {
 
 // Two steps, as for anything that writes: first what will be created and where, then the file.
 async function confirmResumeWith(s, agent) {
+  const request = { session_id: s.session_id, agent: s.agent, target_agent: agent };
   let plan;
-  try { plan = await api("/api/resume-with/plan", { session_id: s.session_id, agent }); }
+  try { plan = await api("/api/resume-with/plan", request); }
   catch (e) { modal(i18n("common.errorTitle"), e.message, ""); return; }
   const name = agentName(agent);
   const note = i18n("rw.note", { agent: name, from: agentName(AtlasLogic.agentOf(s)), n: plan.messages,
@@ -159,7 +160,7 @@ async function confirmResumeWith(s, agent) {
       $("#m-ok").disabled = true;
       $("#m-note").textContent = i18n("rw.creating");
       let r;
-      try { r = await api("/api/resume-with", { session_id: s.session_id, agent, confirmed: true }); }
+      try { r = await api("/api/resume-with", { ...request, confirmed: true }); }
       catch (e) {
         $("#m-note").textContent = i18n("rw.failed", { msg: e.message });
         $("#m-ok").disabled = false;
@@ -170,6 +171,7 @@ async function confirmResumeWith(s, agent) {
       if (EMBEDDED) {
         const openCopy = () => {
           tellHost("resume", { session_id: r.session_id, cwd: r.cwd, command: r.command,
+                               ...(r.launch ? {launch:r.launch} : {}),
                                title: r.title || s.title || r.session_id });
           closeAfterHandOff();
         };
@@ -181,7 +183,7 @@ async function confirmResumeWith(s, agent) {
           ok.disabled = false;
         } else openCopy();
       } else {
-        $("#m-note").textContent = i18n("rw.createdOutside", { agent: name }) + warning;
+        $("#m-note").textContent = i18n("rw.createdOutside", { agent: name }) + warning + " " + i18n("actions.copySettings");
         $("#m-ok").classList.add("hidden");
       }
       window.setTimeout(() => loadList(true), 1500);       // the copy joins the list, linked to this one

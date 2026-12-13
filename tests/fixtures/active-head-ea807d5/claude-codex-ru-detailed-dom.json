@@ -1,0 +1,302 @@
+{
+  "cards": [
+    {
+      "id": "11111111-1111-4111-8111-000000000006",
+      "classes": "acard",
+      "content": [
+        "Make the login retry back off",
+        "Описание появится, когда определится тема сессии.",
+        "Claude Codeatlas-demo",
+        "ждёт"
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Закрепить вверху раздела",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "Режим отображения: Переписка",
+          "title": "Режим отображения: Переписка",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Переписка✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Терминал",
+          "disabled": true,
+          "label": null,
+          "title": "Терминал доступен для сессий, открытых во вкладке агента Atlas.",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Шаги",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Файлы",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Скрыть до следующего сообщения",
+          "title": "Убрать с экрана до следующего сообщения в этой сессии",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary hico",
+          "text": "",
+          "disabled": true,
+          "label": "Перейти",
+          "title": "Кнопки работают внутри Obsidian",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hico",
+          "text": "",
+          "disabled": true,
+          "label": "Закрыть",
+          "title": "Кнопки работают внутри Obsidian",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon clip",
+          "text": "",
+          "disabled": true,
+          "label": "Прикрепить картинку",
+          "title": "Прикрепить картинку (или вставь ⌘V / перетащи в поле)",
+          "placeholder": null
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "",
+          "text": "",
+          "disabled": true,
+          "label": "Сообщение агенту",
+          "title": "",
+          "placeholder": "отправка работает, когда каталог открыт внутри Obsidian"
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon send",
+          "text": "",
+          "disabled": true,
+          "label": "Отправить",
+          "title": "Отправить (Enter)",
+          "placeholder": null
+        },
+        {
+          "tag": "INPUT",
+          "class": "hidden",
+          "text": "",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        }
+      ]
+    },
+    {
+      "id": "0199a1b2-c3d4-7e5f-8a6b-000000000008",
+      "classes": "acard busy",
+      "content": [
+        "Reconcile the ledger with the invoices",
+        "Run the full test suite",
+        "Codexgoalbilling-api",
+        "работает",
+        "в очереди «then update the changelog»"
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Закрепить вверху раздела",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "Режим отображения: Переписка",
+          "title": "Режим отображения: Переписка",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Переписка✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Терминал",
+          "disabled": true,
+          "label": null,
+          "title": "Терминал доступен для сессий, открытых во вкладке агента Atlas.",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Шаги",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Файлы",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "stop mini hico",
+          "text": "",
+          "disabled": true,
+          "label": "Прервать",
+          "title": "Работает, когда сессия открыта во вкладке Obsidian",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Скрыть до следующего сообщения",
+          "title": "Убрать с экрана до следующего сообщения в этой сессии",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary hico",
+          "text": "",
+          "disabled": true,
+          "label": "Перейти",
+          "title": "Кнопки работают внутри Obsidian",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hico",
+          "text": "",
+          "disabled": true,
+          "label": "Закрыть",
+          "title": "Кнопки работают внутри Obsidian",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon clip",
+          "text": "",
+          "disabled": true,
+          "label": "Прикрепить картинку",
+          "title": "Прикрепить картинку (или вставь ⌘V / перетащи в поле)",
+          "placeholder": null
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "",
+          "text": "",
+          "disabled": true,
+          "label": "Сообщение агенту",
+          "title": "",
+          "placeholder": "отправка работает, когда каталог открыт внутри Obsidian"
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon send",
+          "text": "",
+          "disabled": true,
+          "label": "Отправить",
+          "title": "Отправить (Enter)",
+          "placeholder": null
+        },
+        {
+          "tag": "INPUT",
+          "class": "hidden",
+          "text": "",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "title": "Claude 5ч 42% · нед 87% · 3 ч назад · Codex 5ч 100%, исчерпан, сброс в <clock> · нед 68%\nЛимиты подписки: 5 часов 42%, сброс в <clock> · неделя 87%, сброс в <date> — из строки состояния Claude Code, пока открыта любая сессия (цифры на <clock>)\nЛимиты Codex: 5 часов 100%, исчерпан, сброс в <clock> · неделя 68%, сброс в <date> — прямо из Codex, как их показывает /status (получены в <clock>)",
+    "entries": [
+      {
+        "text": "Claude 5ч 42% · нед 87% · 3 ч назад",
+        "title": "",
+        "classes": "limits mid"
+      },
+      {
+        "text": "Codex 5ч 100%, исчерпан, сброс в <clock> · нед 68%",
+        "title": "",
+        "classes": "limits warn"
+      },
+      {
+        "text": "Claude 87%",
+        "title": "",
+        "classes": "limits mid"
+      },
+      {
+        "text": "Codex 100%",
+        "title": "",
+        "classes": "limits warn"
+      },
+      {
+        "text": "Codex 100%",
+        "title": "",
+        "classes": "limits warn"
+      }
+    ]
+  }
+}

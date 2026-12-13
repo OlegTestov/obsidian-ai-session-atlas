@@ -148,7 +148,7 @@ class Converter:
             if self.continued_task is not None:
                 self.task_has_prompt = True if self.continued_task() else None
                 self.continued_task = None
-            from .active import is_message
+            from .claude_tail import is_message
             if is_message(record):
                 if self.task_has_prompt:
                     record["mid_turn"] = True
@@ -288,7 +288,7 @@ def records(lines: list[bytes], continued_task=None, *, first_prompt=None) -> li
     """Raw rollout lines (the window's first, cut line already dropped) → Claude-shaped records."""
     conv = Converter(continued_task)
     if first_prompt is not None:
-        from .active import prompt_text
+        from .claude_tail import prompt_text
 
         text = prompt_text(first_prompt["message"]["content"])
         codex_parse._first_copy(conv.pending["user"], first_prompt["codex_copy_channel"], text)
@@ -307,7 +307,7 @@ def records(lines: list[bytes], continued_task=None, *, first_prompt=None) -> li
 
 
 def prompt_record(rec: dict) -> dict | None:
-    from .active import is_message
+    from .claude_tail import is_message
 
     payload = rec.get("payload")
     if rec.get("type") != "event_msg" or not isinstance(payload, dict):
@@ -325,7 +325,7 @@ def prompt_record(rec: dict) -> dict | None:
 
 def before_task_start(rec: dict) -> tuple[str, str] | bool | None:
     """Identify a pending prompt copy or a boundary that ends the lookback."""
-    from .active import is_message, prompt_text
+    from .claude_tail import is_message, prompt_text
 
     if task_boundary(rec):
         return True

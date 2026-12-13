@@ -6,13 +6,18 @@ import * as childProcess from "child_process";
 import * as fsSync from "fs";
 import * as http from "http";
 import * as os from "os";
+import { once } from "node:events";
+import * as timers from "node:timers";
 import * as path from "path";
 import EMBEDDED_PAYLOAD from "./payload";
-import { agentKinds } from "./agent-registry";
+import { agentKinds, getAgent } from "./agent-registry";
+import { serverAgentSettings, SHELL_ROOTS } from "./agent-resolver";
 import { openCodeChildEnv } from "./opencode-tab";
 
-const XDG_KEYS = ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"];
-const SHELL_KEYS = ["PATH", ...agentKinds, "CODEX_HOME", ...XDG_KEYS];
+import { agentProfileEnv, withLegacyHomes } from "./agent-home";
+import { agentAISettings, mirrorLegacyAI } from "./settings-model";
+
+const SHELL_KEYS = ["PATH", ...agentKinds, ...SHELL_ROOTS];
 
 const DATA_DIR = path.join(os.homedir(), "Library/Application Support/session-atlas");
 const DEV_DATA_DIR = path.join(os.homedir(), "Library/Application Support/session-atlas-dev");
@@ -20,7 +25,8 @@ const RUNTIME_SUBDIR = "runtime";         // no version in the name: hooks of li
 const MANAGED_DIRS = ["atlas", "web", "scripts", "opencode-tab"];
 const MIN_PYTHON = [3, 8];    // 3.8 is the python3 of Command Line Tools 13 (macOS 12)
 const SERVER_WAIT_MS = 20000;
-const SHELL_TIMEOUT_MS = 8000;
+const STOPPING_CATALOG = Symbol.for("session-atlas.stopping-catalog");
+const SHELL_TIMEOUT_MS = 8_000;
 // Probe: the version and what the index cannot do without, FTS5 and the trigram tokenizer in SQLite.
 const PYTHON_PROBE = [
   "import sys, sqlite3",
@@ -31,11 +37,46 @@ const PYTHON_PROBE = [
 // /usr/bin/python3 is a stub until Command Line Tools are installed: running it opens the installer.
 const PYTHON_CANDIDATES = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"];
 
+export function terminalRuntimeDir(plugin) {
+  return path.join(plugin.dataDir(), "terminal-runtime");
+}
+
+export function extractTerminalRuntime(plugin, payload) {
+  const files = Object.fromEntries(Object.entries(payload.files).filter(([file]) => !file.startsWith("web/")));
+  return plugin.extractRuntime({ version: payload.version, files }, terminalRuntimeDir(plugin));
+}
+
 function run(file, args, options = {}) {
   return new Promise((resolve) => {
-    childProcess.execFile(file, args, Object.assign({ timeout: SHELL_TIMEOUT_MS, encoding: "utf8" }, options),
+    childProcess.execFile(file, args, Object.assign({ timeout: 8000, encoding: "utf8" }, options),
       (error, stdout, stderr) => resolve({ ok: !error, code: error ? error.code : 0, stdout: stdout || "",
                                            stderr: stderr || "" }));
+  });
+}
+
+function runLoginProbe(shell, script) {
+  return new Promise(resolve => {
+    const child = childProcess.spawn(shell, ["-l", "-i", "-c", script],
+      { detached: true, env: { ...openCodeChildEnv(), TERM: "dumb" }, stdio: ["ignore", "pipe", "ignore"] });
+    let stdout = "";
+    const finish = (output) => {
+      timers.clearTimeout(timer);
+      resolve(parseShellProbe(output));
+    };
+    const stop = () => {
+      if (child.pid) {
+        try { process.kill(-child.pid, "SIGKILL"); } catch { /* the group already exited */ }
+      }
+      child.stdout.destroy();
+      finish("");
+    };
+    const timer = timers.setTimeout(stop, SHELL_TIMEOUT_MS);
+    child.stdout.setEncoding("utf8").on("data", chunk => {
+      stdout += chunk;
+      if (stdout.length > 1024 * 1024) stop();
+    });
+    child.on("error", () => finish(""));
+    child.on("close", code => finish(code === 0 ? stdout : ""));
   });
 }
 
@@ -77,8 +118,7 @@ class RuntimeMethods {
   }
 
   /** Extracts the embedded files when the version differs and removes leftovers of other versions. */
-  extractRuntime(payload) {
-    const dir = this.runtimeDir();
+  extractRuntime(payload, dir = this.runtimeDir()) {
     const marker = path.join(dir, ".version");
     try {
       if (fsSync.readFileSync(marker, "utf8") === payload.version) return dir;
@@ -88,6 +128,7 @@ class RuntimeMethods {
       const root = path.join(dir, sub);
       if (!fsSync.existsSync(root)) continue;
       for (const rel of walk(root)) {
+        if (/\.tmp-\d+$/.test(rel)) continue; // Another Obsidian process may be about to rename it.
         if (!keep.has(path.join(sub, rel))) fsSync.rmSync(path.join(root, rel), { force: true });
       }
     }
@@ -108,13 +149,14 @@ class RuntimeMethods {
     if (this.shellInfo) return this.shellInfo;
     const shell = process.env.SHELL && /\/(zsh|bash)$/.test(process.env.SHELL) ? process.env.SHELL : "/bin/zsh";
     const format = ["", "__ATLAS__", ...SHELL_KEYS.map(key => key + "=%s"), ""].join("\\n");
-    const binaries = agentKinds.map(kind => kind === "opencode"
-      ? '"$(command -v opencode 2>/dev/null || command -v opencode2 2>/dev/null)"'
-      : `"$(command -v ${kind} 2>/dev/null)"`);
-    const roots = ["CODEX_HOME", ...XDG_KEYS].map(key => '"${' + key + '-}"').join(" ");
+    const binaries = agentKinds.map(kind => {
+      const commands = getAgent(kind).launch?.command ?? [kind];
+      return '"$(' + commands.map(command => `command -v ${command} 2>/dev/null`).join(" || ") + ')"';
+    });
+    const roots = SHELL_ROOTS.map(key => '"${' + key + '-}"').join(" ");
     const script = `printf '${format}' "$PATH" ${binaries.join(" ")} ${roots}`;
-    const r = await run(shell, ["-l", "-i", "-c", script], { env: { ...openCodeChildEnv(), TERM: "dumb" } });
-    this.shellInfo = parseShellProbe(r.stdout);
+    this.shellProbePending ??= runLoginProbe(shell, script);
+    this.shellInfo = await this.shellProbePending;
     return this.shellInfo;
   }
 
@@ -155,7 +197,7 @@ class RuntimeMethods {
 
   /** The first usable python3: ≥ 3.8, SQLite with FTS5 and trigram. null when none fits;
    *  this.pythonRejected then lists the candidates and why each was rejected. */
-  async findPython() {
+  async findPython(cwd) {
     const clt = await this.commandLineToolsInstalled();
     const configured = this.settings && this.settings.pythonPath;
     const candidates = [configured, ...PYTHON_CANDIDATES].filter(Boolean)
@@ -163,7 +205,7 @@ class RuntimeMethods {
     this.pythonRejected = [];
     for (const candidate of candidates) {
       if (!fsSync.existsSync(candidate)) continue;
-      const r = await run(candidate, ["-c", PYTHON_PROBE]);
+      const r = await run(candidate, ["-I", "-c", PYTHON_PROBE], { cwd });
       if (r.ok && versionOk(r.stdout)) return { path: candidate, version: r.stdout.trim() };
       const why = r.ok ? `python ${r.stdout.trim()}` : (r.stderr.trim().split("\n").pop() || "error");
       this.pythonRejected.push(`${candidate}: ${why}`);
@@ -188,13 +230,21 @@ class RuntimeMethods {
    */
   writeServerConfig(changes = {}) {
     const current = this.readServerConfig();
-    const next = current ? Object.assign({}, current) : {
+    const base = current ?? {
       vaults: this.getVaultPath() ? [{ path: this.getVaultPath(), id: this.app.vault.getName() }] : [],
     };
-    Object.assign(next, changes);
+    const next = withLegacyHomes(this.settings, { ...base, ...changes });
+    const agents = serverAgentSettings(this.settings, next.agents);
     next.language = this.lang();                  // one language: the plugin's, also for the model's texts
-    if (this.shellInfo && this.shellInfo.claude) next.claude_bin = this.shellInfo.claude;
-    if (this.shellInfo && this.shellInfo.codex) next.codex_bin = this.shellInfo.codex;
+    for (const kind of agentKinds) {
+      const { legacyBin } = getAgent(kind).install ?? {};
+      const ai = agentAISettings(next, kind);
+      if (Object.keys(ai).length) agents[kind] = { ...agents[kind], ai };
+      mirrorLegacyAI(next, kind, ai);
+      const found = this.shellInfo?.[kind];
+      if (legacyBin && found) next[legacyBin] = found;
+    }
+    if (Object.keys(agents).length) next.agents = agents;
     if (JSON.stringify(next) === JSON.stringify(current)) return next;
     fsSync.mkdirSync(this.dataDir(), { recursive: true, mode: 0o700 });
     const tmp = this.configPath() + ".tmp";
@@ -208,13 +258,25 @@ class RuntimeMethods {
    * the port is reported as such; otherwise ours is extracted and started. {ok, reason}.
    */
   async startServer() {
+    const stopError = await (this.stoppingServer ?? this.app?.[STOPPING_CATALOG]);
+    if (stopError) return { ok: false, reason: this.t("setup.restartFailed", { error: stopError.message }) };
     const health = await this.healthInfo();
     const payload = this.embeddedPayload();
     if (health && health.app === "session-atlas") {
       // A server from another build (left by an earlier plugin version) is stopped and replaced by ours.
       const stale = payload && health.version && health.version !== payload.version;
-      if (!stale) return { ok: true, reason: null };
-      await this.atlasRequest("POST", "/api/shutdown", {});
+      if (!stale) {
+        this.writeServerConfig();
+        if (!this.shellInfo && this.shellProbe) {
+          void this.shellProbe().then(() => this.writeServerConfig()).catch(error => {
+            console.error("AI Session Atlas: could not refresh discovered commands", error);
+          });
+        }
+        return { ok: true, reason: null };
+      }
+      const shutdown = await this.atlasRequest("POST", "/api/shutdown", {});
+      // 2.23.3 creates the token on the first write or page load.
+      if (shutdown.status === 403) await this.atlasRequest("POST", "/api/shutdown", {});
       for (let waited = 0; waited < 5000 && await this.healthInfo(500); waited += 250) {
         await new Promise((resolve) => window.setTimeout(resolve, 250));
       }
@@ -224,7 +286,6 @@ class RuntimeMethods {
     }
     if (!payload) return { ok: false, reason: this.t("server.noPayload") };
     const python = await this.findPython();
-    this.serverPython = python?.path;
     if (!python) {
       this.setupProblem = "python";
       return { ok: false, reason: this.t("server.noPython") };
@@ -235,13 +296,14 @@ class RuntimeMethods {
     const shell = await this.shellProbe();
     this.writeServerConfig();
     const log = fsSync.openSync(path.join(this.dataDir(), "server.log"), "a");
-    const env = Object.assign({}, process.env, { PYTHONPATH: dir, PYTHONDONTWRITEBYTECODE: "1",
-                                                 ATLAS_HOME: this.dataDir(), CODEX_HOME: this.codexHome() }, this.serverEnvExtra || {});
+    const env = { ...process.env, PYTHONPATH: dir, PYTHONDONTWRITEBYTECODE: "1", ATLAS_HOME: this.dataDir() };
     if (shell.PATH) env.PATH = shell.PATH;
-    for (const key of XDG_KEYS) if (shell[key] && !this.serverEnvExtra?.[key]) env[key] = shell[key];
-    this.serverProcess = childProcess.spawn(python.path, ["-m", "atlas.cli", "serve", "--port", String(this.atlasPort())],
-                                            { cwd: dir, env: openCodeChildEnv(env), stdio: ["ignore", log, log] });
-    this.serverProcess.on("exit", () => { this.serverProcess = null; });
+    for (const key of SHELL_ROOTS) if (shell[key]) env[key] = shell[key];
+    Object.assign(env, agentProfileEnv(this, "codex", env), this.serverEnvExtra);
+    const server = childProcess.spawn(python.path, ["-m", "atlas.cli", "serve", "--port", String(this.atlasPort())],
+                                      { cwd: dir, env: openCodeChildEnv(env), stdio: ["ignore", log, log] });
+    this.serverProcess = server;
+    server.on("exit", () => { if (this.serverProcess === server) this.serverProcess = null; });
     fsSync.closeSync(log);
     for (let waited = 0; waited < SERVER_WAIT_MS; waited += 250) {
       await new Promise((resolve) => window.setTimeout(resolve, 250));
@@ -266,10 +328,24 @@ class RuntimeMethods {
   }
 
   stopServer() {
-    if (this.serverProcess) {
-      this.serverProcess.kill("SIGTERM");
-      this.serverProcess = null;
-    }
+    const server = this.serverProcess;
+    if (this.stoppingServer || !server) return this.stoppingServer;
+    // The health endpoint can disappear before the child finishes its shutdown.
+    const stopping = once(server, "exit", { signal: AbortSignal.timeout(10_000) }).catch(error => {
+      if (error.name !== "AbortError") throw error;
+      if (server.exitCode != null || server.signalCode != null) return;
+      const forcedExit = once(server, "exit", { signal: AbortSignal.timeout(2000) });
+      server.kill("SIGKILL");
+      return forcedExit;
+    }).then(() => null, error => error).finally(() => {
+      this.stoppingServer = null;
+      if (this.app?.[STOPPING_CATALOG] === stopping) delete this.app[STOPPING_CATALOG];
+    });
+    this.stoppingServer = stopping;
+    // The next plugin instance can load before the previous instance's child exits.
+    if (this.app) this.app[STOPPING_CATALOG] = stopping;
+    server.kill("SIGTERM");
+    return this.stoppingServer;
   }
 }
 

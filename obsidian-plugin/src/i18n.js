@@ -1,11 +1,13 @@
 // Plugin strings in two languages. The default follows Obsidian's interface language
 // (getLanguage()); the settings can pin one.
 import { getLanguage } from "obsidian";
+import { agentKinds, getAgent } from "./agent-registry";
 import settingsRu from "./settings-lang-ru";
 import settingsEn from "./settings-lang-en";
 
 const STRINGS = {
   ru: {
+    "terminal.promptUncertain": "Первый запрос мог не отправиться. Проверь терминал.",
     "group.chip.moveHint": "Перетащить группу · Alt+←/→ — сдвинуть с клавиатуры",
     "updates.title": "Что нового",
     "updates.command": "Что нового в последнем обновлении",
@@ -21,14 +23,14 @@ const STRINGS = {
     "updates.workspaces.desc": "Собери нужные сессии в именованные воркспейсы. Карточки остаются на месте, пока агенты работают.",
     "updates.cardGrid.title": "Сетки до 5 × 5",
     "updates.cardGrid.desc": "Выбирай от 1 до 5 строк и колонок в компактном и подробном видах.",
-    "updates.workspaceSlots.title": "Место следует за вкладкой",
-    "updates.workspaceSlots.desc": "Если во вкладке сменить сессию, новая сессия займёт то же место. Место сессии, ожидающей восстановления, можно освободить.",
-    "updates.workspaceTransfers.title": "Перенос из группы с подтверждением",
-    "updates.workspaceTransfers.desc": "При создании воркспейса из группы Atlas покажет, откуда перенесёт уже размещённые сессии.",
-    "updates.longRuns.title": "Длинные автономные сессии",
-    "updates.longRuns.desc": "Карточка Codex в режиме цели или долгой сессии Claude Code показывает текущую работу, а «Предыдущие сообщения» сразу доходят до твоего запроса.",
-    "updates.numberedTitle.title": "Свободный номер в названии",
-    "updates.numberedTitle.desc": "Если название занято, «Открыть с помощью…» даст новой сессии «Название (2)». Сессия, вкладка и список показывают одно имя.",
+    "updates.agentPages.title": "У каждого агента своя страница",
+    "updates.agentPages.desc": "В разделе «Агенты» можно проверить путь к программе и её версию, выбрать папку данных и управлять интеграциями.",
+    "updates.launchPreview.title": "Предпросмотр команды",
+    "updates.launchPreview.desc": "Задай команду и аргументы по умолчанию и скопируй команду запуска с флагами Atlas.",
+    "updates.environmentSecrets.title": "Секреты Obsidian",
+    "updates.environmentSecrets.desc": "Храни значения переменных окружения в секретах Obsidian и используй их в новых вкладках.",
+    "updates.manualAI.title": "Агент для ручных сводок",
+    "updates.manualAI.desc": "Выбери агента для сводок и передачи сессий отдельно от агента классификации.",
     "updates.codexUsage.title": "Проверка лимитов Codex",
     "updates.codexUsage.desc": "Автоматическую проверку расхода Codex можно выключить в настройках интеграций.",
     "updates.catalogLabels.title": "Подписи в каталоге",
@@ -56,12 +58,7 @@ const STRINGS = {
     "updates.all": "Все изменения ↗",
     "updates.done": "Понятно",
     "atlas.open": "Открыть каталог сессий",
-    "agent.claude": "Открыть Claude Code",
-    "agent.codex": "Открыть Codex",
-    "agent.opencode": "Новая сессия OpenCode",
-    "agent.claude.command": "Открыть терминал Claude Code",
-    "agent.codex.command": "Открыть терминал Codex",
-    "agent.opencode.command": "Новая сессия OpenCode",
+    "agent.newSession": "Новая сессия {agent}",
     "agent.noScript": "Нет {path} — перезапусти Obsidian или переустанови плагин из последнего релиза.",
     "dialog.planReady": "План готов",
     "dialog.multi": "Несколько вопросов разом — ответь во вкладке",
@@ -141,6 +138,7 @@ const STRINGS = {
     "server.noPython": "не найден подходящий python3 — открой настройки AI Session Atlas",
     "server.failedLog": "сервер не запустился, подробности — в {log}",
     "server.failed": "Не удалось запустить AI Session Atlas: {error}",
+    "server.pageReload": "Atlas обновился — перезагрузи страницу",
     "server.notRaised": "atlas ensure не запустил сервер",
     "server.down": "Сервер AI Session Atlas не отвечает.",
     "server.hint": "Причина — в уведомлении; после исправления нажми «Повторить».",
@@ -153,8 +151,6 @@ const STRINGS = {
     ...settingsRu,
     "mail.sent": "Агенту «{name}» отправлено уведомление о письме",
     "firstRun.title": "AI Session Atlas готов. Что включено:",
-    "firstRun.limits": "лимиты подписки в верхней панели: строка состояния добавлена в {file}",
-    "firstRun.limitsCopy": "лимиты подписки в верхней панели: строка состояния добавлена в {file}, копия файла — рядом",
     "firstRun.ai": "ИИ-функции: темы, «Что сделано», заметка по сессии — по кнопке, после предпросмотра; автоклассификация выключена",
     "firstRun.agents": "кнопки агентов: {agents}",
     "firstRun.settings": "Выключить — в настройках плагина (нажми, чтобы открыть).",
@@ -173,9 +169,7 @@ const STRINGS = {
     "group.editor.name": "Название группы",
     "group.editor.namePlaceholder": "Название группы",
     "group.editor.color": "Цвет группы",
-    "group.editor.new.claude": "Новая вкладка Claude Code",
-    "group.editor.new.codex": "Новая вкладка Codex",
-    "group.editor.new.opencode": "Новая вкладка OpenCode",
+    "group.editor.new": "Новая вкладка {agent}",
     "group.editor.fold": "Свернуть группу",
     "group.editor.unfold": "Развернуть группу",
     "group.editor.ungroup": "Разгруппировать",
@@ -197,6 +191,7 @@ const STRINGS = {
     "group.color.grey": "серая",
   },
   en: {
+    "terminal.promptUncertain": "The first prompt may not have been sent. Check the terminal.",
     "group.chip.moveHint": "Drag to move the group · Alt+←/→ to move with the keyboard",
     "updates.title": "What’s new",
     "updates.command": "What’s new in the latest update",
@@ -212,14 +207,14 @@ const STRINGS = {
     "updates.workspaces.desc": "Arrange sessions in named workspaces. Cards stay in their chosen positions while agents work.",
     "updates.cardGrid.title": "Grids up to 5 × 5",
     "updates.cardGrid.desc": "Choose up to five rows and columns in both compact and detailed views.",
-    "updates.workspaceSlots.title": "Slots follow terminal tabs",
-    "updates.workspaceSlots.desc": "Switching conversations in a terminal tab keeps its place in the workspace. You can release a slot held for a session awaiting restore.",
-    "updates.workspaceTransfers.title": "Preview transfers from tab groups",
-    "updates.workspaceTransfers.desc": "When you create a workspace from a group, Atlas shows where each assigned session will move from.",
-    "updates.longRuns.title": "Long autonomous runs",
-    "updates.longRuns.desc": "Cards for Codex goal mode and long Claude Code runs show the current work, and Previous messages goes straight to your prompt.",
-    "updates.numberedTitle.title": "A free number in the title",
-    "updates.numberedTitle.desc": "When the name is taken, Resume with… names the new session \"Title (2)\". The session, its tab and the list show the same name.",
+    "updates.agentPages.title": "A page for each agent",
+    "updates.agentPages.desc": "Open Agents to check the executable and version, choose the data folder and manage integrations.",
+    "updates.launchPreview.title": "Preview the launch command",
+    "updates.launchPreview.desc": "Set a command and default arguments, then copy the launch command with the flags Atlas adds.",
+    "updates.environmentSecrets.title": "Obsidian secrets",
+    "updates.environmentSecrets.desc": "Store environment values as Obsidian secrets and use them in new agent tabs.",
+    "updates.manualAI.title": "An agent for manual summaries",
+    "updates.manualAI.desc": "Choose the agent for summaries and handoffs independently of classification.",
     "updates.codexUsage.title": "Codex usage checks",
     "updates.codexUsage.desc": "Turn off automatic Codex usage checks in the integration settings.",
     "updates.catalogLabels.title": "Clearer catalog labels",
@@ -247,12 +242,7 @@ const STRINGS = {
     "updates.all": "All changes ↗",
     "updates.done": "Got it",
     "atlas.open": "Open session catalog",
-    "agent.claude": "Open Claude Code",
-    "agent.codex": "Open Codex",
-    "agent.opencode": "New OpenCode session",
-    "agent.claude.command": "Open Claude Code terminal",
-    "agent.codex.command": "Open Codex terminal",
-    "agent.opencode.command": "New OpenCode session",
+    "agent.newSession": "New {agent} session",
     "agent.noScript": "{path} is missing — restart Obsidian or reinstall the plugin from the latest release.",
     "dialog.planReady": "Plan ready",
     "dialog.multi": "Several questions at once — answer in the tab",
@@ -331,6 +321,7 @@ const STRINGS = {
     "server.noPython": "no suitable python3 found — open AI Session Atlas settings",
     "server.failedLog": "the server did not start, see {log}",
     "server.failed": "Could not start AI Session Atlas: {error}",
+    "server.pageReload": "Atlas was updated — reload",
     "server.notRaised": "atlas ensure did not start the server",
     "server.down": "The AI Session Atlas server is not responding.",
     "server.hint": "The reason is in the notice; fix it and press Retry.",
@@ -343,8 +334,6 @@ const STRINGS = {
     ...settingsEn,
     "mail.sent": "Mail nudge sent to {name}",
     "firstRun.title": "AI Session Atlas is ready. Turned on:",
-    "firstRun.limits": "subscription limits in the header: a status line was added to {file}",
-    "firstRun.limitsCopy": "subscription limits in the header: a status line was added to {file}, a copy of the file is next to it",
     "firstRun.ai": "AI features: topics, What was done, session note — on a button, after a preview; auto-classification is off",
     "firstRun.agents": "agent buttons: {agents}",
     "firstRun.settings": "Turn things off in the plugin settings (click to open).",
@@ -363,9 +352,7 @@ const STRINGS = {
     "group.editor.name": "Group name",
     "group.editor.namePlaceholder": "Name this group",
     "group.editor.color": "Group color",
-    "group.editor.new.claude": "New Claude Code tab",
-    "group.editor.new.codex": "New Codex tab",
-    "group.editor.new.opencode": "New OpenCode tab",
+    "group.editor.new": "New {agent} tab",
     "group.editor.fold": "Collapse group",
     "group.editor.unfold": "Expand group",
     "group.editor.ungroup": "Ungroup",
@@ -406,7 +393,8 @@ function obsidianLanguage() {
 /** t(lang, key, {vars}): the string with {name} filled in; no translation → English; none at all → the key. */
 function translate(lang, key, vars) {
   const table = STRINGS[lang] || STRINGS.en;
-  const text = key in table ? table[key] : (key in STRINGS.en ? STRINGS.en[key] : key);
+  const kind = /^(?:agent|ai\.agent|settings\.agent)\.([a-z][a-z0-9-]*)(?:\.command)?$/.exec(key)?.[1];
+  const text = table[key] ?? STRINGS.en[key] ?? (agentKinds.includes(kind) ? getAgent(kind).label : key);
   return text.replace(/\{(\w+)\}/g, (m, name) => (vars && name in vars ? String(vars[name]) : m));
 }
 

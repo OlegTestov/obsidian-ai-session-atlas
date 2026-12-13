@@ -1,0 +1,16 @@
+{
+  "threads": {
+    "a": "019a0000-0000-7000-8000-000000000001",
+    "b": "019a0000-0000-7000-8000-000000000002",
+    "c": "019a0000-0000-7000-8000-000000000003",
+    "segment": "019a0000-0000-7000-8000-00000000000f"
+  },
+  "cases": [
+    {"name":"write beats a newer reader","resume":"a","open":[{"id":"a","mtime":10,"write":true},{"id":"b","mtime":30}],"owner":"a"},
+    {"name":"latest writer owns a segmented thread","resume":"a","open":[{"id":"b","mtime":20,"write":true,"segment":true},{"id":"a","mtime":10,"write":true},{"id":"c","mtime":30}],"owner":"b"},
+    {"name":"resume hint beats a newer reader","resume":"a","open":[{"id":"b","mtime":20},{"id":"a","mtime":10}],"owner":"a"},
+    {"name":"resume hint breaks ties between writers","resume":"a","open":[{"id":"b","mtime":20,"write":true},{"id":"a","mtime":20,"write":true}],"owner":"a"},
+    {"name":"ignore a child when a human rollout is open","resume":"a","open":[{"id":"a","mtime":10},{"id":"b","mtime":30,"write":true,"parent":"a"}],"owner":"a"},
+    {"name":"a child alone maps to the root for guarded input","resume":"a","closed":[{"id":"a","mtime":10}],"open":[{"id":"b","mtime":20,"write":true,"parent":"a"}],"owner":"a"}
+  ]
+}

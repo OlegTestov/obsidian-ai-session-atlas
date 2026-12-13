@@ -15,8 +15,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-from . import cache_rewrites, config, forks, openai_costs
-from .agents import CLAUDE, CODEX, OPENCODE, UnknownAgent, require
+from . import agents as registry, cache_rewrites, config, forks
 from .messages import msg
 
 PERIODS = {"today": None, "7d": 7, "30d": 30, "90d": 90, "all": None}
@@ -47,11 +46,11 @@ WITH d AS (
          MAX(a.active_s) AS act, MAX(a.model) AS model,
          MAX(a.input) AS inp, MAX(a.output) AS out, MAX(a.reasoning) AS reasoning, MAX(a.cache_read) AS cr,
          MAX(a.cache_write) AS cw, MAX(a.cost) AS cost, MAX(a.tools) AS tools,
-         MAX(COALESCE(NULLIF(s.agent, ''), :claude)) AS agent, MAX(a.sub) AS sub,
+         MAX(COALESCE(NULLIF(s.agent, ''), :legacy_agent)) AS agent, MAX(a.sub) AS sub,
          MAX(COALESCE(s.session_kind, '') <> 'interactive') AS bg
     FROM activity a JOIN sessions s ON s.session_id = a.session_id
    WHERE a.ts >= :since AND a.ts < :until AND (:auto OR s.session_kind = 'interactive'){agents}
-   GROUP BY a.key, CASE WHEN s.agent IN (:claude, :codex, '') THEN '' ELSE s.agent END)
+   GROUP BY a.key, CASE WHEN s.agent IN ('', {legacy_group}) THEN '' ELSE s.agent END)
 SELECT d.*, strftime('%Y-%m-%d %H', d.ts, 'localtime') AS lh,
        CAST(strftime('%w', d.ts, 'localtime') AS INTEGER) AS wd
   FROM d"""
@@ -59,22 +58,26 @@ SELECT d.*, strftime('%Y-%m-%d %H', d.ts, 'localtime') AS lh,
 
 def _rows(conn: sqlite3.Connection, since: datetime | None, until: datetime, auto: bool,
           agents: list[str] | None = None, prices: dict | None = None) -> list[dict]:
+    # The original transcript agents share copied message identities across converted sessions.
+    legacy = {f"legacy{i}": kind for i, kind in enumerate(registry.all())
+              if registry.get(kind).get("page", {}).get("legacyFilter")}
     params = {"since": _utc(since), "until": _utc(until) or "9", "auto": 1 if auto else 0,
-              "claude": CLAUDE, "codex": CODEX}
+              "legacy_agent": registry.CLAUDE, **legacy}
     where = ""
     if agents:
         params.update({f"ag{i}": a for i, a in enumerate(agents)})
         where = f" AND s.agent IN ({','.join(f':ag{i}' for i in range(len(agents)))})"
     rows = []
-    for raw in conn.execute(_ROWS.format(agents=where), params):
+    group = ",".join(":" + key for key in legacy) or "NULL"
+    for raw in conn.execute(_ROWS.format(agents=where, legacy_group=group), params):
         r = dict(raw)
         try:
-            agent = require(r["agent"], (CLAUDE, CODEX, OPENCODE), "statistics pricing")
-        except UnknownAgent as exc:
+            agent = registry.require_op(r["agent"], "reply_cost")
+        except registry.UnknownAgent as exc:
             _LOG.warning("Skipping activity for session %s (key %s): %s", r["sid"], r["key"], exc)
             continue
-        if agent == CODEX and r["kind"] == "a":
-            r["cost"] = openai_costs.reply_cost(r["model"], r["inp"], r["cr"], r["cw"], r["out"], prices)
+        if r["kind"] == "a" and registry.supports(agent, "activity_price"):
+            r["cost"] = registry.operation(agent, "activity_price")(r, prices)
         rows.append(r)
     return rows
 
@@ -219,7 +222,9 @@ def _breakdowns(conn: sqlite3.Connection, rows) -> dict:
                 "session": r["sid"], "agent": r["agent"]}
         agent_sessions[r["agent"]].add(r["sid"])
         if r["kind"] == "a":
-            keys["model"] = (r["model"] or "?") if r["agent"] == OPENCODE else _short_model(r["model"])
+            model = r["model"] or "?"
+            keys["model"] = (_short_model(model) if registry.get(r["agent"]).get("page", {}).get("modelLabel")
+                             == "compact" else model)
         for dim, key in keys.items():
             c = by[dim][key]
             c["cost"] += cost
@@ -298,8 +303,6 @@ def summary(conn: sqlite3.Connection, period: str = "7d", automation: bool = Fal
 
 
 def _summary(conn, period, automation, now, agents, prices) -> dict:
-    from . import agent_opencode
-
     period = period if period in PERIODS else "7d"
     started = time.monotonic()
     since, until = window(period, now)
@@ -307,10 +310,10 @@ def _summary(conn, period, automation, now, agents, prices) -> dict:
     out = {"period": period, "since": since.isoformat() if since else None,
            "until": until.isoformat(), "automation": automation, "agent_filter": agents,
            "totals": _totals(rows), "series": _series(rows, since, until),
-           "opencode_available": agent_opencode.status(conn)["available"]}
+           **registry.catalog_availability(conn)}
     out.update(_breakdowns(conn, rows))
     out["cache_rewrites"] = cache_rewrites.summarize(
-        conn, [r for r in rows if r["agent"] != OPENCODE], out["totals"]["cost"], prices,
+        conn, [r for r in rows if registry.cost_mode(r["agent"]) == "table"], out["totals"]["cost"], prices,
         _utc(since) if since else None)
     # The previous span of equal length, for "more / less than usual" comparison.
     if since is not None:

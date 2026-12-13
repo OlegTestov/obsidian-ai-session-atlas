@@ -11,9 +11,11 @@ const realLoad = Module._load;
 Module._load = (name, ...args) => name === "obsidian"
   ? { Notice: class {}, addIcon() {}, PluginSettingTab: class {}, Setting: class {} }
   : name === "electron" ? {} : realLoad(name, ...args);
-const { mailLaunchWords, MailLaunchMethods, sideloadBlocked } = loadSrc("mail-launch");
-const { shellQuote, agentTabEnv } = loadSrc("agents");
-const { DEFAULT_SETTINGS } = loadSrc("settings");
+const { mailLaunchWords, MailLaunchMethods } = loadSrc("mail-launch");
+const { sideloadBlocked } = loadSrc("agents/claude");
+const { shellQuote } = loadSrc("shell-words");
+const { agentTabEnv } = loadSrc("agents");
+const { DEFAULT_SETTINGS } = loadSrc("settings-model");
 const { STRINGS } = loadSrc("i18n");
 Module._load = realLoad;
 
@@ -75,6 +77,30 @@ test("writeMailArgs writes one line per agent with the bundled server and the ma
     assert.equal(text, mailLaunchWords(kind, { python: "/usr/bin/python3", root: "/Mail/root",
       script: path.join(runtime, "atlas", "agent_mail.py") }).map(shellQuote).join(" ") + "\n");
   }
+});
+
+test("mail preparation cannot overwrite a running catalog's extracted build", async () => {
+  const { plugin } = fixture();
+  const catalog = plugin.runtimeDir();
+  const { RuntimeMethods } = loadSrc("runtime");
+  fs.mkdirSync(catalog, { recursive: true });
+  fs.writeFileSync(path.join(catalog, ".version"), "old-build");
+  plugin.embeddedPayload = () => ({ version: "candidate", files: { "atlas/agent_mail.py": "fixture" } });
+  plugin.extractRuntime = RuntimeMethods.prototype.extractRuntime;
+  await plugin.writeMailArgs();
+  assert.equal(fs.readFileSync(path.join(catalog, ".version"), "utf8"), "old-build");
+  assert.equal(fs.readFileSync(path.join(plugin.dataDir(), "terminal-runtime/atlas/agent_mail.py"), "utf8"), "fixture");
+});
+
+test("turning off an agent retires only that agent's terminal mail flags", async () => {
+  const { plugin, file } = fixture();
+  await plugin.writeMailArgs();
+  const codex = fs.readFileSync(file("codex"), "utf8");
+  assert.match(fs.readFileSync(file("claude"), "utf8"), /agent-mail/);
+  plugin.settings.agentSettings = { claude: { mail: false } };
+  await plugin.writeMailArgs();
+  assert.equal(fs.readFileSync(file("claude"), "utf8"), "\n");
+  assert.equal(fs.readFileSync(file("codex"), "utf8"), codex);
 });
 
 test("writeMailArgs writes empty lines when mail is off, python is missing, or the server file is missing", async () => {

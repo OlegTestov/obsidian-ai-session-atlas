@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
+from .cards import ServiceActionError
 from .messages import msg
 
 TESTED_VERSION = "2.3.2"
@@ -30,14 +31,12 @@ _start_lock = threading.Lock()
 _starting = threading.Event()
 
 
-class ServiceError(ValueError):
+class ServiceError(ServiceActionError):
     def __init__(self, state, status=None, *, dispatched=False, error_body=None, **details):
-        self.state = state
-        self.status = status
         self.dispatched = dispatched
         self.error_body = error_body
         key = "profile_unknown" if state == "profile" and not details else state
-        super().__init__(msg("opencode." + key, **details))
+        super().__init__(state, status, msg("opencode." + key, **details))
 
 
 class PollBudgetExpired(Exception):
@@ -104,27 +103,57 @@ class Discovery:
         return self.registration.version if self.registration else None
 
 
+def path_binary():
+    from . import agent_resolver, agents
+
+    forced = agent_resolver.forced_bin(agents.OPENCODE)
+    if forced is not None:
+        return forced or None
+    return next((path for name in agents.get(agents.OPENCODE)["launch"]["command"]
+                 if (path := shutil.which(name))), None)
+
+
+def _cached_install():
+    from . import agent_resolver, agents
+
+    if agent_resolver.forced_bin(agents.OPENCODE) is not None:
+        return {}
+    return agent_resolver.native(agents.OPENCODE)
+
+
 def binary():
-    override = os.environ.get("ATLAS_OPENCODE_BIN")
-    return override or None if override is not None else shutil.which("opencode") or shutil.which("opencode2")
+    return path_binary() or _cached_install().get("path")
 
 
 def child_env():
     return {key: value for key, value in os.environ.items() if key not in PASSWORD_VARIABLES}
 
 
+def _binary_env(executable):
+    env = child_env()
+    # Direct callers can validate a supplied executable. Only the trusted install gets its probe PATH.
+    if executable and executable != path_binary():
+        found = _cached_install()
+        if executable == found.get("path") and found.get("childPath"):
+            env["PATH"] = found["childPath"]
+    return env
+
+
 def launch_version(executable):
+    from . import agent_resolver, agents
+
     if not executable:
         raise ServiceError("not_installed")
     try:
         result = subprocess.run([executable, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, timeout=3, check=False, text=True, env=child_env())
+                                stderr=subprocess.DEVNULL, timeout=3, check=False, text=True,
+                                env=_binary_env(executable))
         version = result.stdout.strip().split()[-1].lstrip("v")
     except (OSError, subprocess.TimeoutExpired, IndexError, UnicodeError):
         raise ServiceError("request_failed") from None
     if result.returncode or not VERSION.fullmatch(version):
         raise ServiceError("request_failed")
-    if version.startswith("1."):
+    if int(version.split(".")[0]) < agent_resolver.install(agents.OPENCODE)["minMajor"]:
         raise ServiceError("v1")
     return version
 
@@ -391,8 +420,8 @@ def _call(registration, method, path, body=None, *, timeout=3, file=None, before
                 raise
 
 
-def _registered(starting=False):
-    if not binary():
+def _registered(starting=False, *, passive=False, require_binary=True):
+    if require_binary and not (path_binary() if passive else binary()):
         return Discovery("not_installed")
     file = registration_path()
     try:
@@ -404,8 +433,8 @@ def _registered(starting=False):
     return Discovery("registered", registration, file=file)
 
 
-def discover(*, starting=False, budget=None, profile_files=None):
-    found = _registered(starting)
+def discover(*, starting=False, budget=None, profile_files=None, require_binary=True):
+    found = _registered(starting, passive=budget is not None, require_binary=require_binary)
     if found.registration is None:
         return found
     registration, file = found.registration, found.file
@@ -470,10 +499,13 @@ def active_sessions(expected):
 
 
 def _start():
-    env = child_env()
+    executable = binary()
+    if not executable:
+        return
+    env = _binary_env(executable)
     env.pop("OPENCODE_CLI_CONFIG_CONTENT", None)
     with suppress(OSError, subprocess.TimeoutExpired):
-        subprocess.run([binary(), "service", "start"], env=env, stdin=subprocess.DEVNULL,
+        subprocess.run([executable, "service", "start"], env=env, stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False)
 
 

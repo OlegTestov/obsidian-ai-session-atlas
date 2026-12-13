@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { context, flat, controls, Element, STRINGS, settled, translate } from "./helpers/settings.mjs";
+import { context, flat, controls, definitionFor, modals, Element, STRINGS, translate, settled } from "./helpers/settings.mjs";
 
 describe("settings discovery",()=>{
  it("cached server definitions read current values whenever settings reopen",async()=>{
@@ -12,7 +12,7 @@ describe("settings discovery",()=>{
  it("Codex usage limits are enabled by default and follow the server config while Codex is installed",async()=>{
   const {tab,plugin,config,effects}=context();
   const find=()=>flat(tab.getSettingDefinitions()).find(d=>d.name==="setup.codexLimits");
-  assert.equal(find(),undefined);
+  assert.ok(find());
   plugin.settings.agentsFound={codex:true};
   plugin.agentEnabled=kind=>plugin.settings.agents[kind]!==false;
   const def=find();
@@ -28,72 +28,54 @@ describe("settings discovery",()=>{
   plugin.settings.agents={codex:false};
   assert.ok(find());
  });
- it("refresh falls back to display on hosts without the settings-search API",async()=>{
-  const {tab}=context({legacy:true});tab.display();
-  let displayed=0;tab.display=()=>displayed++;
-  await tab.refresh();assert.equal(displayed,1);
+ it("has one native settings model and no legacy renderer",()=>{
+  const {tab}=context();
+  assert.equal(Object.hasOwn(Object.getPrototypeOf(tab),"display"),false);
+  assert.equal(tab.getSettingDefinitions().filter(def=>def.type==="group").length,6);
  });
  it("provides localized searchable definitions for plugin and server settings",()=>{
   const {tab}=context();const defs=flat(tab.getSettingDefinitions());
-  for(const key of ["settings.language","settings.agent.claude","settings.agent.codex","settings.fontSize",
+  for(const key of ["settings.language","agentSettings.enabled","agentSettings.command","settings.fontSize",
    "settings.notify","updates.setting","cfg.roots","cfg.sensitive","ai.enabled",
    "ai.model.classification","ai.agent","ai.codexModel","codexHook","adv.python","adv.shell"]){
    assert.ok(defs.some(d=>d.name===key),key);
   }
   assert.ok(!defs.some(d=>d.name==="ai.language"),"one language: the plugin's");
-  assert.ok(defs.every(d=>typeof d.name==="string"&&typeof d.render==="function"));
+  assert.ok(defs.every(d=>typeof d.name==="string" && d.name.length > 0));
  });
  it("declarative agent controls preserve persistence and runtime side effects",async()=>{
   const {tab,plugin,saved,effects}=context();
-  const defs=flat(tab.getSettingDefinitions());
-  await controls(defs.find(d=>d.name==="settings.agent.codex"))[0](false);
-  const args=controls(defs.find(d=>d.name==="settings.args.codex"));
+  const row=definitionFor(tab,"agentSettings.enabled","codex");
+  await tab.setControlValue(row.control.key,false);
+  const args=controls(definitionFor(tab,"agentSettings.args","codex"));
   await args.type("--example");
   assert.deepEqual(effects,["buttons"]);
   await args.blur();await args.blur();
   assert.equal(plugin.settings.agents.codex,false);
-  assert.equal(plugin.settings.agentArgs.codex,"--example");
+  assert.equal(plugin.settings.agentSettings.codex.args,"--example");
   assert.equal(saved.length,2);assert.deepEqual(effects,["buttons","args"]);
  });
- it("validates the OpenCode data folder and persists both an override and the automatic choice",async()=>{
-  const {tab,plugin,config}=context();
-  plugin.shellInfo={XDG_DATA_HOME:"/tmp/fixture-xdg"};
-  plugin.t=(key,vars)=>vars?.value || key;
-  const field=controls(flat(tab.getSettingDefinitions()).find(d=>d.name==="opencode.home"));
-  assert.match(field.placeholder,/\/tmp\/fixture-xdg\/opencode/);
-  await field.type("relative");
-  await field.blur();
-  assert.equal(plugin.settings.opencodeHome,"");
-  await field.type("/tmp/OpenCode Data");
-  await field.blur();
-  assert.equal(plugin.settings.opencodeHome,"/tmp/OpenCode Data");
-  assert.equal(config.opencode_home,"/tmp/OpenCode Data");
-  await field.type("");
-  await field.blur();
-  assert.equal(config.opencode_home,"");
- });
- it("localizes the OpenCode status from the shell probe and the database",async()=>{
-  const cases=[
-   ["missing",false,"Not found — optional","Не найден — необязательно"],
-   ["missing",true,"Found","Найден"],
-   ["v2",false,"Found","Найден"],
-   ["v1",true,"OpenCode 1 is unsupported — upgrade to OpenCode 2","OpenCode 1 не поддерживается — обнови до OpenCode 2"],
-   ["unsupported",true,"This OpenCode version is unsupported","Версия OpenCode не поддерживается"],
-  ];
-  for(const [state,found,en,ru] of cases){
-   for(const [lang,expected] of [["en",en],["ru",ru]]){
-    const {tab,plugin}=context();
-    plugin.t=(key,vars)=>translate(lang,key,vars);
-    plugin.shellProbe=async()=>found?{opencode:"/bin/opencode"}:{};
-    plugin.atlasRequest=async()=>({status:200,data:{sessions:0,indexing:false,opencode:{state}}});
-    const status=new Element({setTimeout(){},clearTimeout(){}});
-    const def=flat(tab.getSettingDefinitions()).find(d=>d.name===plugin.t("setup.index"));
-    const cleanup=def.render({settingEl:status});
-    await settled();
-    assert.equal(status.children[0].children[1].children.find(r=>r.name==="OpenCode")?.desc,expected);
-    cleanup();
-   }
+ it("validates the OpenCode folder and saves an explicit reset over the old config",async()=>{
+  const {tab,plugin,config,effects}=context();
+  config.opencode_home="/tmp/fixture-ai";
+  tab.resolveAgentSettings=async (_plugin,_kind,home)=>home?.includes("Old Service")
+    ? {error:"Select the running service’s data folder or start the intended profile."} : {};
+  const field=controls(definitionFor(tab,"agentSettings.home","opencode"));
+  assert.equal(field.value(),"/tmp/fixture-ai");
+  for(const rejected of ["relative","/tmp/Old Service"]){
+   await field.type(rejected);await field.blur();
+   assert.equal(plugin.settings.agentSettings,undefined);
+   assert.ok(field.error);
   }
+  await field.type("/tmp/OpenCode Data");await field.blur();
+  await settled();
+  assert.equal(plugin.settings.agentSettings.opencode.home,"/tmp/OpenCode Data");
+  await field.type("");await field.blur();
+  assert.equal(plugin.settings.agentSettings.opencode.home,"");
+  assert.equal(config.opencode_home,"/tmp/fixture-ai");
+  await settled();
+  assert.deepEqual(effects,["config","refresh","config","refresh"]);
+  assert.equal(controls(definitionFor(tab,"agentSettings.home","opencode")).value(),"");
  });
  it("the AI agent choice starts at auto and saves to config.json",async()=>{
   const {tab,config}=context();const def=flat(tab.getSettingDefinitions()).find(d=>d.name==="ai.agent");
@@ -101,12 +83,17 @@ describe("settings discovery",()=>{
   await h[0]("codex");assert.equal(config.ai_agent,"codex");
   assert.equal(controls(def).values[0],"codex");
  });
- it("the Codex hook toggle shows the file's state and turns the hook on and off",async()=>{
-  const {tab,plugin,effects}=context();const def=flat(tab.getSettingDefinitions()).find(d=>d.name==="codexHook");
-  const h=controls(def);assert.equal(h.values[0],false);
-  await h[0](true);await h[0](false);
-  assert.deepEqual(effects.filter(e=>String(e).startsWith("hook:")),["hook:true","hook:false"]);
-  plugin.codexHookState=()=>({state:"ours"});assert.equal(controls(def).values[0],true);
+ it("Codex integration asks for confirmation, and cancel leaves the file and settings untouched",async()=>{
+  const {tab,saved}=context();
+  await definitionFor(tab,"integration.install","codex").action();
+  const modal=modals.at(-1);
+  assert.ok(modal.active);
+  assert.match(modal.contentEl.children[0].textContent,/hooks\.json$/);
+  assert.match(modal.contentEl.children[1].textContent,/hooks\.PermissionRequest[\s\S]*codex_hook\.py/);
+  modal.buttons[0].click();
+  assert.equal(modal.active,false);
+  assert.deepEqual(saved,[]);
+  assert.equal(definitionFor(tab,"integration.remove","codex"),undefined);
  });
  it("changing the language refreshes native settings search definitions",async()=>{
   const {tab,plugin,effects}=context();
@@ -118,18 +105,18 @@ describe("settings discovery",()=>{
  });
  it("the mail folder is saved on blur only, and only when it is a usable absolute path",async()=>{
   const {tab,plugin,saved}=context();const def=flat(tab.getSettingDefinitions()).find(d=>d.name==="mail.root");
-  let value="",blur=null;const shown=[],changes=[];
-  const control={setPlaceholder(){return this;},setValue(v){shown.push(v);value=v;return this;},getValue:()=>value,
-   onChange(fn){changes.push(fn);return this;},inputEl:{addEventListener:(type,fn)=>{if(type==="blur")blur=fn;}}};
-  def.render({addText(fn){fn(control);return this;}});
-  for(const fn of changes)await fn("/Users/me/par");            // typing a partial path
-  value="/Users/me/par";assert.deepEqual(saved,[]);assert.equal(plugin.settings.agentMailRoot,"");
-  for(const bad of ["relative/box","~/","/","~"]){value=bad;await blur();}
+  const control=controls(def);
+  await control.type("/Users/me/par");
   assert.deepEqual(saved,[]);assert.equal(plugin.settings.agentMailRoot,"");
-  assert.deepEqual(shown.slice(-4),["","","",""]);
-  value="/Users/me/mailbox";await blur();
+  for(const bad of ["relative/box","~/","/","~"]){
+   await control.type(bad);await control.blur();
+   assert.equal(control.error,"mail.root.invalid");
+   assert.equal(control.value(),"");
+  }
+  assert.deepEqual(saved,[]);assert.equal(plugin.settings.agentMailRoot,"");
+  await control.type("/Users/me/mailbox");await control.blur();
   assert.equal(plugin.settings.agentMailRoot,"/Users/me/mailbox");assert.equal(saved.length,1);
-  value="";await blur();assert.equal(plugin.settings.agentMailRoot,"");
+  await control.type("");await control.blur();assert.equal(plugin.settings.agentMailRoot,"");
  });
  it("the mail launch flags are rewritten when the mail folder or the wake switch changes",async()=>{
   const {tab,effects}=context();const defs=flat(tab.getSettingDefinitions());
@@ -167,8 +154,11 @@ describe("settings regressions",()=>{
   const {tab,config,plugin,saved,effects}=context();
   const defs=flat(tab.getSettingDefinitions());
   for(const key of ["cfg.vaults","cfg.roots","cfg.domains","cfg.rules","cfg.sensitive","cfg.tickets",
-   "ai.model.classification","ai.model.catalog_summary","ai.model.handoff","ai.codexModel","codexHook.home","mail.root"]){
-   const field=controls(defs.find(d=>d.name===key));
+   "ai.model.classification","ai.model.catalog_summary","ai.model.handoff","ai.codexModel","agentSettings.home","mail.root"]){
+   const def=defs.find(d=>d.name===key);
+   const field=controls(def);
+   await field.blur();
+   await field.type(field.value());
    await field.blur();
    assert.deepEqual(effects,[],key);
   }
@@ -194,7 +184,7 @@ describe("settings regressions",()=>{
    const control=field(key);
    assert.equal(control.disabled,true);
    assert.equal(control.values[0],value);
-   assert.equal(control.desc,"settings.notify.disabled");
+   assert.equal(control.desc,key+".desc");
   }
   assert.equal(saved.at(-1).systemNotify,true);assert.equal(saved.at(-1).noticeHold,"sticky");
   await field("settings.notify")[0](true);
@@ -221,52 +211,36 @@ describe("settings regressions",()=>{
  });
 });
 
-// The settings keys and controls shipped in 2.15.1, matched to their current definitions.
-const MASTER_CONTROLS={
- language:["settings.language","dropdown"],showWhatsNew:["updates.setting","toggle"],explorerClicks:["settings.explorer","toggle"],
- "agents.claude":["settings.agent.claude","toggle"],"agents.codex":["settings.agent.codex","toggle"],
- loadAgentTabs:["settings.loadAgentTabs","toggle"],terminalFontSize:["settings.fontSize","slider"],
- notify:["settings.notify","toggle"],systemNotify:["settings.systemNotify","toggle"],noticeHold:["settings.noticeHold","dropdown"],
- wakeOnMail:["mail.wake","toggle"],llm_enabled:["ai.enabled","toggle"],ai_agent:["ai.agent","dropdown"],
- sensitive:["cfg.sensitive","area"],vaults:["cfg.vaults","area"],workspace_roots:["cfg.roots","area"],domains:["cfg.domains","area"],
- vault_domain_rules:["cfg.rules","area"],ticket_prefixes:["cfg.tickets","text"],statusLine:["setup.limits","toggle"],
- codex_usage_enabled:["setup.codexLimits","toggle"],
- "hooks.PermissionRequest":["codexHook","toggle"],codexHome:["codexHook.home","text"],
- "agentArgs.claude":["settings.args.claude","text"],"agentArgs.codex":["settings.args.codex","text"],shellPath:["adv.shell","text"],
- "models.classification":["ai.model.classification","text"],"models.catalog_summary":["ai.model.catalog_summary","text"],
- "models.handoff":["ai.model.handoff","text"],force_1m:["ai.force1m","toggle"],codex_model:["ai.codexModel","text"],
- agentMailRoot:["mail.root","text"],agentMailScript:["mail.script","text"],pythonPath:["adv.python","text"],
-};
-
-it("settings layout keeps all master controls in the specified section and row order",()=>{
- const {tab,plugin}=context();
- plugin.settings.agentsFound={codex:true};
+it("settings layout keeps section order and every shipped agent has its own fields",()=>{
+ const {tab}=context();
  const defs=tab.getSettingDefinitions();
- assert.deepEqual(defs.map(def=>[def.heading||def.name,def.items?.map(row=>row.name)]),[
-  ["setup.heading",["setup.index"]],
-  ["settings.generalHeading",["settings.language","updates.setting","settings.explorer"]],
-  ["settings.agentsHeading",["settings.agent.claude","settings.agent.codex","settings.agent.opencode","settings.loadAgentTabs","settings.fontSize","mail.wake"]],
-  ["cfg.heading",["cfg.vaults","cfg.roots","cfg.domains","cfg.rules","cfg.tickets"]],
-  ["ai.heading",["ai.enabled","ai.agent","ai.openCodeModel","cfg.sensitive","ai.classification"]],
-  ["settings.notificationsHeading",["settings.notify","settings.systemNotify","settings.noticeHold"]],
-  ["adv.integrations",["adv.defaults","setup.limits","setup.codexLimits","codexHook","codexHook.home","opencode.home"]],
-  ["adv.launch",["settings.args.claude","settings.args.codex","settings.args.opencode","adv.shell"]],
-  ["adv.models",["ai.model.classification","ai.model.catalog_summary","ai.model.handoff","ai.force1m","ai.codexModel"]],
-  ["adv.mail",["mail.root","mail.script"]],
-  ["adv.diagnostics",["setup.macos","setup.python","adv.python","setup.agentPath.Claude Code","setup.agentPath.Codex","setup.agentPath.OpenCode","setup.address"]],
+ assert.deepEqual(defs.map(def=>def.heading||def.name),[
+  "settings.language","updates.setting","settings.explorer","settings.loadAgentTabs","adv.shell","settings.fontSize",
+  "settings.agentsHeading","cfg.heading","ai.heading","settings.notificationsHeading","adv.mail","adv.diagnostics",
  ]);
- const rows=flat(defs);
- for(const [key,[name,type]] of Object.entries(MASTER_CONTROLS)){
-  const row=rows.find(def=>def.name===name);
-  assert.ok(row,key);
-  assert.deepEqual(controls(row).types,[type],key);
+ const pages=defs.find(def=>def.heading==="settings.agentsHeading").items;
+ assert.deepEqual(pages.map(page=>page.id),["agent-claude","agent-codex","agent-opencode"]);
+ for(const page of pages){
+   assert.deepEqual(page.items.filter(def=>def.visible?.()!==false).map(def=>def.name??def.heading),[
+    "agentSettings.status","agentSettings.enabled","agentSettings.command","agentSettings.args","env.title",
+    "agentSettings.launchDetails", ...(page.id==="agent-opencode"?[]:["agentSettings.integrations"]),
+    "agentSettings.models",
+   ]);
+   assert.equal(page.items[1].control.type,"toggle");
+   for(const name of ["agentSettings.command","agentSettings.args","agentSettings.home"])
+    assert.deepEqual(controls(flat(page.items).find(def=>def.name===name)).types,["text"]);
  }
+ assert.deepEqual(pages.map(page=>flat(page.items).filter(def=>/^ai\.|^setup\.limits|^codexHook/.test(def.name)).map(def=>def.name)),[
+   ["setup.limits","ai.model.classification","ai.model.catalog_summary","ai.model.handoff","ai.force1m"],
+   ["codexHook","ai.codexModel"],
+   ["ai.openCodeModel"],
+ ]);
 });
 
 it("settings headings, rows, and state strings are bilingual and descriptions stay within 120 characters",()=>{
  const {tab,plugin}=context();
  plugin.settings.agentsFound={codex:true};
- const settingsKey=/^(?:setup|settings|mail|ai|cfg|adv|codexHook)(?:\.|$)|^updates\.setting/;
+ const settingsKey=/^(?:setup|settings|mail|ai|cfg|adv|codexHook|agentSettings|env|integration)(?:\.|$)|^updates\.setting/;
  for(const lang of ["en","ru"]){
   plugin.t=(key,vars)=>{
    assert.ok(Object.hasOwn(STRINGS[lang],key),`${lang}: ${key}`);

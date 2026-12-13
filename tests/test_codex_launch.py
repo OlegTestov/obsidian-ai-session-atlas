@@ -13,7 +13,7 @@ import urllib.request
 
 import pytest
 
-from atlas import actions, db, enrich, index, launch, prompts
+from atlas import actions, agent_codex, db, enrich, index, launch, launch_argv, prompts
 from tests.conftest import cx_agent, cx_context, cx_meta, cx_user, user_text
 
 SOURCE = "019e0000-aaaa-7000-8000-000000000001"     # the Codex thread a handoff was made from
@@ -33,7 +33,7 @@ def _words(command):
 
 def _index(atlas_env):
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return conn
 
 
@@ -41,14 +41,14 @@ def _index(atlas_env):
 
 def test_codex_handoff_command_is_codex_with_the_handoff_prompt():
     path = "/h/it's here/launch-019e0000-0123456789ab.md"
-    cmd = actions.new_session_command("/Users/u/it's demo", CLAUDE_ID, path, agent="codex")
+    cmd = launch_argv.copy_command(actions.handoff_launch("/Users/u/it's demo", CLAUDE_ID, path, agent="codex"))
     cd, words = _words(cmd)
     assert cd == ["cd", "/Users/u/it's demo"]
     assert words == ["codex", prompts.resume(path)]
 
 
 def test_claude_handoff_command_is_unchanged():
-    cmd = actions.new_session_command("/x", CLAUDE_ID, "/h/launch-11111111.md")
+    cmd = launch_argv.copy_command(actions.handoff_launch("/x", CLAUDE_ID, "/h/launch-11111111.md", agent="claude"))
     assert _words(cmd)[1] == ["claude", "--session-id", CLAUDE_ID, prompts.resume("/h/launch-11111111.md")]
 
 
@@ -62,15 +62,15 @@ def test_claude_handoff_command_is_unchanged():
 ])
 def test_prompt_is_never_a_flag_or_subcommand(prompt, word):
     for agent in ("claude", "codex"):
-        words = _words(actions.agent_command("/x", agent, CLAUDE_ID, prompt))[1]
+        words = _words(launch_argv.copy_command(launch_argv.Launch(agent, "new", "/x", CLAUDE_ID, prompt=prompt)))[1]
         assert words[-1] == word, (agent, prompt)
 
 
 def test_handoff_names_codex_launches_uniquely():
     a, b = actions.handoff_name(SOURCE, "codex"), actions.handoff_name(SOURCE, "codex")
-    assert a != b and all(actions.CODEX_HANDOFF_NAME.match(n) for n in (a, b))
+    assert a != b and all(agent_codex.CODEX_HANDOFF_NAME.match(n) for n in (a, b))
     assert actions.handoff_name(CLAUDE_ID, "claude") == "launch-11111111.md"
-    assert not actions.CODEX_HANDOFF_NAME.match("launch-11111111.md")
+    assert not agent_codex.CODEX_HANDOFF_NAME.match("launch-11111111.md")
 
 
 # --- linking the new thread to its source -------------------------------------
@@ -102,7 +102,7 @@ def test_link_survives_a_rebuild_and_a_second_run_of_the_command(atlas_env, writ
     # The same command run again: a launch links one thread only.
     write_rollout([cx_meta(OTHER), cx_user(prompts.resume(path))], thread_id=OTHER, day="2026/09/02")
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]), full=True)
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])}, full=True)
     assert actions.lineage(conn, NEW)["derived_from"]["source_session_id"] == SOURCE
     assert actions.lineage(conn, OTHER)["derived_from"] is None
 
@@ -127,7 +127,10 @@ def test_claude_launch_is_never_taken_by_a_codex_thread(atlas_env, write_rollout
     write_rollout([cx_meta(NEW), cx_user(prompts.resume(path))], thread_id=NEW)
     conn = _index(atlas_env)
     assert actions.lineage(conn, NEW)["derived_from"] is None
-    assert actions.lineage(conn, new_id)["derived_from"]["source_session_id"] == CLAUDE_ID
+    assert actions.lineage(conn, new_id)["derived_from"] is None
+    pending = conn.execute("SELECT source_session_id, confirmed_at FROM pending_launches WHERE new_session_id=?",
+                           (new_id,)).fetchone()
+    assert tuple(pending) == (CLAUDE_ID, None)
 
 
 def test_prompt_mentioning_the_handoff_later_does_not_link(atlas_env, write_rollout):
@@ -168,7 +171,7 @@ def test_launch_route_starts_codex_for_a_codex_source_and_links_it(atlas_env, wr
 
     out = _post(base, token, "/api/launch", {"session_id": SOURCE})
     assert out["agent"] == "codex" and out["new_session_id"] is None
-    assert actions.CODEX_HANDOFF_NAME.match(os.path.basename(out["handoff_path"]))
+    assert agent_codex.CODEX_HANDOFF_NAME.match(os.path.basename(out["handoff_path"]))
     assert os.path.dirname(out["handoff_path"]) == enrich.handoff_dir()
     with open(out["handoff_path"], encoding="utf-8") as fh:
         assert fh.read() == "# handoff"
@@ -181,7 +184,7 @@ def test_launch_route_starts_codex_for_a_codex_source_and_links_it(atlas_env, wr
     assert actions.lineage(conn, NEW)["derived_from"]["source_session_id"] == SOURCE
 
     claude = _post(base, token, "/api/launch", {"session_id": CLAUDE_ID})
-    assert claude["agent"] == "claude" and actions.valid_session_id(claude["new_session_id"])
+    assert claude["agent"] == "claude" and actions.valid_session_id(claude["new_session_id"], agent="claude")
     assert _words(claude["command"])[1][:3] == ["claude", "--session-id", claude["new_session_id"]]
 
 
@@ -204,7 +207,7 @@ def test_new_session_with_codex(atlas_env, folder):
     assert cd == ["cd", folder] and words == ["codex", "почини 'кавычки'; rm -rf ~ && $(whoami)"]
     assert _words(launch.new_session(conn, folder, "  ", "codex")["command"])[1] == ["codex"]
     assert _words(launch.new_session(conn, folder, "--yolo", "codex")["command"])[1] == ["codex", " --yolo"]
-    claude = launch.new_session(conn, folder, "привет мир")
+    claude = launch.new_session(conn, folder, "привет мир", agent="claude")
     assert claude["agent"] == "claude" and _words(claude["command"])[1][:2] == ["claude", "--session-id"]
 
 
@@ -218,10 +221,13 @@ def test_new_session_route_takes_the_agent(atlas_env, folder, live_server):
     base, token = live_server
     out = _post(base, token, "/api/new-session", {"cwd": folder, "prompt": "сделай отчёт", "agent": "codex"})
     assert _words(out["command"])[1] == ["codex", "сделай отчёт"] and out["session_id"] is None
-    plain = _post(base, token, "/api/new-session", {"cwd": folder, "prompt": "сделай отчёт"})
+    plain = _post(base, token, "/api/new-session", {"cwd": folder, "prompt": "сделай отчёт", "agent": "claude"})
     assert plain["agent"] == "claude" and _words(plain["command"])[1][0] == "claude"
     with pytest.raises(urllib.error.HTTPError) as err:
         _post(base, token, "/api/new-session", {"cwd": folder, "prompt": "x", "agent": "codex; id"})
+    assert err.value.code == 400
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _post(base, token, "/api/new-session", {"cwd": folder, "prompt": ""})
     assert err.value.code == 400
 
 
@@ -233,7 +239,7 @@ def test_a_linked_thread_keeps_its_one_launch(atlas_env, write_rollout):
     write_rollout([cx_meta(NEW), cx_user(prompts.resume(first) + "\n" + prompts.resume(second))], thread_id=NEW)
     _index(atlas_env)
     conn = _conn(atlas_env)
-    stats = index.index_all(conn, root=str(atlas_env["projects"]), full=True)
+    stats = index.index_all(conn, roots={"claude": str(atlas_env["projects"])}, full=True)
     assert stats["errors"] == 0
     assert actions.lineage(conn, NEW)["derived_from"]["source_session_id"] == SOURCE
     assert conn.execute("SELECT count(*) FROM pending_launches WHERE confirmed_at IS NULL").fetchone()[0] == 1

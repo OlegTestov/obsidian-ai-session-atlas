@@ -4,6 +4,10 @@ import { execFileSync } from "child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { validId } from "./agent-registry";
 
+const openCodeStarting = new WeakMap();
+
+// Held PTYs from older plugin versions still carry OpenCode's original fields.
+const openCodeAttempt = pty => pty?.atlasLaunch?.attempt ?? pty?.openCodeAttempt;
 const INSTANCE = /^[A-Za-z0-9_.-]{1,96}$/;
 
 function openCodeChildEnv(env = process.env) {
@@ -32,16 +36,19 @@ function readOpenCodeTab(dataDir, instance, maxAge = 8000) {
   const verified = age >= 0 && age <= maxAge && (route.route === "home"
     || (route.route === "session" && session(route.current)));
   return { current: verified ? session(route.current) : null, verified: Boolean(verified),
-           last: session(matching ? route.last : null) || session(launch.last), cwd: launch.cwd,
+           last: session(matching ? route.last : null) || session(launch.last),
+           verifiedLast: (matching && (route.route === "session" || route.route === "home")
+             ? session(route.last) || session(route.current) : null) || session(launch.verified_last), cwd: launch.cwd,
            attempt: launch.attempt };
 }
 
 function openCodeLaunchEnded(dataDir, instance, pty) {
   if (pty?.exited) return true;
-  if (!pty?.openCodeAttempt || !INSTANCE.test(instance || "")) return false;
+  const attempt = openCodeAttempt(pty);
+  if (!attempt || !INSTANCE.test(instance || "")) return false;
   const file = path.join(dataDir, "opencode-tabs", instance + ".exited");
   try {
-    return fs.statSync(file).size === 32 && fs.readFileSync(file, "utf8") === pty.openCodeAttempt;
+    return fs.statSync(file).size === 32 && fs.readFileSync(file, "utf8") === attempt;
   } catch { return false; }
 }
 
@@ -56,10 +63,11 @@ async function waitForOpenCodeSession(dataDir, leaf, instance, sid, workspace) {
     const pty = leaf.view?.pty;
     if (openCodeLaunchEnded(dataDir, instance, pty)) return false;
     const record = pty && readOpenCodeTab(dataDir, instance);
-    if (record?.current === sid && (!pty.openCodeAttempt || record.attempt === pty.openCodeAttempt)) return true;
+    const attempt = openCodeAttempt(pty);
+    if (record?.current === sid && (!attempt || record.attempt === attempt)) return true;
     await delay(120);
   }
-  return false;
+  return true;
 }
 
 function openCodePromptReady(lines) {
@@ -71,25 +79,28 @@ function openCodePromptReady(lines) {
     && lines.slice(row + 1, edge).some(line => /^\s*┃\s+\S.+\S/.test(line));
 }
 
-function sendOpenCodeFirstPrompt(view, pty, previouslyResumed) {
-  const { instance, firstPrompt } = view.state;
-  if (previouslyResumed || !firstPrompt || typeof instance !== "string" || !INSTANCE.test(instance)) return;
-  const marker = path.join(view.plugin.dataDir(), "opencode-tabs", instance + ".sent");
+function sendOpenCodeFirstPrompt(view, pty, firstPrompt) {
   const prompt = Array.from(firstPrompt, c => c === "\n" || c === "\t" || (c >= " " && c !== "\x7f")
     ? c : "").join("").trim();
-  if (!prompt || fs.existsSync(marker)) return;
+  if (!prompt) return;
+  let enter;
+  const owns = () => view.pty === pty && !pty.exited;
   const wait = window.setInterval(() => {
-    if (view.pty !== pty || pty.exited) { window.clearInterval(wait); return; }
+    if (!owns()) { window.clearInterval(wait); return; }
     if (!openCodePromptReady(view.plugin.screenLines(view.leaf))) return;
     window.clearInterval(wait);
-    try {
-      fs.writeFileSync(marker, "", { flag: "wx", mode: 0o600 });
-    } catch { return; }
-    const paste = prompt.includes("\n") ? `\x1b[200~${prompt}\x1b[201~` : prompt;
-    pty.write(paste);
-    window.setTimeout(() => { if (view.pty === pty && !pty.exited) pty.write("\r"); }, 150);
+    pty.firstPromptStatus = "uncertain";
+    pty.write(prompt.includes("\n") ? `\x1b[200~${prompt}\x1b[201~` : prompt);
+    enter = window.setTimeout(() => {
+      if (!owns()) return;
+      pty.write("\r");
+      pty.firstPromptStatus = "submitted";
+    }, 150);
   }, 180);
-  view.register(() => window.clearInterval(wait));
+  view.register(() => {
+    window.clearInterval(wait);
+    window.clearTimeout(enter);
+  });
 }
 
 function watchOpenCodeLayout(plugin) {
@@ -109,11 +120,12 @@ function watchOpenCodeLayout(plugin) {
       if (state?.state?.kind === "opencode" && INSTANCE.test(state.state.instance || "")) {
         const { instance } = state.state;
         const pty = leaf.view?.pty;
-        const starting = leaf.view?.openCodeLaunching;
-        const attempt = starting || (!pty?.exited && pty?.openCodeAttempt);
+        const active = !pty?.exited && openCodeAttempt(pty);
+        const starting = openCodeStarting.get(leaf.view);
+        const attempt = active || starting?.attempt;
         if (attempt) {
-          const startedAt = starting ? leaf.view.openCodeLaunchAt : pty.openCodeLaunchAt;
-          tabs.push({ instance, attempt, launching: true, startedAt, ptyPid: starting ? null : pty.pid });
+          const startedAt = active ? pty.atlasLaunch?.startedAt ?? pty.openCodeLaunchAt : starting.startedAt;
+          tabs.push({ instance, attempt, launching: true, startedAt, ptyPid: active ? pty.pid : null });
         }
       }
     });
@@ -137,5 +149,5 @@ function watchOpenCodeLayout(plugin) {
   });
 }
 
-export { openCodeChildEnv, openCodeLaunchEnded, openCodePromptReady, readOpenCodeTab,
+export { openCodeAttempt, openCodeStarting, openCodeChildEnv, openCodeLaunchEnded, openCodePromptReady, readOpenCodeTab,
   sendOpenCodeFirstPrompt, waitForOpenCodeSession, watchOpenCodeLayout };

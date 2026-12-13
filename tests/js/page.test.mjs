@@ -182,7 +182,7 @@ describe("active logic", () => {
 describe("dialog: the option answered with typed text", () => {
   const screens = JSON.parse(fs.readFileSync(path.join(FIXTURES, "dialog_screens.json"), "utf8"));
   const cx = JSON.parse(fs.readFileSync(path.join(FIXTURES, "codex_screens.json"), "utf8"));
-  const claude = (name) => loadSrc("dialog").parseDialog(screens[name]);
+  const claude = (name) => ({ ...loadSrc("dialog").parseDialog(screens[name]), agent: "claude" });
   const codex = (name) => loadSrc("dialog-codex").parseCodexDialog(cx[name]);
   test("Claude question: «Type something.» keeps its number", () => {
     assert.deepEqual(json(L.freeTextOption(claude("free_question"))),
@@ -660,12 +660,12 @@ describe("agent filter", () => {
   const sessions = [{ session_id: "a", agent: "claude" }, { session_id: "b", agent: "codex" },
                     { session_id: "c" }, { session_id: "d", agent: "gemini" }];
   const kept = (pick) => sessions.filter((s) => L.agentPasses(s, pick)).map((s) => s.session_id).join("");
-  test("Active: a row without agent counts as Claude Code", () => {
-    assert.equal(L.agentOf({}), "claude");
-    assert.equal(kept(["claude"]), "ac");
+  test("Active: a row without agent is excluded", () => {
+    assert.equal(L.agentOf({}), undefined);
+    assert.equal(kept(["claude"]), "a");
   });
   test("Active: Codex only", () => assert.equal(kept(["codex"]), "b"));
-  test("Active: both keep known agents", () => assert.equal(kept(["claude", "codex"]), "abc"));
+  test("Active: both keep known agents", () => assert.equal(kept(["claude", "codex"]), "ab"));
 
   // The page side: the pick per view comes from localStorage through the same migration.
   const upTo = (name) => pageOrder().slice(0, pageOrder().indexOf(name) + 1);
@@ -681,12 +681,23 @@ describe("agent filter", () => {
     const p = loadPage(upTo("agent-filter.js"), { storage: { "atlas.agents": "{broken" } });
     assert.ok(["search", "active", "stats"].every((v) => !p.agentFiltered(v) && p.agentQuery(v) === ""));
   });
+  test("page: the original pair stays a subset when the service kind is available", () => {
+    const storage = {};
+    const p = loadPage(upTo("agent-filter.js"), { setup(page) {
+      page.localStorage.setItem = (key, value) => { storage[key] = value; };
+    } });
+    p.setCatalogAvailability({ opencode_available: true });
+    p.setAgents("search", ["claude", "codex"]);
+    const reloaded = loadPage(upTo("agent-filter.js"), { storage });
+    reloaded.setCatalogAvailability({ opencode_available: true });
+    assert.equal(reloaded.agentQuery("search"), "claude,codex");
+  });
   test("page: agent names in both languages", () => {
     const p = loadPage(upTo("agent-filter.js"));
     p.I18N.setLang("ru");
     assert.ok(p.agentName("claude") === "Claude Code" && p.agentName("codex") === "Codex");
     assert.equal(p.agentShort({ agent: "codex" }), "Codex");
-    assert.equal(p.agentShort({}), "Claude");
+    assert.equal(p.agentShort({}), "Неизвестный агент");
     assert.equal(p.agentName("gemini"), "Неизвестный агент");
     assert.throws(() => p.AtlasLogic.getAgent("gemini"), /Unknown agent: gemini/);
     assert.equal(p.I18N.i18n("agent.filter"), "Агент");
@@ -751,6 +762,12 @@ describe("+ Session: agent choice", () => {
     assert.equal(L.newSessionAgent(["claude"], "codex"), "claude");
     assert.equal(L.newSessionAgent(["claude", "codex"], "gemini"), "claude");
     assert.equal(L.newSessionAgent(["claude", "codex"], ""), "claude");
+  });
+  test("catalog launches honor explicit host switches including an empty selection", () => {
+    assert.equal(json(L.newSessionAgents({ claude: false, codex: true, opencode: true })), '["codex","opencode"]');
+    assert.equal(json(L.newSessionAgents({ claude: false, codex: false, opencode: false })), '[]');
+    assert.equal(L.newSessionAgent(["codex", "opencode"], "claude"), "codex");
+    assert.equal(L.newSessionAgent([], "claude"), "");
   });
 
   // The dialog itself: options, the remembered pick and the row hidden when there is no choice.

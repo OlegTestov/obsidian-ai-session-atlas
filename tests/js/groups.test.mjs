@@ -48,13 +48,13 @@ it("shows workspace creation first in both languages and keeps the agent marks",
     t: (key) => translate("en", key), agentEnabled: () => true, register() {},
   };
   for (const [lang,label] of [["en","Create workspace…"],["ru","Создать воркспейс…"]]) {
-    plugin.t = key => translate(lang,key);
+    plugin.t = (key, vars) => translate(lang, key, vars);
     const editor = openGroupEditor(plugin, "g", anchor);
     const actions = editor.children.find((child) => child.cls === "sa-group-editor-actions");
     const items = actions.children.map(({ children: [icon, name] }) => [name.text, icon.icon]);
     assert.deepEqual(items[0],[label,"layout-grid"]);
-    assert.equal(items.find(([name]) => name === translate(lang,"group.editor.new.claude"))[1], "atlas-claude");
-    assert.equal(items.find(([name]) => name === translate(lang,"group.editor.new.codex"))[1], "atlas-codex");
+    assert.equal(items.find(([name]) => name === translate(lang,"group.editor.new",{agent:"Claude Code"}))[1], "atlas-claude");
+    assert.equal(items.find(([name]) => name === translate(lang,"group.editor.new",{agent:"Codex"}))[1], "atlas-codex");
   }
 });
 

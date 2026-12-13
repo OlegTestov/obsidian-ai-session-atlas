@@ -139,7 +139,7 @@ function cardActionMenu(items) {
 // the work must not look like a choice among four equal options.
 function actionBar(s) {
   const bar = el("div", null); bar.id = "bar";
-  if (s.agent === "opencode") return openCodeActionBar(bar, s);
+  if (AtlasLogic.capabilities(s).serviceResume) return openCodeActionBar(bar, s);
   const resume = el("button", "primary", i18n("card.resume"));
   resume.addEventListener("click", () => showResume(s));
   // The same conversation in the other agent (resume-with.js): a menu of both, next to Resume.
@@ -177,7 +177,7 @@ async function openCard(id) {
 
   const frag = document.createDocumentFragment();
   const h3 = el("h3", null, s.title || id);
-  const openCode = s.agent === "opencode";
+  const openCode = AtlasLogic.capabilities(s).serviceResume;
   h3.title = i18n("card.dblclickRename");
   h3.addEventListener("dblclick", () => renameSession(s));
   frag.appendChild(h3);
@@ -185,7 +185,7 @@ async function openCard(id) {
   const badge = agentBadge(s);
   if (openCode) {
     badge.classList.add("brand-size");
-    badge.prepend(agentIcon("opencode"));
+    badge.prepend(agentIcon(s.agent));
   }
   sub.append(badge, document.createTextNode(
     " " + i18n("card.subUpdated", { kind: i18nValue("sessionKind", s.session_kind), when: ago(s.last_activity_at) })
@@ -251,8 +251,8 @@ function renameSession(s) {
   input.value = s.title || "";
   error.textContent = "";
   // Codex renames its own thread (Codex's own command); Claude Code reads the appended record.
-  const note = { codex: "card.renameNoteCodex", opencode: "opencode.renameNote" };
-  $("#rename-note").textContent = i18n(note[s.agent] || "card.renameNote");
+  const notice = AtlasLogic.agentPresentation(s).renameNotice;
+  $("#rename-note").textContent = notice ? i18n(notice) : "";
   $("#rename").showModal();
   input.focus();
   input.select();
@@ -262,7 +262,7 @@ function renameSession(s) {
     if (!title || title === (s.title || "")) { $("#rename").close(); return; }
     $("#rename-save").disabled = true;
     try {
-      const r = await api("/api/rename", { session_id:s.session_id, title, to_claude:true });
+      const r = await sessionOperation("rename", s, { title, to_claude:true });
       $("#rename").close();
       await loadList();
       await openCard(s.session_id);

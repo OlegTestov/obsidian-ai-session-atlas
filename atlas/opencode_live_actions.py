@@ -19,6 +19,8 @@ def _client():
 
 
 class StaleGeneration(service.ServiceError):
+    reason = "generation_changed"
+
     def __init__(self):
         super().__init__("live_stale", 409)
         self.args = (msg("opencode.live_generation_changed"),)

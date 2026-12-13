@@ -1,0 +1,62 @@
+{
+  "notify": false,
+  "systemNotify": false,
+  "explorerClicks": true,
+  "language": "ru",
+  "wakeOnMail": false,
+  "mailOnByDefault": true,
+  "agentMailRoot": "~/fixture-mail",
+  "agentMailScript": "/fixture/mail.py",
+  "codexHome": "~/fixture-codex",
+  "opencodeHome": "~/fixture-opencode",
+  "agents": {
+    "claude": true,
+    "codex": false,
+    "opencode": true
+  },
+  "agentsFound": {
+    "claude": true,
+    "codex": true,
+    "opencode": true
+  },
+  "agentArgs": {
+    "claude": "--chrome",
+    "codex": "--search",
+    "opencode": "--model fixture/local"
+  },
+  "terminalFontSize": 17,
+  "noticeHold": "sticky",
+  "loadAgentTabs": false,
+  "showWhatsNew": false,
+  "shellPath": "/bin/bash",
+  "pythonPath": "/fixture/bin/python3",
+  "lastSeenVersion": "2.23.3",
+  "tabGroups": {
+    "groups": {
+      "fixture": {
+        "id": "fixture",
+        "name": "Review",
+        "color": "blue",
+        "collapsed": false
+      }
+    },
+    "members": {
+      "claude-tab": "fixture"
+    },
+    "gone": {}
+  },
+  "openSessions": [
+    {
+      "agent": "claude",
+      "session_id": "018e0000-aaaa-7000-8000-000000000001",
+      "title": "Review",
+      "at": 1797000000000
+    },
+    {
+      "agent": "codex",
+      "session_id": "018e0000-aaaa-7000-8000-000000000002",
+      "title": "Terminal",
+      "at": 1797000000000
+    }
+  ]
+}

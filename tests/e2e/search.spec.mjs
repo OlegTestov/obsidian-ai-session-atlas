@@ -235,8 +235,8 @@ test("search dialogue loads lazily, keeps the reading position when paging and r
     steps: [], images: 0, interrupted: false,
   }));
   let calls = 0, fail = true, release;
-  page.expectHttpError(/\/api\/active\/feed\//);
-  await page.route(`**/api/active/feed/${ids.codexLedger}?*`, async route => {
+  page.expectHttpError(/\/api\/active\/feed\?/);
+  await page.route(`**/api/active/feed?*session_id=${ids.codexLedger}*`, async route => {
     calls++;
     if (!new URL(route.request().url()).searchParams.has("before")) {
       await route.fulfill({ json: { turns: turns.slice(20), has_more: true } });
@@ -278,8 +278,8 @@ test("search dialogue loads lazily, keeps the reading position when paging and r
 
 test("search dialogue retries the initial failure and ignores a response for a closed card", async ({ page, open, t }) => {
   let calls = 0, release;
-  page.expectHttpError(/\/api\/active\/feed\//);
-  await page.route(`**/api/active/feed/${ids.codexLedger}?*`, async route => {
+  page.expectHttpError(/\/api\/active\/feed\?/);
+  await page.route(`**/api/active/feed?*session_id=${ids.codexLedger}*`, async route => {
     if (++calls === 1) await route.fulfill({ status: 503, json: { error: "try again" } });
     else {
       await new Promise(resolve => { release = resolve; });
@@ -308,7 +308,8 @@ test("live search: an emptied box drops the search at once, Enter skips the typi
     await r.continue();
   });
   await open("search");
-  const all = await list(page).count();
+  const { shown: all } = await api("/api/sessions");
+  await expect(list(page)).toHaveCount(all);
   const chip = page.locator("#chips .chip", { hasText: word });
 
   // Typing waits for a pause: no request for the word goes out mid-typing.

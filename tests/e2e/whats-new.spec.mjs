@@ -12,20 +12,20 @@ const source = esbuild.buildSync({
 
 const cards = {
   en: [
-    ["Slots follow terminal tabs", "Switching conversations in a terminal tab keeps its place in the workspace. You can release a slot held for a session awaiting restore."],
-    ["Preview transfers from tab groups", "When you create a workspace from a group, Atlas shows where each assigned session will move from."],
-    ["Long autonomous runs", "Cards for Codex goal mode and long Claude Code runs show the current work, and Previous messages goes straight to your prompt."],
-    ["A free number in the title", "When the name is taken, Resume with… names the new session \"Title (2)\". The session, its tab and the list show the same name."],
+    ["A page for each agent", "Open Agents to check the executable and version, choose the data folder and manage integrations."],
+    ["Preview the launch command", "Set a command and default arguments, then copy the launch command with the flags Atlas adds."],
+    ["Obsidian secrets", "Store environment values as Obsidian secrets and use them in new agent tabs."],
+    ["An agent for manual summaries", "Choose the agent for summaries and handoffs independently of classification."],
   ],
   ru: [
-    ["Место следует за вкладкой", "Если во вкладке сменить сессию, новая сессия займёт то же место. Место сессии, ожидающей восстановления, можно освободить."],
-    ["Перенос из группы с подтверждением", "При создании воркспейса из группы Atlas покажет, откуда перенесёт уже размещённые сессии."],
-    ["Длинные автономные сессии", "Карточка Codex в режиме цели или долгой сессии Claude Code показывает текущую работу, а «Предыдущие сообщения» сразу доходят до твоего запроса."],
-    ["Свободный номер в названии", "Если название занято, «Открыть с помощью…» даст новой сессии «Название (2)». Сессия, вкладка и список показывают одно имя."],
+    ["У каждого агента своя страница", "В разделе «Агенты» можно проверить путь к программе и её версию, выбрать папку данных и управлять интеграциями."],
+    ["Предпросмотр команды", "Задай команду и аргументы по умолчанию и скопируй команду запуска с флагами Atlas."],
+    ["Секреты Obsidian", "Храни значения переменных окружения в секретах Obsidian и используй их в новых вкладках."],
+    ["Агент для ручных сводок", "Выбери агента для сводок и передачи сессий отдельно от агента классификации."],
   ],
 };
 
-test("What's new shows the localized 2.23.0 highlights", async ({ page, lang }) => {
+test("What's new shows the localized 2.24.0 highlights", async ({ page, lang }) => {
   await page.evaluate(() => {
     // Supply the Obsidian APIs that the real modal uses to render into the browser DOM.
     const element = HTMLElement.prototype;
@@ -62,12 +62,12 @@ test("What's new shows the localized 2.23.0 highlights", async ({ page, lang }) 
   }, lang);
 
   const modal = page.locator(".sa-updates");
-  await expect(modal.locator(".sa-updates-version")).toHaveText("AI Session Atlas · 2.23.0");
+  await expect(modal.locator(".sa-updates-version")).toHaveText("AI Session Atlas · 2.24.0");
   await expect(modal.locator(".sa-update-card h3")).toHaveText(cards[lang].map(([title]) => title));
   await expect(modal.locator(".sa-update-card p")).toHaveText(cards[lang].map(([, description]) => description));
-  await expect(modal.locator(".sa-update-icon[data-icon='layout-grid']")).toHaveCount(1);
-  await expect(modal.locator(".sa-update-icon[data-icon='arrow-right-left']")).toHaveCount(1);
+  await expect(modal.locator(".sa-update-icon[data-icon='list']")).toHaveCount(1);
+  await expect(modal.locator(".sa-update-icon[data-icon='terminal']")).toHaveCount(1);
   await expect(modal.locator(".sa-update-icon[data-icon='bot']")).toHaveCount(1);
-  await expect(modal.locator(".sa-update-icon[data-icon='copy-plus']")).toHaveCount(1);
-  await expect(modal.getByRole("link")).toHaveAttribute("href", /\/releases\/tag\/2\.23\.0$/);
+  await expect(modal.locator(".sa-update-icon[data-icon='key-round']")).toHaveCount(1);
+  await expect(modal.getByRole("link")).toHaveAttribute("href", /\/releases\/tag\/2\.24\.0$/);
 });

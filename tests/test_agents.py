@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -14,6 +17,7 @@ from atlas import (
     actions,
     agents,
     cache_rewrites,
+    catchup,
     config,
     convert,
     convert_read,
@@ -26,6 +30,7 @@ from atlas import (
     runner,
     touched,
 )
+from atlas.catalog_contract import CatalogPolicy, Discovery, SourceFacts, SourceRef
 from tests.conftest import cx_agent, cx_meta, cx_user, user_text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +42,9 @@ UUID = "01234567-89AB-cdef-0123-456789abcdef"
 
 @pytest.fixture
 def fake_registry(tmp_path, monkeypatch):
+    agents._load_adapters()
+    for name in ("_ADAPTERS", "_OPERATIONS", "_MODES", "_CATALOG"):
+        monkeypatch.setattr(agents, name, getattr(agents, name).copy())
     path = tmp_path / "agents.json"
     path.write_text(json.dumps([*json.loads(REGISTRY.read_text()), FAKE]))
     registry, patterns = agents._load(path)
@@ -49,7 +57,7 @@ def test_registry_filter_and_grammar(fake_registry):
     assert agents.all() == ("claude", "codex", "opencode", "fake")
     assert agents.get("fake")["short"] == "Fake"
     assert agents.label("codex") == "Codex"
-    assert agents.mail_prefix("claude") == "c"
+    assert agents.get("claude")["mailPrefix"] == "c"
     assert agents.parse_filter(["fake"]) == ["fake"]
     assert agents.parse_filter(["claude,codex,other,fake"]) == ["claude", "codex", "fake"]
     assert agents.parse_filter(["claude,codex,opencode,fake"]) is None
@@ -60,7 +68,8 @@ def test_registry_filter_and_grammar(fake_registry):
     for invalid in ("-" * 36, UUID + "\n", UUID.replace("-", ""), None):
         assert not agents.valid_id("claude", invalid)
     assert not agents.valid_id("fake", FAKE_ID.upper())
-    assert actions.resume_command("/tmp", UUID).endswith(UUID)
+    _register_bare_fake()
+    assert actions.resume_command("/tmp", UUID, agent="claude").endswith(UUID)
     with pytest.raises(agents.UnknownAgent, match="other"):
         agents.valid_id("other", UUID)
 
@@ -68,6 +77,7 @@ def test_registry_filter_and_grammar(fake_registry):
 @pytest.mark.parametrize(("rows", "message"), [
     ([FAKE, FAKE], "Duplicate agent id"),
     ([dict(FAKE, label="")], "Malformed agent registry"),
+    ([dict(FAKE, closedCatalog="false")], "Malformed agent registry"),
     ([dict(FAKE, idPattern="fk_")], "Unanchored session id pattern"),
     ([dict(FAKE, idPattern="^[$")], "Invalid session id pattern"),
 ])
@@ -80,6 +90,7 @@ def test_malformed_registry_fails_on_load(tmp_path, rows, message):
 
 @pytest.mark.usefixtures("fake_registry")
 def test_fake_dispatch_refusals(atlas_env, tmp_path, monkeypatch):
+    _register_bare_fake()
     path = tmp_path / (FAKE_ID + ".jsonl")
     path.write_text(user_text("transcript should remain untouched", cwd=str(tmp_path)))
     before = path.read_bytes()
@@ -120,18 +131,21 @@ def test_fake_dispatch_refusals(atlas_env, tmp_path, monkeypatch):
     assert conn.execute("SELECT COUNT(*) FROM conversions").fetchone()[0] == 0
 
 
-@pytest.mark.usefixtures("fake_registry")
-def test_fake_http_entry_points(atlas_env, live_server, monkeypatch, tmp_path):
+def test_fake_http_entry_points(atlas_env, live_server, monkeypatch, tmp_path, fake_catalog):
+
     from atlas import server
 
-    monkeypatch.setattr(server, "catch_up", lambda **kwargs: False)
+    monkeypatch.setattr(server, "_active_cached", {"at": 0.0, "sessions": None})
+    monkeypatch.setattr(catchup, "catch_up", lambda **kwargs: False)
     base, token = live_server
+    with db.connect() as conn:
+        assert index.index_all(conn)["indexed"] == 1
     path = tmp_path / "fake-transcript.jsonl"
     path.write_text(user_text("fake transcript", cwd=str(tmp_path)))
     with db.connect() as conn:
         conn.executemany(
             "INSERT INTO sessions(session_id, source_path, agent, session_kind) VALUES (?, ?, ?, 'interactive')",
-            [(FAKE_ID, str(path), "fake"), (UUID, str(path), "fake"), ("fk_aaaaaaaa", str(path), "claude")],
+            [(UUID, str(path), "fake"), ("fk_aaaaaaaa", str(path), "claude")],
         )
 
     def http(path, body=None):
@@ -145,10 +159,29 @@ def test_fake_http_entry_points(atlas_env, live_server, monkeypatch, tmp_path):
 
     status, html = http("/")
     assert status == 200 and '"id": "fake"' in html
-    status, payload = http("/api/sessions?agent=fake")
-    assert status == 200 and {row["agent"] for row in json.loads(payload)["results"]} == {"fake"}
+    registry = json.loads(html.split("window.ATLAS_AGENTS = ", 1)[1].split(";", 1)[0])
+    assert registry == json.loads(http("/api/agents")[1])
+    fake = next(row for row in registry if row["id"] == "fake")
+    assert fake["capabilities"]["commands"] == "terminal"
+    assert fake["capabilities"]["rename"] is False
+    status, payload = http("/api/sessions?agent=fake&q=transcript")
+    assert status == 200 and [(row["agent"], row["session_id"]) for row in json.loads(payload)["results"]] == [
+        ("fake", FAKE_ID),
+    ]
+    status, payload = http("/api/active?agent=fake")
+    assert status == 200
+    live = json.loads(payload)
+    assert live["poll_health"]["fake"] is True
+    assert live["limits_by_agent"]["fake"] == {"source": "fixture"}
+    card, = live["sessions"]
+    assert (card["agent"], card["session_id"], card["title"]) == ("fake", FAKE_ID, "Fixture live session")
+    assert card["eligibility"]["terminal"] is True and card["eligibility"]["reply"] is False
+    assert http("/api/active/reply", {"kind": "fake", "session_id": FAKE_ID}) == (
+        400, "Agent 'fake' does not support active replies"
+    )
     assert http("/api/sessions?agent=invented") == (400, "Unknown agent: 'invented'")
-    assert http("/api/commands?agent=fake") == (400, "Agent 'fake' does not support command catalog")
+    status, payload = http("/api/commands?agent=fake")
+    assert status == 200 and json.loads(payload) == {"commands": ["fixture"]}
     assert http(f"/api/active/feed/{FAKE_ID}")[1] == "Agent 'fake' does not support active feed"
     assert http(f"/api/active/plan/{FAKE_ID}")[1] == "Agent 'fake' does not support active plan"
     assert "invalid" in http(f"/api/active/feed/{UUID}")[1].lower()
@@ -158,11 +191,55 @@ def test_fake_http_entry_points(atlas_env, live_server, monkeypatch, tmp_path):
     )
 
 
+@pytest.mark.parametrize("ai_backend", [None, "fixture-cli", "codex-cli"])
+def test_server_reads_ai_backend_from_registry(atlas_env, fake_registry, monkeypatch, ai_backend):
+    from atlas import server
+    from tests.conftest import write_config
+
+    rows = json.loads(fake_registry.read_text())
+    rows[-1]["launch"] = {"modes": ["new"], "command": ["fixture"], "prompt": "argv", "preassignedId": False}
+    if ai_backend:
+        rows[-1]["ai_backend"] = ai_backend
+    fake_registry.write_text(json.dumps(rows))
+    registry, _ = agents._load(fake_registry)
+    monkeypatch.setattr(agents, "_REGISTRY", registry)
+    _register_bare_fake(launch_argv=lambda *_args: None)
+
+    # Load the runner with the fixture registry while leaving the shared runner intact.
+    spec = spec_from_file_location("atlas.fixture_runner", runner.__file__)
+    fixture_runner = module_from_spec(spec)
+    spec.loader.exec_module(fixture_runner)
+    monkeypatch.setattr(server, "runner", fixture_runner)
+    monkeypatch.setattr(catchup, "catch_up", lambda **kwargs: False)
+    write_config(atlas_env["home"], {"ai_agent": "fake"})
+
+    def get(route):
+        handler = object.__new__(server.Handler)
+        handler.path, handler.headers = route, {}
+        handler._guard = lambda **_: True
+        responses = []
+        handler._json = lambda status, payload: responses.append((status, payload))
+        handler.do_GET()
+        (status, payload), = responses
+        assert status == 200, payload
+        return payload
+
+    fake = next(row for row in get("/api/agents") if row["id"] == "fake")
+    status = get("/api/index-status")
+    assert fake.get("ai_backend") == ai_backend
+    assert fixture_runner.BACKENDS.get("fake") == (ai_backend if ai_backend == "codex-cli" else None)
+    assert ("ai_agent_error" in status) == (ai_backend != "codex-cli")
+
+
 def test_launcher_requires_an_allowlisted_module_and_runs_fake(fake_registry, tmp_path):
     scripts = tmp_path / "scripts"
     shutil.copytree(ROOT / "obsidian-plugin/scripts", scripts)
-    generated = subprocess.check_output(["node", str(ROOT / "tools/agent_registry.mjs"), str(fake_registry)])
-    (scripts / "agent-kinds.zsh").write_bytes(generated)
+    rows = json.loads(fake_registry.read_text())
+    rows[-1]["launch"] = {"modes": ["resume"], "prompt": "argv", "preassignedId": False,
+                          "command": ["fixture-missing-cli", "agy"], "reserved": {}}
+    fake_registry.write_text(json.dumps(rows))
+    subprocess.run(["node", str(ROOT / "tools/agent_registry.mjs"), str(fake_registry), str(tmp_path)], check=True)
+    shutil.copyfile(tmp_path / "obsidian-plugin/scripts/agent-kinds.zsh", scripts / "agent-kinds.zsh")
     checked = subprocess.run(
         ["/bin/zsh", "-uc", 'source "$1"; valid_id fake "$2" && valid_id codex "$3" '
          '&& ! valid_id claude "$2" && ! valid_id fake "$3" && ! valid_id fake "$2"$\'\\n\'',
@@ -186,6 +263,11 @@ def test_launcher_requires_an_allowlisted_module_and_runs_fake(fake_registry, tm
         assert "OUTSIDE-ALLOWLIST" not in missing.stdout
 
     shutil.copy(ROOT / "tests/fixtures/launcher/agent-fake.zsh", scripts)
+    (scripts / "agent-opencode.zsh").unlink()
+    executable = tmp_path / "agy"
+    executable.write_text('#!/bin/zsh\nprint -r -- "Registry CLI: $*"\n')
+    executable.chmod(0o755)
+    env["PATH"] = str(tmp_path) + ":" + env["PATH"]
     mail, extra = tmp_path / "mail", tmp_path / "args"
     mail.mkdir()
     extra.mkdir()
@@ -196,49 +278,24 @@ def test_launcher_requires_an_allowlisted_module_and_runs_fake(fake_registry, tm
         launched = run("fake", seed)
         assert launched.returncode == 0, launched.stderr
         assert "Starting Fake terminal instance: probe" in launched.stdout
+        assert f"Fake resumed: {FAKE_ID}" in launched.stdout
+        assert f"Registry CLI: resume {FAKE_ID}" in launched.stdout
         assert "--mcp\x1fmail config --arg\x1fuser flag" in launched.stdout
         assert f"fake resume {FAKE_ID}" in launched.stdout
         assert not launched.stderr
 
 
 def test_uuid_collision_keeps_the_existing_single_row(atlas_env, write_session, write_rollout, tmp_path):
-    """Both sources stay recorded. On a full pass, the later Codex write wins the catalog row."""
     sid = UUID.lower()
-    write_session("p", [user_text("Claude side", cwd=str(tmp_path))], session_id=sid)
-    rollout = write_rollout([cx_meta(sid, cwd=str(tmp_path)), cx_user("Codex side"), cx_agent("reply")], thread_id=sid)
+    path = write_session("p", [user_text("Claude side", cwd=str(tmp_path))], session_id=sid)
+    write_rollout([cx_meta(sid, cwd=str(tmp_path)), cx_user("Codex side"), cx_agent("reply")], thread_id=sid)
     conn = db.connect()
     for full in (True, False):
         index.index_all(conn, full=full)
         rows = conn.execute("SELECT agent, source_path FROM sessions WHERE session_id=?", (sid,)).fetchall()
-        assert [tuple(row) for row in rows] == [("codex", rollout)]
-        assert conn.execute("SELECT COUNT(*) FROM sources WHERE session_id=?", (sid,)).fetchone()[0] == 2
-    assert actions.actions_for(conn, sid)["resume_command"].endswith("codex resume " + sid)
-
-
-
-@pytest.mark.skipif(not (ROOT / "tools/export_public.py").is_file(), reason="the exporter is private")
-def test_public_export_includes_the_runtime_registry(tmp_path):
-    out = tmp_path / "public"
-    run = subprocess.run(["/usr/bin/python3", str(ROOT / "tools/export_public.py"), str(out)],
-                         capture_output=True, text=True)
-    assert run.returncode == 0, run.stdout + run.stderr
-    assert (out / "atlas/agents.json").read_bytes() == REGISTRY.read_bytes()
-    for name in ("obsidian-plugin/scripts/agent-kinds.zsh", "tools/agent_registry.mjs",
-                 "obsidian-plugin/scripts/agent-claude.zsh", "obsidian-plugin/scripts/agent-codex.zsh"):
-        assert (out / name).read_bytes() == (ROOT / name).read_bytes()
-
-
-
-@pytest.mark.skipif(not (ROOT / "tools/export_public.py").is_file(), reason="the exporter is private")
-def test_public_export_has_no_references_to_private_tools(tmp_path):
-    out = tmp_path / "public"
-    run = subprocess.run(["/usr/bin/python3", str(ROOT / "tools/export_public.py"), str(out)],
-                         capture_output=True, text=True)
-    assert run.returncode == 0, run.stdout + run.stderr
-    assert not (out / "tools/readme-assets").exists()
-    for path in out.rglob("*"):
-        if path.is_file() and path.suffix in (".mjs", ".js", ".py", ".json") and path.name != Path(__file__).name:
-            assert "readme-assets" not in path.read_text(encoding="utf-8", errors="ignore"), path
+        assert [tuple(row) for row in rows] == [("claude", path)]
+        assert conn.execute("SELECT COUNT(*) FROM sources WHERE session_id=?", (sid,)).fetchone()[0] == 1
+    assert actions.actions_for(conn, sid)["resume_command"].endswith("claude --resume " + sid)
 
 
 def test_invalid_ai_agent_is_reported_and_recovers_after_settings_change(atlas_env, live_server):
@@ -249,6 +306,7 @@ def test_invalid_ai_agent_is_reported_and_recovers_after_settings_change(atlas_e
     write_config(atlas_env["home"], {"ai_agent": "mistyped"})
     with db.connect() as conn:
         db.set_meta(conn, autoclassify.KEY_ENABLED, "1")
+        conn.execute("INSERT INTO sessions(session_id, source_path) VALUES (?,?)", (UUID, "/fixture.jsonl"))
 
     def request(path, body=None):
         req = Request(base + path, data=json.dumps(body).encode() if body is not None else None,
@@ -285,38 +343,131 @@ def test_invalid_ai_agent_is_reported_and_recovers_after_settings_change(atlas_e
 
 
 @pytest.fixture
-def fake_catalog(fake_registry, monkeypatch, tmp_path):
-    from types import SimpleNamespace
-
+def fake_catalog(fake_registry, tmp_path):
+    from atlas import catalog, store
+    from atlas.cards import Poll, make_card
     from atlas.parse import SessionFacts
 
     source = tmp_path / "fake.txt"
     source.write_text("A transcript read by a test adapter")
 
+    def index_one(conn, ref, st):
+        return store.store_full(conn, ref.locator, st, catalog.signature(ref.locator, []),
+                                [], None, agent=ref.agent)
+
     class Fake:
         status = "complete"
         broken = False
+        def index(self, conn, discovery, context, run):
+            for ref in discovery.refs:
+                path = ref.locator
+                run.present.add(path)
+                run.stats["seen"] += 1
+                try:
+                    st = os.stat(path)
+                except FileNotFoundError:
+                    continue
+                sig = catalog.signature(path, [])
+                if not (context.full or context.parser_changed or catalog.changed(run.known.get(path), sig)):
+                    run.stats["skipped"] += 1
+                    continue
+                try:
+                    sid = store.store_full(conn, path, st, sig, [], None, agent=ref.agent, protected=run.protected)
+                    conn.commit()
+                    if sid:
+                        run.stats["full"] += 1
+                        run.stats["indexed"] += 1
+                except Exception as exc:
+                    run.failed(path, exc)
 
-        def discover(self, root, codex_root):
+        def source_root(self):
+            return source.parent
+
+        def discover(self, context):
             if self.broken:
                 raise OSError("fake discovery broke")
-            return self.status, [agents.SourceRef("fake", str(source))] if source.exists() else []
+            return Discovery(self.status, [SourceRef("fake", str(source))] if source.exists() else [])
 
         def read(self, ref, *, conn, subagents):
-            assert ref == agents.SourceRef("fake", str(source))
-            return agents.SourceFacts(SessionFacts(
+            assert ref == SourceRef("fake", str(source))
+            return SourceFacts(SessionFacts(
                 session_id=FAKE_ID, source_path=ref.locator, agent=ref.agent,
                 title=Path(ref.locator).read_text(), human_turns=1,
             ))
 
     implementation = Fake()
-    monkeypatch.setitem(agents._ADAPTERS, "fake", implementation)
+
+    def commands():
+        return {"commands": ["fixture"]}
+
+    def list_live(conn, _context):
+        return Poll([make_card("fake", FAKE_ID, title="Fixture live session", indexed=True)])
+
+    agents.register("fake", implementation, modes={"commands": "terminal", "liveSource": "tab"},
+                    index_one=index_one, commands=commands, list_live=list_live,
+                    limits=lambda *, live: {"source": "fixture"})
     return SimpleNamespace(adapter=implementation, source=source)
 
 
+def _register_bare_fake(**operations):
+    adapter = SimpleNamespace(source_root=lambda: None, discover=lambda: None,
+                              index=lambda: None, read=lambda: None)
+    agents.register("fake", adapter, **operations)
+
+
 def test_registry_requires_a_catalog_adapter(fake_registry):
-    with pytest.raises(agents.UnknownAgent, match=r"fake.*catalog discovery and reads"):
-        agents._check_adapters()
+    with pytest.raises(agents.UnknownAgent, match=r"fake.*agent_fake"):
+        agents.adapter("claude")
+
+
+def test_registration_rejects_unknown_operation_names(fake_registry):
+    with pytest.raises(ValueError, match=r"fake.*rename_sesion"):
+        _register_bare_fake(rename_sesion=lambda: None)
+    assert "fake" not in agents._ADAPTERS
+
+
+def test_new_catalog_reader_owns_its_parser_revision(atlas_env, fake_catalog, monkeypatch):
+    conn = db.connect()
+    assert index.index_all(conn)["indexed"] == 1
+    db.set_meta(conn, "config_fingerprint", config.index_fingerprint())
+    db.set_meta(conn, "parser_revision:fake", "1")
+    conn.commit()
+    monkeypatch.setitem(agents._CATALOG, "fake", CatalogPolicy(parser_revision=2))
+    for kind in ("claude", "codex", "opencode"):
+        monkeypatch.setattr(agents.adapter(kind), "discover",
+                            lambda *_: pytest.fail("unrelated inventory during parser upgrade"))
+    assert index.ensure_indexed(conn)["indexed"] == 1
+    assert db.get_meta(conn, "parser_revision:fake") == "2"
+    assert index.ensure_indexed(conn) is None
+
+
+@pytest.mark.parametrize("member", ["source_root", "discover", "index", "read"])
+def test_registration_rejects_missing_catalog_members(fake_registry, member):
+    required = ("source_root", "discover", "index", "read")
+    adapter = SimpleNamespace(**{name: lambda: None for name in required if name != member})
+    with pytest.raises(TypeError, match="missing " + member):
+        agents.register("fake", adapter)
+
+
+def test_published_capabilities_have_dispatch(fake_catalog):
+    for row in agents.page_registry():
+        kind = row["id"]
+        for name, value in row["capabilities"].items():
+            if name in agents.PAGE_FLAGS:
+                assert value == (name in agents.get(kind).get("flags", ()))
+                continue
+            op = "service_action" if value == "service" and name == "commands" else agents.CAPABILITY_OPS[name]
+            if name == "fork" and "fork" in agents.launch_modes(kind):
+                assert value is True
+                agents.require_mode(kind, "fork")
+                continue
+            assert agents.supports(kind, op) == bool(value)
+            if value:
+                assert agents.require_op(kind, op) == kind
+                assert callable(agents.operation(kind, op))
+            else:
+                with pytest.raises(agents.UnknownAgent):
+                    agents.require_op(kind, op)
 
 
 @pytest.mark.parametrize("status", ["partial", "unavailable"])
@@ -369,10 +520,26 @@ def test_incomplete_claude_keeps_tail_checkpoint_and_wins_until_discovery_return
     checkpoint = conn.execute("SELECT * FROM parse_state WHERE session_id=?", (sid,)).fetchone()[:]
     write_rollout([cx_meta(sid), cx_user("Codex with the same UUID")], thread_id=sid)
     with monkeypatch.context() as m:
-        m.setattr(agent_claude, "discover", lambda *_: ("unavailable", []))
+        m.setattr(agent_claude, "discover", lambda *_: Discovery("unavailable", []))
         index.index_all(conn, full=True)
         assert conn.execute("SELECT * FROM parse_state WHERE session_id=?", (sid,)).fetchone()[:] == checkpoint
         assert conn.execute("SELECT source_path FROM sessions WHERE session_id=?", (sid,)).fetchone()[0] == path
         assert db.get_meta(conn, "needs_reindex") == "1"
-    assert index.ensure_indexed(conn)["indexed"] == 2
-    assert conn.execute("SELECT agent FROM sessions WHERE session_id=?", (sid,)).fetchone()[0] == "codex"
+    assert index.ensure_indexed(conn)["indexed"] == 1
+    assert conn.execute("SELECT agent FROM sessions WHERE session_id=?", (sid,)).fetchone()[0] == "claude"
+
+
+@pytest.mark.parametrize("invalid", [
+    {"key": "model", "legacy": "old_model", "label": "ai.fake"},
+    {"key": "model", "legacy": 3, "label": "ai.fake", "fallback": ""},
+    {"key": "", "legacy": "old_model", "label": "ai.fake", "fallback": ""},
+    {"key": "model", "legacy": "old_model", "label": "ai.fake", "fallback": "", "toggle": "true"},
+    {"key": "model", "legacy": "old_model", "label": "ai.fake", "fallback": "", "providerModel": 1},
+    {"key": "model", "legacy": "old_model", "label": "ai.fake", "fallback": "", "legacyManual": 1},
+])
+def test_ai_models_schema_fails_at_registry_load(fake_registry, invalid):
+    rows = json.loads(fake_registry.read_text())
+    rows[-1]["aiModels"] = [invalid]
+    fake_registry.write_text(json.dumps(rows))
+    with pytest.raises(ValueError, match="Malformed aiModels contract for agent 'fake'"):
+        agents._load(fake_registry)

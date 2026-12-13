@@ -287,11 +287,14 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """ + search_rows.SCHEMA
 
 
-def atlas_home() -> str:
+def atlas_home(env=None) -> str:
     """ATLAS_HOME overrides the location; tests and relocation need it."""
-    home = os.environ.get("ATLAS_HOME") or os.path.expanduser(
-        "~/Library/Application Support/session-atlas"
-    )
+    home = (os.environ if env is None else env).get("ATLAS_HOME")
+    if not home:
+        user_home = os.path.expanduser("~") if env is None else env.get("HOME")
+        if not user_home or not os.path.isabs(user_home):
+            raise ValueError("Atlas requires an absolute HOME or ATLAS_HOME")
+        home = os.path.join(user_home, "Library/Application Support/session-atlas")
     os.makedirs(home, mode=0o700, exist_ok=True)
     return home
 

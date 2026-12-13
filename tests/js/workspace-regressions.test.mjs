@@ -127,9 +127,9 @@ test("a same-revision workspace GET clears the notice and a stale response canno
   assert.equal(run("workspaceState.recovery"), null);
 });
 
-test("Quick Jump opens the workspace assigned to an OpenCode placeholder tab", () => {
-  const { page, run } = workspacePage(["workspaces.js","workspace-binding.js","jump.js"]);
-  page.activeSessions = [{ session_id: "opencode-tab-42", opencode_placeholder: true, title: "OpenCode fixture" }];
+test("Quick Jump opens the workspace assigned to an OpenCode placeholder tab", async () => {
+  const { page, run } = workspacePage(["workspaces.js","workspace-binding.js","jump.js","workspace-editor.js","workspace-manager.js"]);
+  page.activeSessions = [{ session_id: "opencode-tab-42", service_placeholder: true, title: "OpenCode fixture" }];
   page.recentClosed = [];
   page.STATUS = { idle: {} };
   page.hostWorkspaceInstances = new Map([[42, "fixture-instance"]]);
@@ -144,6 +144,22 @@ test("Quick Jump opens the workspace assigned to an OpenCode placeholder tab", (
     chooseWorkspace = selectWorkspace;
     jumpTo(jumpSources()[0]);`);
   assert.equal(selected, "team");
+  assert.equal(run("workspaceRef(activeSessions[0])"), "atlas-tab:fixture-instance");
+  assert.equal(run("JSON.stringify(workspaceNewItem(activeSessions[0]).new)"),
+    '{"host":null,"tab":"fixture-instance","session":null}');
+  assert.equal(run('workspaceHost = "fixture-host"; JSON.stringify(workspaceNewItem(activeSessions[0]).new)'),
+    '{"host":"fixture-host","tab":"fixture-instance","session":null}');
+  page.hostWorkspaceInstances.clear();
+  assert.equal(run("workspaceSessionId(activeSessions[0])"), null);
+  assert.equal(run("workspaceNewItem(activeSessions[0])"), null);
+  assert.equal(run(`JSON.stringify(draftWorkspaceOps(null,"team",{c:1,r:1},
+    [{session:activeSessions[0]}],new Map()))`), '[{"op":"create","name":"team","columns":1,"rows":1}]');
+  let assigned = 0;
+  page.recordWorkspaceOps = async () => { assigned++; };
+  await run(`applyWorkspaces({revision:2,boards:[{id:"team",name:"Team",columns:1,rows:1,slots:[null]}]});
+    manager = {status:{},dialog:{querySelector: () => null}};
+    managerMove(activeSessions[0].session_id, "team", 0);`);
+  assert.equal(assigned, 0);
 });
 
 function stripPage() {

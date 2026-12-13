@@ -48,7 +48,7 @@ function catalog({ selected, available = true } = {}) {
   const order = pageOrder();
   const page = loadPage(order.slice(0, order.indexOf("stats.js") + 1), {
     storage: selected && { "atlas.agents": JSON.stringify({ stats: { selected }, search: { selected } }) },
-    setup: ctx => { ctx.ATLAS_OPENCODE_AVAILABLE = available; },
+    setup: ctx => { ctx.ATLAS_CATALOG_AVAILABILITY = { opencode_available: available }; },
   });
   const sections = new Map();
   page.document = {
@@ -104,10 +104,10 @@ test("unnamed buttons keep their text and the agent list has plain names, icons 
 
   // Fill after availability changes, as the live page does while the popover is open.
   pop.classList.toggle("hidden", false);
-  page.setOpenCodeAvailable(false);
+  page.setCatalogAvailability({ opencode_available: false });
   assert.equal(btn.textContent, "Agent ▾");
   assert.deepEqual(iconKinds(pop), ["claude", "codex"]);
-  page.setOpenCodeAvailable(true);
+  page.setCatalogAvailability({ opencode_available: true });
   const rows = pop.findAll(node => node.tag === "label");
   assert.deepEqual(rows.map(iconKinds), agents.map(kind => [kind]));
   assert.deepEqual(rows.map(row => row.textContent), ["Claude Code2", "Codex4", "OpenCode0"]);

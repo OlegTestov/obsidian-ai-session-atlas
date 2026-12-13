@@ -1,3 +1,4 @@
+import { getAgentAdapter } from "./agent-registry";
 // Close confirmation: a terminal tab holds a live agent session, and the catalog tab is annoying to
 // close by accident. The close button, a middle click on the header and ⌘W go through a dialog
 // where "Keep open" is the default. Mixed into the plugin class.
@@ -171,7 +172,7 @@ class GuardMethods {
     if (this.pendingCloseConfirms.has(leaf) || (this.stoppingLeaves && this.stoppingLeaves.has(leaf))) return;
     this.pendingCloseConfirms.add(leaf);
     const atlas = this.guardKind(leaf) === "atlas";
-    const agentText = leaf.view?.state?.kind === "opencode" ? "close.opencode.text" : "close.terminal.text";
+    const agentText = getAgentAdapter(leaf.view?.state?.kind)?.closeMessage || "close.terminal.text";
     const job = atlas ? null : this.backgroundJobOf(leaf);
     if (job) {
       new ConfirmCloseModal(this.app, {
@@ -208,7 +209,7 @@ class GuardMethods {
     const view = leaf.view;
     const pty = view && view.pty;
     try {
-      if (await this.stopJob(job)) {
+      if (await this.stopJob(job, pty)) {
         if (this.leafIsOpen(leaf) && leaf.view === view && (!view || view.pty === pty)) leaf.detach();
       }
     } catch (error) {

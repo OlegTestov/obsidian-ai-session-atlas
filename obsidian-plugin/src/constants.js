@@ -19,12 +19,9 @@ const TAB_CLOSE_SELECTOR = ".workspace-tab-header-inner-close-button";
 const HOST_SOURCE = "session-atlas-host";
 const PAGE_SOURCE = "session-atlas";
 const PTY_WAIT_MS = 1000;
-const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
-const SESSIONS_DIR = path.join(CLAUDE_DIR, "sessions");
-const PROJECTS_DIR = path.join(CLAUDE_DIR, "projects");
 // The agent tab script's registry of tab → session (scripts/agent-registry-lib.zsh, same default path).
-const REGISTRY_FILE = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"),
-                                "obsidian-agent-terminals", "resume.tsv");
+const REGISTRY_FILE = path.join(process.env.OBS_AGENT_TERMINAL_STATE_DIR || path.join(
+  process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "obsidian-agent-terminals"), "resume.tsv");
 const MAX_SEND_CHARS = 20000;
 const ENTER_DELAY_MS = 150;     // Enter after a paste: otherwise the TUI may take it as part of the paste
 // Claude Code says "shell" when its prompt is idle and only a background shell command still runs:
@@ -50,8 +47,6 @@ export {
   HOST_SOURCE,
   PAGE_SOURCE,
   PTY_WAIT_MS,
-  SESSIONS_DIR,
-  PROJECTS_DIR,
   REGISTRY_FILE,
   MAX_SEND_CHARS,
   ENTER_DELAY_MS,
@@ -62,3 +57,5 @@ export {
   PASTE_START,
   PASTE_END,
 };
+
+export const DEFAULT_NOTICE_HOLD = "10";

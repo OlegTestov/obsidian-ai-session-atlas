@@ -1,0 +1,274 @@
+{
+  "cards": [
+    {
+      "id": "ses_dfd3d8c3effePHVGMZ4GcPG3fh",
+      "classes": "acard waiting opencode-attached has-dialog",
+      "content": [
+        "OpenCode fixture plain",
+        "Fixture plain request",
+        "OpenCodeAdd to group…",
+        "needs your decision",
+        "Permission request: editprobe-once.txtAllow onceReject"
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Pin to the top of the section",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "View mode: Conversation",
+          "title": "View mode: Conversation",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Conversation✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Terminal",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Steps",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Files",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "stop mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Interrupt",
+          "title": "Close the dialog without answering — like Esc in the tab",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Hide until the next message",
+          "title": "Hide until the next message in this session",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary hico",
+          "text": "",
+          "disabled": false,
+          "label": "Go",
+          "title": "Go to this session's terminal tab",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hico",
+          "text": "",
+          "disabled": false,
+          "label": "Close",
+          "title": "Close the tab (asks first)",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "pill grp add",
+          "text": "Add to group…",
+          "disabled": false,
+          "label": null,
+          "title": "Add this session's tab to a group, like Chrome's tab groups",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary",
+          "text": "Allow once",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Reject",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon clip",
+          "text": "",
+          "disabled": true,
+          "label": "Attach image",
+          "title": "Attach an image (or paste with ⌘V / drop it into the field)",
+          "placeholder": null
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "",
+          "text": "",
+          "disabled": true,
+          "label": "Message the agent",
+          "title": "",
+          "placeholder": "a dialog is open — answer with a button above"
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon send",
+          "text": "",
+          "disabled": true,
+          "label": "Send",
+          "title": "Send (Enter)",
+          "placeholder": null
+        },
+        {
+          "tag": "INPUT",
+          "class": "hidden",
+          "text": "",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "discard-reply",
+          "text": "Discard saved reply",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        }
+      ]
+    },
+    {
+      "id": "ses_dfd3d86d1ffeNylvFovEjZ7hvh",
+      "classes": "acard waiting has-dialog",
+      "content": [
+        "OpenCode fixture tools",
+        "Fixture shell request",
+        "OpenCode",
+        "needs your decision",
+        "Move this session into an Atlas tab to answer."
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Pin to the top of the section",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "View mode: Conversation",
+          "title": "View mode: Conversation",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Conversation✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Steps",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Files",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Hide until the next message",
+          "title": "Hide until the next message in this session",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary mini",
+          "text": "Move",
+          "disabled": false,
+          "label": null,
+          "title": "Open this session in an Atlas tab",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hico",
+          "text": "",
+          "disabled": true,
+          "label": "Close",
+          "title": "The session is not running in an Obsidian tab",
+          "placeholder": null
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "title": "limits —\nTo see subscription limits, set up the Claude Code status line: add to ~/.claude/settings.json \"statusLine\": {\"type\": \"command\", \"command\": \"python3.11 ~/Code/session-atlas/tools/statusline.py\"}",
+    "entries": [
+      {
+        "text": "limits —",
+        "title": "",
+        "classes": "limits none"
+      }
+    ]
+  }
+}

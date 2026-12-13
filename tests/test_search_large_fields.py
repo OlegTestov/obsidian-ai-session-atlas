@@ -22,7 +22,7 @@ def large_corpus(atlas_env, write_session):
         agents.mkdir(parents=True)
         (agents / "agent-one.jsonl").write_text(assistant_text(text), encoding="utf-8")
     conn = db.connect(os.path.join(str(atlas_env["home"]), "atlas.sqlite3"))
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert conn.execute("SELECT max(length(subagent_text)) FROM fts").fetchone()[0] >= 65536
     yield conn
     conn.close()
@@ -113,7 +113,7 @@ def _fallbacks(conn):
 
 def _index(atlas_env):
     conn = db.connect(os.path.join(str(atlas_env["home"]), "atlas.sqlite3"))
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return conn
 
 

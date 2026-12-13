@@ -1,0 +1,166 @@
+{
+  "count": 2,
+  "sessions": [
+    {
+      "session_id": "0199a1b2-c3d4-7e5f-8a6b-000000000008",
+      "agent": "codex",
+      "pid": "<pid>",
+      "ancestors": [
+        "<pid>"
+      ],
+      "host_app": null,
+      "status": "busy",
+      "activity": "busy",
+      "background": {
+        "shells": 0,
+        "agents": 0,
+        "wake_at": null,
+        "crons": 0,
+        "goal": "Ship the ledger reconciliation"
+      },
+      "waiting_for": null,
+      "job_session_id": null,
+      "transcript_session_id": "0199a1b2-c3d4-7e5f-8a6b-000000000008",
+      "cwd": "<fixture>/home/Code/billing-api",
+      "indexed": true,
+      "title": "Reconcile the ledger with the invoices",
+      "card_line": null,
+      "last_prompt": "Run the full test suite",
+      "projects": [
+        "billing-api"
+      ],
+      "topic": null,
+      "domains": [],
+      "tickets": [],
+      "sensitivity": "unclassified",
+      "human_turns": 2,
+      "cost_usd": null,
+      "cost_recorded_at": null,
+      "cost_now": 0.218,
+      "cost_partial": false,
+      "model": "gpt-5.5",
+      "context_tokens": 45800,
+      "context_window": 258400,
+      "started_at": "<timestamp>",
+      "process_started_at": "<timestamp>",
+      "last_message_at": "<timestamp>",
+      "status_at": null,
+      "reply_tail": "Ledger totals now reconcile with the invoices.",
+      "reply_len": 46,
+      "reply_at": "<timestamp>",
+      "progress": null,
+      "prompt": "Run the full test suite",
+      "prompt_at": "<timestamp>",
+      "prompt_images": 0,
+      "interrupted_at": null,
+      "queued": [
+        {
+          "text": "then update the changelog",
+          "at": "<timestamp>"
+        }
+      ],
+      "tasks": null,
+      "progress_at": null
+    },
+    {
+      "session_id": "11111111-1111-4111-8111-000000000006",
+      "agent": "claude",
+      "pid": "<pid>",
+      "ancestors": [
+        "<pid>"
+      ],
+      "host_app": null,
+      "status": "idle",
+      "activity": "idle",
+      "background": {
+        "shells": 0,
+        "agents": 0,
+        "wake_at": null,
+        "crons": 0,
+        "goal": null
+      },
+      "waiting_for": null,
+      "job_session_id": null,
+      "transcript_session_id": "11111111-1111-4111-8111-000000000006",
+      "cwd": "<fixture>/home/Code/atlas-demo",
+      "indexed": true,
+      "title": "Make the login retry back off",
+      "card_line": null,
+      "last_prompt": null,
+      "projects": [
+        "atlas-demo"
+      ],
+      "topic": null,
+      "domains": [],
+      "tickets": [],
+      "sensitivity": "unclassified",
+      "human_turns": 2,
+      "cost_usd": null,
+      "cost_recorded_at": null,
+      "cost_now": 0.0156,
+      "cost_partial": false,
+      "model": "claude-sonnet-5",
+      "context_tokens": 5200,
+      "context_window": 200000,
+      "started_at": "<timestamp>",
+      "process_started_at": "<timestamp>",
+      "last_message_at": "<timestamp>",
+      "status_at": null,
+      "reply_tail": "The login retry now backs off exponentially, capped at 30 seconds.",
+      "reply_len": 66,
+      "reply_at": "<timestamp>",
+      "progress": null,
+      "prompt": null,
+      "prompt_at": null,
+      "prompt_images": 0,
+      "interrupted_at": null,
+      "queued": [],
+      "tasks": null,
+      "progress_at": null
+    }
+  ],
+  "opencode_poll_ok": false,
+  "background_jobs": [],
+  "recent_closed": [],
+  "limits": {
+    "captured_at": "<timestamp>",
+    "age_seconds": 3,
+    "windows": [
+      {
+        "key": "five_hour",
+        "label": "5 часов",
+        "used_percentage": 41.6,
+        "resets_at": "<timestamp>"
+      },
+      {
+        "key": "seven_day",
+        "label": "неделя",
+        "used_percentage": 87.2,
+        "resets_at": "<timestamp>"
+      }
+    ],
+    "source": "statusline",
+    "live": false
+  },
+  "codex_limits": {
+    "captured_at": "<timestamp>",
+    "age_seconds": 0,
+    "windows": [
+      {
+        "key": "five_hour",
+        "label": "5 часов",
+        "used_percentage": 100,
+        "resets_at": "<timestamp>"
+      },
+      {
+        "key": "seven_day",
+        "label": "неделя",
+        "used_percentage": 68,
+        "resets_at": "<timestamp>"
+      }
+    ],
+    "source": "live",
+    "live": true
+  },
+  "indexing": "<background flag>"
+}

@@ -7,7 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from atlas import active, opencode_live, opencode_live_actions as actions, opencode_service as service, opencode_tabs
+from atlas import (
+    cards,
+    opencode_cards,
+    opencode_live,
+    opencode_live_actions as actions,
+    opencode_service as service,
+    opencode_tabs,
+)
 
 RECORDED = json.loads((Path(__file__).parent / "fixtures/opencode/service-2.3.2-active.json").read_text())
 PERMISSION = RECORDED["permission"]["body"]["data"]
@@ -140,7 +147,7 @@ def test_warm_active_reads_skip_identity_and_never_start(tmp_path, monkeypatch):
     cache = opencode_live.LiveService()
     registration = tmp_path / "service.json"
     registration.touch()
-    monkeypatch.setattr(service, "binary", lambda: "/fixture/opencode")
+    monkeypatch.setenv("ATLAS_OPENCODE_BIN", "/fixture/opencode")
     monkeypatch.setattr(service, "registration_path", lambda: registration)
     monkeypatch.setattr(service, "ensure", lambda: pytest.fail("A read started the service"))
     calls = []
@@ -198,7 +205,7 @@ def test_opencode_conversation_returns_complete_long_messages(tmp_path, monkeypa
 
 def test_v2_card_uses_settled_text_context_and_outcome(atlas_env, monkeypatch):
     from atlas import db
-    from atlas.opencode_live import _card
+    from atlas.opencode_cards import _card
 
     model = RECORDED["usage"]["body"]["data"]
     stamp = model["time"]["created"]
@@ -406,7 +413,7 @@ def test_verification_retries_on_next_poll_without_file_changes(tmp_path, monkey
             raise service.ServiceError("stopped")
         return client
 
-    monkeypatch.setattr(service, "binary", lambda: "/fixture/opencode")
+    monkeypatch.setenv("ATLAS_OPENCODE_BIN", "/fixture/opencode")
     monkeypatch.setattr(service, "registration_path", lambda: registration)
     monkeypatch.setattr(service, "verified_client", verify)
     assert cache.active(tmp_path) is None
@@ -458,7 +465,7 @@ def test_failed_pending_read_preserves_waiting_until_authoritative_empty(monkeyp
     with db.connect() as catalog:
         def poll():
             card, = opencode_live.list_live(catalog, {}, live)
-            return card["status"], card["opencode_dialog"], card["opencode_pending_known"]
+            return card["status"], card["service"]["dialog"], card["service"]["pending_known"]
 
         status, dialog, known = poll()
         assert status == "waiting" and known and dialog["id"] == FORM["id"]
@@ -475,8 +482,8 @@ def test_failed_pending_read_preserves_waiting_until_authoritative_empty(monkeyp
 def test_pending_state_is_unknown_without_a_verified_tab(monkeypatch):
     live = opencode_live.LiveService()
     monkeypatch.setattr(live, "read", lambda route, _expect: [FORM] if route.endswith("/form") else [])
-    assert opencode_live._pending(SID, None, True, live) == ("question", None, [], False)
-    assert opencode_live._pending(SID, None, False, live) == (None, None, None, False)
+    assert opencode_cards._pending(SID, None, True, live) == ("question", None, [], False)
+    assert opencode_cards._pending(SID, None, False, live) == (None, None, None, False)
 
 
 def test_message_projection_reaches_beyond_cost_tail(tmp_path):
@@ -490,26 +497,26 @@ def test_message_projection_reaches_beyond_cost_tail(tmp_path):
             ("user", {"text": "  "}),
             ("assistant", {"content": [{"type": "text", "text": "Still streaming"}]}),
             *[("assistant", {"time": {"completed": 1}, "content": [{"type": "tool"}]})]
-            * (opencode_live.TAIL_ROWS + 1),
+            * (opencode_cards.TAIL_ROWS + 1),
         ]
         db.executemany("INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)", [
             (f"msg_{i}", SID, kind, i, i + 1, json.dumps(data))
             for i, (kind, data) in enumerate(records)
         ])
-        tail, prompt, answer = opencode_live._messages(db, SID)
-    assert len(tail) == opencode_live.TAIL_ROWS
+        tail, prompt, answer = opencode_cards._messages(db, SID)
+    assert len(tail) == opencode_cards.TAIL_ROWS
     assert (prompt[0]["time_created"], prompt[1]) == (2, "Current prompt")
     assert (answer[0]["time_created"], answer[1]) == (1, "Last answer")
 
 
 def test_active_summary_does_not_decode_oversized_tool_payloads(monkeypatch):
-    decode = opencode_live._data
+    decode = opencode_cards._data
 
     def guarded(row):
         assert len(row["data"] or "") <= 1024 * 1024
         return decode(row)
 
-    monkeypatch.setattr(opencode_live, "_data", guarded)
+    monkeypatch.setattr(opencode_cards, "_data", guarded)
     with closing(sqlite3.connect(":memory:")) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("CREATE TABLE session_message (id, session_id, type, seq, time_created, data)")
@@ -523,7 +530,7 @@ def test_active_summary_does_not_decode_oversized_tool_payloads(monkeypatch):
             (f"msg_{i}", SID, kind, i, i + 1, json.dumps(data))
             for i, (kind, data) in enumerate(records)
         ])
-        _, prompt, answer = opencode_live._messages(db, SID)
+        _, prompt, answer = opencode_cards._messages(db, SID)
     assert prompt[1] == "Current prompt"
     assert answer[1] == "Last answer"
 
@@ -537,7 +544,7 @@ def test_long_history_prefers_the_live_prompt_and_uses_the_completed_indexed_ans
     tool = json.dumps({"time": {"completed": 2}, "content": [{"type": "tool", "tool": "review",
                        "state": {"status": "completed", "input": {"argument": "x" * 4096}}}]})
     with db.connect() as catalog:
-        index.index_all(catalog, root=str(tmp_path / "claude"))
+        index.index_all(catalog, roots={"claude": str(tmp_path / "claude")})
         sid = catalog.execute("SELECT session_id FROM sessions WHERE title='OpenCode fixture plain'").fetchone()[0]
     with closing(sqlite3.connect(path)) as source, source:
         source.execute("DELETE FROM session_message WHERE session_id=?", (sid,))
@@ -547,7 +554,7 @@ def test_long_history_prefers_the_live_prompt_and_uses_the_completed_indexed_ans
         source.executemany("INSERT INTO session_message VALUES (?, ?, 'assistant', ?, ?, ?, ?)",
                            ((str(i), sid, i, i, i, tool) for i in range(2, 12002)))
     count = 0
-    original = opencode_live._data
+    original = opencode_cards._data
 
     def read(row):
         nonlocal count
@@ -563,20 +570,20 @@ def test_long_history_prefers_the_live_prompt_and_uses_the_completed_indexed_ans
             source.set_trace_callback(statements.append)
             yield source
 
-    monkeypatch.setattr(opencode_live, "_data", read)
+    monkeypatch.setattr(opencode_cards, "_data", read)
     monkeypatch.setattr(opencode_live.source, "open_readonly", trace)
     with db.connect() as catalog:
-        row, messages = opencode_live._snapshot(path, sid)
-        card = opencode_live._card(catalog, row, messages, {}, sid, 123, False, opencode_live.LiveService())
+        row, messages = opencode_cards._snapshot(path, sid)
+        card = opencode_cards._card(catalog, row, messages, {}, sid, 123, False, opencode_live.LiveService())
     assert count <= 97
     assert any("LIMIT" in statement and "FROM session_message" in statement for statement in statements)
     assert any("type='user'" in statement and "FROM session_message" in statement for statement in statements)
     assert card["prompt"] == card["last_prompt"] == "Newest live prompt"
     assert card["reply_tail"] == "Synthetic assistant reply"
-    assert card["reply_at"] == card["last_message_at"] == active._iso_ms(1795342628707)
+    assert card["reply_at"] == card["last_message_at"] == cards.iso_ms(1795342628707)
     with db.connect() as catalog:
         catalog.execute("DELETE FROM opencode_answer_times WHERE session_id=?", (sid,))
-        card = opencode_live._card(catalog, row, messages, {}, sid, 123, False, opencode_live.LiveService())
+        card = opencode_cards._card(catalog, row, messages, {}, sid, 123, False, opencode_live.LiveService())
     assert card["reply_tail"] == "Synthetic assistant reply"
     assert card["reply_at"] is None
     assert card["last_message_at"] == card["prompt_at"]
@@ -588,13 +595,13 @@ def test_card_uses_indexed_prompt_when_transcript_is_missing(atlas_env, monkeypa
     monkeypatch.setattr(search, "_load_session", lambda *_: {
         "last_prompt": "Indexed prompt", "last_activity_at": "2026-11-23T10:00:00+00:00"})
     with db.connect() as catalog:
-        card = opencode_live._card(catalog, None, ([], None, None), {}, SID, 123, False, opencode_live.LiveService())
+        card = opencode_cards._card(catalog, None, ([], None, None), {}, SID, 123, False, opencode_live.LiveService())
     assert card["prompt"] == "Indexed prompt"
     assert card["prompt_at"] is None and card["last_message_at"] is None
     with db.connect() as catalog:
         catalog.execute("INSERT INTO activity (session_id, key, kind, ts) VALUES (?, 'user', 'p', ?)",
                         (SID, "2026-11-23T09:00:00.000Z"))
-        known = opencode_live._card(catalog, None, ([], None, None), {}, SID, 123, False, opencode_live.LiveService())
+        known = opencode_cards._card(catalog, None, ([], None, None), {}, SID, 123, False, opencode_live.LiveService())
     assert known["prompt_at"] == known["last_message_at"] == "2026-11-23T09:00:00.000Z"
 
 
@@ -605,7 +612,7 @@ def test_snapshot_discards_data_if_readonly_context_rejects_it(tmp_path, monkeyp
     shutil.copyfile(Path(__file__).parent / "fixtures/opencode/opencode.db", path)
     with source.open_readonly(path) as db:
         sid = db.execute("SELECT session_id FROM session_message LIMIT 1").fetchone()[0]
-    assert opencode_live._snapshot(path, sid)[0] is not None
+    assert opencode_cards._snapshot(path, sid)[0] is not None
     original = source.open_readonly
 
     @contextmanager
@@ -615,7 +622,7 @@ def test_snapshot_discards_data_if_readonly_context_rejects_it(tmp_path, monkeyp
         raise OSError("snapshot invalidated")
 
     monkeypatch.setattr(source, "open_readonly", changing_snapshot)
-    assert opencode_live._snapshot(path, sid) == (None, ([], None, None))
+    assert opencode_cards._snapshot(path, sid) == (None, ([], None, None))
 
 
 def test_image_only_reply_queues_a_validated_local_upload(atlas_env, monkeypatch, attached):
@@ -736,7 +743,7 @@ def test_picker_actions_are_scoped_idle_only_and_do_not_retry_ambiguous_commands
 
 
 def test_opencode_provider_limit_is_scoped_to_the_current_turn():
-    from atlas.opencode_live import _provider_limit
+    from atlas.opencode_cards import _provider_limit
 
     user = ({"type": "user"}, {})
     rate = {"type": "provider.rate-limit", "status": 429, "message": "Private provider body"}

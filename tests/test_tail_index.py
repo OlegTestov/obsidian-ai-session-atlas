@@ -29,17 +29,17 @@ def test_appended_turns_are_read_from_where_the_last_pass_stopped(atlas_env, wri
                                assistant_text("ответ про прокси", ts="2026-09-27T09:01:00.000Z")],
                          session_id="live")
     conn = _conn(atlas_env["home"])
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     with open(path, "a", encoding="utf-8") as fh:        # the session keeps going
         fh.write(assistant_text("ещё ответ на первый", ts="2026-09-27T09:02:00.000Z"))
         fh.write(user_text("второй запрос ABC-1359", ts="2026-09-27T09:03:00.000Z"))
         fh.write(assistant_tool("Bash", {"command": "pytest -q"}, ts="2026-09-27T09:04:00.000Z"))
         fh.write(assistant_text("тесты зелёные", ts="2026-09-27T09:05:00.000Z"))
-    stats = index.index_all(conn, root=str(atlas_env["projects"]))
+    stats = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats["tail"] == 1 and stats["full"] == 0
 
     fresh = _conn(tmp_path, "fresh.sqlite3")
-    index.index_all(fresh, root=str(atlas_env["projects"]), full=True)
+    index.index_all(fresh, roots={"claude": str(atlas_env["projects"])}, full=True)
     assert _dump(conn) == _dump(fresh)
     # the second prompt is a separate turn, the first one gets the appended answer
     turns = dict(conn.execute("SELECT turn, user_text FROM fts WHERE turn>0 ORDER BY turn"))
@@ -50,14 +50,14 @@ def test_appended_turns_are_read_from_where_the_last_pass_stopped(atlas_env, wri
 def test_unfinished_last_line_is_left_for_the_next_pass(atlas_env, write_session):
     path = write_session("p", [user_text("старт", ts="2026-09-27T09:00:00.000Z")], session_id="s")
     conn = _conn(atlas_env["home"])
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     with open(path, "a") as fh:
         fh.write('{"type":"user","timestamp":"2026-09-27T09:01')     # the record is still being written
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     with open(path, "a") as fh:
         fh.write(':00.000Z","message":{"role":"user","content":"продолжение"},'
                  '"cwd":"/Users/u/Code/demo","entrypoint":"cli"}\n')
-    stats = index.index_all(conn, root=str(atlas_env["projects"]))
+    stats = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats["tail"] == 1
     assert search.search(conn, "продолжение")
 
@@ -65,10 +65,10 @@ def test_unfinished_last_line_is_left_for_the_next_pass(atlas_env, write_session
 def test_rewritten_file_is_indexed_from_scratch(atlas_env, write_session):
     path = write_session("p", [user_text("первая версия файла")], session_id="s")
     conn = _conn(atlas_env["home"])
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     with open(path, "w") as fh:                           # same file, different start
         fh.write(user_text("совсем другое содержимое") + user_text("и ещё строка"))
-    stats = index.index_all(conn, root=str(atlas_env["projects"]))
+    stats = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats["full"] == 1 and stats["tail"] == 0
     assert not search.search(conn, "версия") and search.search(conn, "содержимое")
 
@@ -76,12 +76,12 @@ def test_rewritten_file_is_indexed_from_scratch(atlas_env, write_session):
 def test_subagent_change_goes_through_a_full_pass(atlas_env, write_session):
     path = write_session("p", [user_text("родитель")], session_id="parent")
     conn = _conn(atlas_env["home"])
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     sub = os.path.join(os.path.dirname(path), "parent", "subagents")
     os.makedirs(sub)
     with open(os.path.join(sub, "agent-a.jsonl"), "w") as fh:
         fh.write(assistant_text("сабагент нашёл деплой"))
-    stats = index.index_all(conn, root=str(atlas_env["projects"]))
+    stats = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats["full"] == 1
     assert search.search(conn, "деплой", scope="all")
 
@@ -93,7 +93,7 @@ def test_words_in_two_neighbouring_prompts_are_not_near(atlas_env, write_session
     write_session("p", [user_text("начнём"), user_text("сломалось окно новостей")],
                   session_id="together")
     conn = _conn(atlas_env["home"])
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     order = [h["session_id"] for h in search.search(conn, "окно новостей", order="relevance")]
     assert order[0] == "together"
     near = search._sessions_matching(conn, 'NEAR("окно" "новост"*, 10)', ["apart", "together"])
@@ -116,7 +116,7 @@ def test_compaction_summary_starts_its_own_turn(atlas_env, write_session):
                                                        "content": COMPACT_PREFIX + " сводка"}),
                         user_text("после компактации")], session_id="c")
     conn = _conn(atlas_env["home"])
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     rows = list(conn.execute("SELECT turn, user_text, summaries FROM fts WHERE turn>0 ORDER BY turn"))
     assert [(r[1], bool(r[2])) for r in rows] == [("до компактации", False), ("", True),
                                                   ("после компактации", False)]
@@ -126,7 +126,7 @@ def test_reindex_flag_is_rechecked_under_the_lock(atlas_env, write_session, monk
     """The server must not wait for the lock while the CLI rebuilds and then rebuild everything again."""
     write_session("p", [user_text("что-то")])
     conn = _conn(atlas_env["home"])
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     db.set_meta(conn, "needs_reindex", "1")
     conn.commit()
     real_lock = index.writer_lock
@@ -140,5 +140,5 @@ def test_reindex_flag_is_rechecked_under_the_lock(atlas_env, write_session, monk
             conn.commit()
             yield
     monkeypatch.setattr(index, "writer_lock", lock_after_someone_rebuilt)
-    stats = index.ensure_indexed(conn, root=str(atlas_env["projects"]))
+    stats = index.ensure_indexed(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats["indexed"] == 0

@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from atlas import active, db, delete, index
+from atlas import agent_claude, db, delete, index
 from tests.conftest import assistant_text, user_text
 
 SID = "11111111-2222-3333-4444-555555555555"
@@ -20,7 +20,7 @@ def _conn(atlas_env):
 @pytest.fixture
 def claude(atlas_env, write_session, monkeypatch, tmp_path):
     """Two transcripts and session traces in every Claude Code location; no session processes."""
-    monkeypatch.setattr(active, "SESSIONS_DIR", str(tmp_path / "sessions"))
+    monkeypatch.setenv("ATLAS_CLAUDE_SESSIONS", str(tmp_path / "sessions"))
     (tmp_path / "sessions").mkdir()
     for sid in (SID, OTHER):
         write_session("-Users-u-Code-demo", [user_text(f"работа {sid[:4]}"), assistant_text("ок")],
@@ -45,7 +45,7 @@ def claude(atlas_env, write_session, monkeypatch, tmp_path):
     (handoffs / f"2026-10-01-{SID[:8]}.md").write_text("# хендофф")
     (handoffs / f"launch-{OTHER[:8]}.md").write_text("# чужой")
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     conn.execute("INSERT INTO user_overrides (session_id, title, updated_at) VALUES (?, 'моё', 'now')", (SID,))
     conn.commit()
     return {"home": home, "conn": conn, "projects": atlas_env["projects"]}
@@ -85,12 +85,12 @@ def test_delete_removes_this_session_and_only_it(claude):
 
 def test_reindex_does_not_bring_it_back(claude):
     delete.delete_session(claude["conn"], SID)
-    index.index_all(claude["conn"], root=str(claude["projects"]))
+    index.index_all(claude["conn"], roots={"claude": str(claude["projects"])})
     assert claude["conn"].execute("SELECT COUNT(*) FROM sessions WHERE session_id=?", (SID,)).fetchone()[0] == 0
 
 
 def test_running_session_is_refused_and_untouched(claude, monkeypatch):
-    monkeypatch.setattr(delete, "is_running", lambda sid, *a, **k: sid == SID)
+    monkeypatch.setattr(agent_claude, "is_running", lambda sid, *a, **k: sid == SID)
     with pytest.raises(delete.DeleteError):
         delete.delete_session(claude["conn"], SID)
     assert list(claude["projects"].glob(f"*/{SID}.jsonl"))
@@ -98,8 +98,8 @@ def test_running_session_is_refused_and_untouched(claude, monkeypatch):
 
 def test_live_process_is_detected_from_session_files(claude, tmp_path):
     (tmp_path / "sessions" / "4242.json").write_text(json.dumps({"pid": 4242, "sessionId": SID}))
-    assert delete.is_running(SID, table={4242: (1, "start")})
-    assert not delete.is_running(SID, table={})                 # process is dead — deletion allowed
+    assert agent_claude.is_running(SID, table={4242: (1, "start")})
+    assert not agent_claude.is_running(SID, table={})                 # process is dead — deletion allowed
 
 
 def test_bad_id_never_reaches_the_disk(claude):
@@ -110,7 +110,7 @@ def test_bad_id_never_reaches_the_disk(claude):
 def test_shared_handoff_prefix_is_not_deleted(claude, write_session, atlas_env):
     twin = SID[:8] + "-0000-0000-0000-000000000000"
     write_session("-Users-u-Code-demo", [user_text("двойник"), assistant_text("ок")], session_id=twin)
-    index.index_all(claude["conn"], root=str(atlas_env["projects"]))
+    index.index_all(claude["conn"], roots={"claude": str(atlas_env["projects"])})
     assert not [i for i in delete.footprint(claude["conn"], SID)["items"] if i["kind"] == "handoff"]
 
 

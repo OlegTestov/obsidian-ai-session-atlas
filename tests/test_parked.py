@@ -12,10 +12,11 @@ import os
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
-from atlas import active, costs, db, index, search, stats
+from atlas import active, claude_activity, costs, db, index, live_processes, search, stats
 from tests.conftest import rec
 
 START = "Sat Sep 26 15:39:21 2026"
@@ -66,7 +67,7 @@ def _job_lines(job=JOB, new=True):
 
 def _index(atlas_env):
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return conn
 
 
@@ -104,10 +105,31 @@ def test_a_growing_job_is_read_on_from_where_it_stopped(atlas_env, write_session
     conn = _index(atlas_env)
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(_user("ещё вопрос про буй", "2026-09-01T10:20:00.000Z", "u3", JOB, sessionKind="bg"))
-    stats_ = index.index_all(conn, root=str(atlas_env["projects"]))
+    stats_ = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats_["tail"] == 1 and _row(conn, JOB)["human_turns"] == 2
     assert [r["session_id"] for r in search.search(conn, "буй")] == [JOB]
     assert [r["session_id"] for r in search.search(conn, "маяк")] == [PARENT]
+
+
+def test_partial_claude_discovery_relinks_the_early_job(atlas_env, write_session, monkeypatch):
+    write_session("p", _job_lines(), session_id=JOB)
+    conn = _index(atlas_env)
+    assert _row(conn, JOB)["continued_from"] is None
+    write_session("p", _parent_lines(), session_id=PARENT)
+    blocked = atlas_env["projects"] / "blocked"
+    blocked.mkdir()
+    scan = os.scandir
+
+    def deny(folder):
+        if Path(folder) == blocked:
+            raise PermissionError("fixture subdirectory")
+        return scan(folder)
+
+    monkeypatch.setattr(os, "scandir", deny)
+    assert index.index_all(conn)["errors"] == 1
+    assert _row(conn, JOB)["continued_from"] == PARENT
+    assert _row(conn, JOB)["human_turns"] == 1
+    assert [row["session_id"] for row in search.search(conn, "маяк")] == [PARENT]
 
 
 def test_stats_count_a_parked_conversation_once(atlas_env, write_session):
@@ -152,8 +174,10 @@ def test_subagent_carried_over_to_the_job_stays_the_parents(atlas_env, write_ses
     linked = folder / JOB / "subagents"
     linked.mkdir(parents=True)
     os.symlink(own / "agent-x.jsonl", linked / "agent-x.jsonl")
-    assert index.discover_subagents(str(folder / f"{JOB}.jsonl")) == []
-    assert len(index.discover_subagents(str(folder / f"{PARENT}.jsonl"))) == 1
+    from atlas.agent_claude import discover_subagents
+
+    assert discover_subagents(str(folder / f"{JOB}.jsonl")) == []
+    assert len(discover_subagents(str(folder / f"{PARENT}.jsonl"))) == 1
     conn = _index(atlas_env)
     subs = conn.execute("SELECT session_id FROM activity WHERE sub=1").fetchall()
     assert [r["session_id"] for r in subs] == [PARENT]
@@ -162,9 +186,10 @@ def test_subagent_carried_over_to_the_job_stays_the_parents(atlas_env, write_ses
 # --- Active tab ---------------------------------------------------------------------------
 
 @pytest.fixture
-def sessions(tmp_path):
+def sessions(tmp_path, monkeypatch):
     folder = tmp_path / "sessions"
     folder.mkdir()
+    monkeypatch.setenv("ATLAS_CLAUDE_SESSIONS", str(folder))
 
     def write(pid, sid, **kw):
         data = {"pid": pid, "sessionId": sid, "cwd": CWD, "startedAt": 1790437190048,
@@ -183,8 +208,8 @@ def _parked(sessions, job_status="busy", **job):
 
 def _cards(atlas_env, sessions, conn=None, table=TABLE):
     conn = conn or db.connect()
-    return active.list_active(conn, sessions_dir=sessions.folder,
-                              projects_root=str(atlas_env["projects"]), table=table)
+    return active.list_active(conn, roots={"claude": str(atlas_env["projects"])},
+                              table=table)
 
 
 def test_parked_card_shows_the_jobs_work(atlas_env, write_session, sessions):
@@ -249,7 +274,7 @@ def test_feed_reads_the_jobs_transcript(atlas_env, write_session, sessions):
     path = write_session("p", _job_lines(), session_id=JOB)
     _parked(sessions)
     got = active.live_transcript(db.connect(), PARENT, str(atlas_env["projects"]),
-                                 sessions_dir=sessions.folder, table=TABLE)
+                                 sessions_dir=sessions.folder, table=TABLE, agent="claude")
     assert got == path
 
 
@@ -280,7 +305,7 @@ def test_live_subagents_count_a_linked_file_once(tmp_path):
     (tmp_path / "j" / "subagents").mkdir(parents=True)
     (tmp_path / "p" / "subagents" / "agent-a.jsonl").write_text("{}\n")
     os.symlink(tmp_path / "p" / "subagents" / "agent-a.jsonl", tmp_path / "j" / "subagents" / "agent-a.jsonl")
-    assert active.live_subagents(str(parent), str(job), now=time.time()) == 1
+    assert claude_activity.live_subagents(str(parent), str(job), now=time.time()) == 1
 
 
 def test_continuation_without_a_new_prompt_is_still_yours(atlas_env, write_session):
@@ -307,13 +332,13 @@ def test_api_follows_the_job(atlas_env, write_session, sessions, live_server, mo
     write_session("p", _recent(_job_lines()), session_id=JOB)
     _index(atlas_env)
     _parked(sessions)
-    monkeypatch.setattr(active, "SESSIONS_DIR", sessions.folder)
+    monkeypatch.setenv("ATLAS_CLAUDE_SESSIONS", sessions.folder)
     monkeypatch.setattr(server, "_active_cached", {"at": 0.0, "sessions": None})
     monkeypatch.setattr(server, "_background_cached", {"at": 0.0, "jobs": None})
     base, _ = live_server
     # The tab closed, the job runs on: it is listed once, under "In the background" (not as
     # recently closed), and opening it is `claude attach` (`--resume` refuses a running job).
-    monkeypatch.setattr(active, "process_table",
+    monkeypatch.setattr(live_processes, "process_table",
                         lambda: {k: v for k, v in TABLE.items() if k != 100})
     with urllib.request.urlopen(f"{base}/api/active", timeout=10) as r:
         data = json.loads(r.read())
@@ -325,6 +350,6 @@ def test_api_follows_the_job(atlas_env, write_session, sessions, live_server, mo
         with urllib.request.urlopen(f"{base}/api/session/{sid}", timeout=10) as r:
             assert json.loads(r.read())["actions"]["resume_command"] == f"cd {tmp_path} && claude attach {JOB[:8]}"
     # The tab is back: its feed is the job's transcript.
-    monkeypatch.setattr(active, "process_table", lambda: TABLE)
+    monkeypatch.setattr(live_processes, "process_table", lambda: TABLE)
     with urllib.request.urlopen(f"{base}/api/active/feed/{PARENT}", timeout=10) as r:
         assert "шлюз" in r.read().decode("utf-8")

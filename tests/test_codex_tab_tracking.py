@@ -147,14 +147,22 @@ def test_commands_codex_runs_never_see_the_tab_as_theirs(tab):
 # --- Copy session: `codex fork <id>` ---------------------------------------------------------------
 
 def test_copy_start_forks_and_records_the_copy(tab):
-    _rollout(tab["codex"], TID, _meta(TID, str(tab["work"])))
-    line = _meta(THIRD, str(tab["work"]), forked_from_id=TID).strip().replace("'", "")
-    (Path(tab["env"]["PATH"].split(":")[0]) / "codex").write_text(
-        STUB + 'd="$CODEX_HOME/sessions/2026/11/13"; mkdir -p "$d"\n'
-        f"print -r -- '{line}' > \"$d/rollout-2026-11-13T11-08-50-{THIRD}.jsonl\"\n", encoding="utf-8")
-    call, _ = tab["run"]("codex", "cx-f1", "resume-fork", TID)
-    assert call == ["fork", TID]
-    assert _registry(tab, "cx-f1")[-1] == THIRD
+    parent = _rollout(tab["codex"], TID, _meta(TID, str(tab["work"])))
+    fork = _rollout(tab["codex"], THIRD, _meta(THIRD, str(tab["work"]), forked_from_id=TID))
+    _holder(tab, f"open {parent}; sleep 0.6; open {fork}; sleep 1.5")
+    assert _watch(tab, "cx-f1", "fork", TID) == [THIRD]
+    assert Path(tab["env"]["CALLS"]).read_text().splitlines()[-1].split("\x1f") == ["fork", TID]
+
+
+def test_fork_tracker_ignores_the_parent_even_when_it_is_the_newest_writer(tab):
+    parent = _rollout(tab["codex"], TID, _meta(TID, str(tab["work"])))
+    child = _rollout(tab["codex"], THIRD, _meta(THIRD, str(tab["work"]), forked_from_id=TID))
+    # Keep both mtimes before startup so the tracker cannot infer a later /resume from the child.
+    os.utime(parent, (20, 20))
+    os.utime(child, (10, 10))
+    _holder(tab, f"open {parent}; sleep 0.6; open {child}; sleep 1.5")
+    # Check the startup mapping before later polls start following the newest writer.
+    assert _watch(tab, "cx-fork-parent", "fork", TID)[:1] == [THIRD]
 
 
 def test_copy_of_a_running_thread_does_not_ask_to_end_it(tab):
@@ -172,7 +180,11 @@ def test_copy_of_a_running_thread_does_not_ask_to_end_it(tab):
 
 @pytest.mark.parametrize("missing", ["01a10b5a-0000-7000-8000-000000000009"])
 def test_copy_of_a_missing_thread_starts_nothing_of_it(tab, missing):
-    assert tab["run"]("codex", "cx-f3", "resume-fork", missing)[0] == [""]
+    tab["env"]["OBS_AGENT_STRICT_LAUNCH"] = "1"
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        tab["run"]("codex", "cx-f3", "fork", missing)
+    assert error.value.returncode == 64
+    assert not Path(tab["env"]["CALLS"]).exists()
 
 
 def test_segment_registry_records_and_restores_the_thread_id(tab):
@@ -182,13 +194,14 @@ def test_segment_registry_records_and_restores_the_thread_id(tab):
     assert tab["run"]("codex", "cx-segment")[0] == ["resume", TID]
 
 
-def test_short_codex_launch_finds_the_thread_id_in_a_segment(tab):
+def test_short_codex_launch_records_a_provisional_segment(tab):
     line = _meta(TID, str(tab["work"])).strip()
     (Path(tab["env"]["PATH"].split(":")[0]) / "codex").write_text(
         STUB + 'd="$CODEX_HOME/sessions/2026/11/13"; mkdir -p "$d"\n'
         f"print -r -- '{line}' > \"$d/rollout-2026-11-13T11-08-50-{TID}_{THIRD}.jsonl\"\n", encoding="utf-8")
     tab["run"]("codex", "cx-short-segment")
     assert _registry(tab, "cx-short-segment") == [TID]
+    assert (tab["state"] / "resume.tsv").read_text().split("\t")[6] == "provisional"
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -201,3 +214,51 @@ def test_tracker_follows_the_newest_writer_in_either_fd_order(tab, reverse):
     paths = [b, a] if reverse else [a, b]
     _holder(tab, f"open {paths[0]}; open {paths[1]}; read {newer_reader}; sleep 1.5")
     assert _watch(tab, "cx-writer", "resume", TID)[-1] == OTHER
+
+
+def test_tracker_descends_only_from_interpreter_wrappers(tab):
+    command = r'''
+source "$1/agent-kinds.zsh"
+source "$1/agent-process-lib.zsh"
+source "$1/agent-codex.zsh"
+APP=codex
+agent_command() { REPLY=/fixture/bin/codex; }
+function /usr/bin/pgrep {
+  case "$*" in
+    (*" -P $$")
+      print -l '100 /fixture/bin/codex resume' '200 node /fixture/bin/codex.js resume'
+      ;;
+    (*" -P 100") print '101 codex exec' ;;
+    (*" -P 200") print '201 /fixture/codex-aarch64-apple-darwin resume' ;;
+  esac
+}
+tab_codex_pids
+'''
+    result = subprocess.run(["/bin/zsh", "-fc", command, "--", str(SCRIPT.parent)], cwd=tab["work"],
+                            env=tab["env"], check=True, capture_output=True, text=True, timeout=5)
+    assert result.stdout.splitlines() == ["100", "200", "201"]
+
+
+OWNERSHIP = json.loads((Path(__file__).parent / "fixtures/codex-rollout-ownership.json").read_text())
+
+
+@pytest.mark.parametrize("case", OWNERSHIP["cases"], ids=lambda case: case["name"])
+def test_shared_rollout_ownership_in_python_and_launcher(tab, case):
+    from atlas import codex_procs
+
+    ids, opened, commands = OWNERSHIP["threads"], {}, []
+    for row in [*case.get("closed", ()), *case["open"]]:
+        sid = ids[row["id"]]
+        name = f"{sid}_{ids['segment']}" if row.get("segment") else sid
+        meta = {"thread_source": "subagent", "parent_thread_id": ids[row["parent"]]} if row.get("parent") else {}
+        file = _rollout(tab["codex"], name, _meta(sid, str(tab["work"]), **meta))
+        os.utime(file, (row["mtime"], row["mtime"]))
+        if row in case["open"]:
+            opened[str(file)] = row.get("write", False)
+            commands.append(f"{'open' if opened[str(file)] else 'read'} {file}")
+    resume = ids[case["resume"]]
+    owner = codex_procs.main_rollout(opened, resume, str(tab["codex"]))
+    assert codex_procs.thread_id(owner) == ids[case["owner"]]
+    _holder(tab, "; ".join([*commands, "sleep 1.3"]))
+    recorded = _watch(tab, "ownership", "resume", resume)
+    assert recorded[-1] == ids[case["owner"]]

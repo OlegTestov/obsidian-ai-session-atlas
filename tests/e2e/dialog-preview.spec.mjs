@@ -6,6 +6,9 @@ import fs from "node:fs";
 import path from "node:path";
 import Module from "node:module";
 import { expect, ids, run, test } from "./fixtures.mjs";
+import { activeDomGolden, referenceTimezone } from "./active-golden.mjs";
+
+test.use({ timezoneId: referenceTimezone(run.now) });
 
 const FIXTURES = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "tools", "fixtures");
 const screens = JSON.parse(fs.readFileSync(path.join(FIXTURES, "dialog_screens.json"), "utf8"));
@@ -73,6 +76,7 @@ const sentOf = (page, type) => page.evaluate(t => window.sent.filter(m => m.type
 
 test("a question with previews: its own section on top, a strip, options in a column and the preview below",
   async ({ page, lang }) => {
+    await page.clock.setFixedTime(run.now);
     const tx = TEXT[lang];
     const { frame, card } = await open(page, lang);
     await expect(frame.locator(".asec").first().locator("h3")).toContainText(tx.section);
@@ -82,6 +86,7 @@ test("a question with previews: its own section on top, a strip, options in a co
     await expect(card.locator(".pvrow.on .pvpick")).toHaveText("1. Yes, all 5");
     await expect(card.locator(".pvh")).toHaveText(tx.previewOf(1));
     await expect(card.locator(".pvtext")).toContainText("Answer in the language of the message.");
+    await activeDomGolden("dialog-preview-" + lang, card, frame.locator("#header-limits"), run.root);
     // Nothing of the terminal's frame leaks into the card.
     expect(await card.locator(".dialog").innerText()).not.toMatch(/[┌┐└┘│]|Notes:/);
     await expect(card.locator(".pvextra button")).toHaveText([tx.note, tx.chat]);

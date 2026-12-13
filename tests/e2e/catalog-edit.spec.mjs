@@ -112,7 +112,7 @@ for (const agent of ["codex", "claude"]) {
     // The server refuses too, whatever the page does.
     page.expectHttpError(/\/api\/delete$/);
     const status = await page.evaluate(async sid => (await fetch("/api/delete", {
-      method: "POST", headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN },
+      method: "POST", headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN, "X-Atlas-Page": window.ATLAS_PAGE_PROTOCOL },
       body: JSON.stringify({ session_id: sid, confirmed: true }) })).status, id);
     expect(status).toBe(409);
     expect(fs.existsSync(file)).toBe(true);

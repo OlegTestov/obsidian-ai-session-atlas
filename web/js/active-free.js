@@ -10,7 +10,7 @@ const freeDrafts = new Map();         // session id → the typed answer not sen
 function freeButton(s, d, o, full, busy) {
   const sid = s.session_id;
   const on = freeModes.get(sid) === o.n;
-  const label = d.agent === "codex" ? o.text : i18n("active.freeOption");
+  const label = d.feedback ? o.text : i18n("active.freeOption");
   const b = el("button", "free" + (on ? " on" : ""), `${o.n}. ${label}`);
   b.type = "button";
   b.setAttribute("aria-pressed", String(on));
@@ -115,6 +115,7 @@ function freeField(s, pid, o, cls) {
  * under the dialog. null when the mode is off or the option is no longer on screen.
  */
 function freeAnswerForm(s, pid) {
+  if (!AtlasLogic.liveEligible(s, "answer")) return null;
   const sid = s.session_id;
   const got = dialogs.get(sid);
   const d = got && got.dialog;
@@ -122,7 +123,7 @@ function freeAnswerForm(s, pid) {
   if (!o || freeModes.get(sid) !== o.n || !hostReady || !pid || !isWaitingSession(s)) return null;
   const form = el("div", "answer free");
   const head = el("div", "answering");
-  head.appendChild(el("span", null, d.agent === "codex" ? i18n("active.answeringCodex")
+  head.appendChild(el("span", null, d.feedback ? i18n("active.answeringCodex")
     : i18n("active.answering", { question: d.question || d.title || "" })));
   const cancel = el("button", "ghost", i18n("active.cancelAnswer"));
   cancel.type = "button";

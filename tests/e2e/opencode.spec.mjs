@@ -75,7 +75,7 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
     await expect(card.locator("#bar button").nth(1)).toBeDisabled();
     await expect(card.locator("#bar button").nth(1)).toHaveAttribute("title", /empty session|пустую сессию/);
 
-    await page.route("**/api/delete/preview", route => route.fulfill({ json: {
+    await page.route("**/api/session/delete-preview", route => route.fulfill({ json: {
       children: [], disabled_reason: lang === "ru"
         ? "Открыта вкладка OpenCode, где Atlas не знает текущую сессию"
         : "An OpenCode tab is open and Atlas does not know its current session.",
@@ -85,13 +85,13 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
     await expect(card.locator("#bar button.danger")).toHaveAttribute("title", /текущую сессию|current session/);
     await expect(card.locator("#bar button").nth(2)).toBeEnabled();
 
-    await page.unroute("**/api/delete/preview");
+    await page.unroute("**/api/session/delete-preview");
     const database = "/fixture/custom/opencode.db";
-    await page.route("**/api/delete/preview", route => route.fulfill({ json: {
+    await page.route("**/api/session/delete-preview", route => route.fulfill({ json: {
       database, service_generation: "fixture-generation",
       children: [{ title: "Fixture child", session_id: "ses_" + "c".repeat(26) }], disabled_reason: null,
     } }));
-    await page.route("**/api/delete", async route => {
+    await page.route("**/api/session/delete", async route => {
       expect(route.request().postDataJSON()).toMatchObject({
         confirmed: true, children: ["ses_" + "c".repeat(26)], service_generation: "fixture-generation",
       });
@@ -104,7 +104,7 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
     const forkId = "ses_" + "f".repeat(26);
     const missingRequest = "fixture-missing-copy";
     const copyRequests = [];
-    await page.route("**/api/opencode/fork", route => {
+    await page.route("**/api/session/fork", route => {
       const request = route.request().postDataJSON();
       copyRequests.push(request);
       if (request.request_id === missingRequest) {
@@ -132,7 +132,7 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
 
     const sid = await row.getAttribute("data-id");
     const storageKey = "atlas.opencode.copy." + sid;
-    page.expectHttpError(/\/api\/opencode\/fork$/);
+    page.expectHttpError(/\/api\/session\/fork$/);
     page.expectConsoleError(/server responded with a status of 409/);
     expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey)).toBeNull();
     await page.evaluate(([key, request]) => localStorage.setItem(key, JSON.stringify(request)),
@@ -147,11 +147,11 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
     expect(copyRequests[3].request_id).not.toBe(missingRequest);
     await page.keyboard.press("Escape");
 
-    await page.unroute("**/api/opencode/fork");
+    await page.unroute("**/api/session/fork");
     const committed = new Map();
     let dropResponse = true;
     page.expectConsoleError(/net::ERR_ABORTED/);
-    await page.route("**/api/opencode/fork", route => {
+    await page.route("**/api/session/fork", route => {
       const { request_id } = route.request().postDataJSON();
       if (!committed.has(request_id)) {
         committed.set(request_id, "ses_" + String(committed.size + 1).padStart(26, "0"));
@@ -225,8 +225,8 @@ test("reloading before the copy acknowledgment keeps the old request until the m
           if (data?.type === "resume") window.launch = data.launchRequest;
         });
       </script>` }));
-    page.expectHttpError(/\/api\/opencode\/fork$/);
-    await page.route("**/api/opencode/fork", route => {
+    page.expectHttpError(/\/api\/session\/fork$/);
+    await page.route("**/api/session/fork", route => {
       const request = route.request().postDataJSON().request_id;
       requests.push(request);
       if (requests.length === 2) {

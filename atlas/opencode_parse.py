@@ -131,7 +131,7 @@ def _usage(facts, message, data, tools, elapsed):
 def project(session, messages, *, fork_source_title=None) -> SessionFacts:
     sid = session["id"]
     fork = session["fork_session_id"]
-    facts = SessionFacts(session_id=sid, agent=agents.OPENCODE, spawned=bool(session["parent_id"]),
+    facts = SessionFacts(session_id=sid, agent=agents.OPENCODE, explicit=True, spawned=bool(session["parent_id"]),
                          title=_catalog_title(session["title"], fork_source_title),
                          version=session["version"], cwds=[session["directory"]],
                          started_at=_when(session["time_created"]), last_activity_at=_when(session["time_updated"]),

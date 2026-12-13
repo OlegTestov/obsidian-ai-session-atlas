@@ -15,7 +15,7 @@ const workspaceItems = () => workspaceBoards().flatMap(board => board.slots.filt
 const workspaceTab = session => hostWorkspaceInstances.get(tabFor(session)) || null;
 const ownsWorkspaceTab = item => item.tab && (item.host === workspaceHost || item.host == null);
 const liveWorkspaceTab = item => ownsWorkspaceTab(item) && workspaceInstances.has(item.tab);
-const workspaceSessionId = session => session.pending || session.opencode_placeholder ? null : session.session_id;
+const workspaceSessionId = session => session.pending || session.service_placeholder ? null : session.session_id;
 const workspaceChange = (board,index,value) => ({board:board.id,index,expect:workspaceItemId(board.slots[index]),value});
 
 function workspaceTabItems(items, host) {
@@ -37,8 +37,9 @@ function workspaceRef(session) {
 }
 
 function workspaceNewItem(session) {
-  const tab = workspaceHost ? workspaceTab(session) : null;
-  return {new:{host:tab ? workspaceHost : null, tab, session:workspaceSessionId(session) || (!tab ? session.session_id : null)}};
+  const tab = workspaceHost || session.service_placeholder ? workspaceTab(session) : null;
+  const id = workspaceSessionId(session) || (!tab && !session.service_placeholder ? session.session_id : null);
+  return tab || id ? {new:{host:tab ? workspaceHost : null, tab, session:id}} : null;
 }
 
 function workspaceSession(reference, sessions = activeSessions) {

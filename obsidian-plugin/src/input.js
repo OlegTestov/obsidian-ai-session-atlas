@@ -1,3 +1,4 @@
+import { verifiedTarget } from "./term-launch";
 import { terminalAgent } from "./agents";
 // Input into a session from the Active view: text and dialog answers. Mixed into the plugin class.
 import {
@@ -12,10 +13,6 @@ import {
 import { cleanInput } from "./terminal";
 import { parseDialog, sameOption, textField, extractCommandOutput, squash } from "./dialog";
 
-// Commands that answer on screen, not in the transcript: their output is read from the tab's screen.
-const SCREEN_COMMANDS = new Set(["context", "usage", "effort", "model", "goal", "rewind", "cost",
-  "status", "stats", "mcp", "skills", "agents", "hooks", "permissions", "memory", "tasks",
-  "help", "doctor", "release-notes", "config", "plugin"]);
 const COMMAND_OUTPUT_MS = 1800;
 
 const ESC = "\x1b";
@@ -55,7 +52,7 @@ class InputMethods {
     const state = allowPending && data.sessionId.startsWith("pending-")
       ? this.readPendingState(data.claudePid, data.sessionId, tab.leaf)
       : this.readAgentState(data.claudePid, tab.leaf);
-    if (!state || !state.sessionIds.includes(data.sessionId)) return { error: this.t("input.noSession") };
+    if (!state || !state.sessionIds.includes(data.sessionId) || (!state.pending && !verifiedTarget(tab.leaf, state.agent, data.sessionId))) return { error: this.t("input.noSession") };
     try {
       terminalAgent(state.agent);
     } catch (error) {
@@ -84,15 +81,15 @@ class InputMethods {
       return reply(false, this.t("input.inDialog"));
     }
     // A Codex screen that is neither the composer nor a turn at work: Enter could confirm something.
-    if (state.agent === "codex" && (!state.status || (state.pending && state.status !== "idle"))) {
+    const adapter = terminalAgent(state.agent);
+    if (adapter.requireKnownScreen && (!state.status || (state.pending && state.status !== "idle"))) {
       return reply(false, this.t("input.codexScreen"));
     }
     const stdin = await this.ptyInput(tab.leaf);
     if (!stdin) return reply(false, this.t("input.noInput"));
     // An image path pasted on its own becomes an [Image #N] attachment. Codex takes it only quoted
     // (the data folder has a space); Claude Code takes it either way (both checked on the live CLIs).
-    const codex = state.agent === "codex";
-    for (const image of images) stdin.write(PASTE_START + (codex ? JSON.stringify(image) : image) + PASTE_END + " ");
+    for (const image of images) stdin.write(PASTE_START + (adapter.imageArgument?.(image) ?? image) + PASTE_END + " ");
     if (text) stdin.write(text.includes("\n") ? PASTE_START + text + PASTE_END : text);
     const view = tab.leaf.view;
     view.pendingEnters = (view.pendingEnters || 0) + 1;
@@ -104,10 +101,9 @@ class InputMethods {
     reply(true);
     const command = /^\/([a-z][a-z-]*)(\s|$)/.exec(text.trim());
     if (command && !state.pending && !images.length
-        && (codex ? this.codexScreenCommand(command[1]) : SCREEN_COMMANDS.has(command[1]))) {
+        && adapter.screenCommand?.(command[1])) {
       window.setTimeout(() => {
-        const out = codex ? this.codexCommandOutput(tab, text.trim())
-          : extractCommandOutput(this.screenLines(tab.leaf), text.trim());
+        const out = adapter.commandOutput(this, tab, text.trim());
         this.answerPage(target, { type: "command-output", sessionId: data.sessionId, nonce: data.nonce,
                          command: text.trim(), text: out ? out.text : "", panel: !!(out && out.panel) });
       }, ENTER_DELAY_MS + COMMAND_OUTPUT_MS);
@@ -135,7 +131,7 @@ class InputMethods {
     const text = typeof data.text === "string" ? cleanInput(data.text) : "";
     if (!text.trim() || text.length > MAX_SEND_CHARS) return false;
     const { error, tab, state } = await this.checkTarget(data);
-    if (error || state.status === "waiting" || (state.agent === "codex" && !state.status)) return false;
+    if (error || state.status === "waiting" || (terminalAgent(state.agent).requireKnownScreen && !state.status)) return false;
     const stdin = await this.ptyInput(tab.leaf);
     if (!stdin) return false;
     const current = this.readAgentState(data.claudePid, tab.leaf);
@@ -147,17 +143,19 @@ class InputMethods {
 
   /** The dialog on the tab's screen, parsed, so the card can show the question and options. */
   async readDialog(target, data) {
-    const reply = (dialog, reason) => this.answerPage(target, { type: "dialog", sessionId: data.sessionId,
-      ptyPid: data.ptyPid, dialog: dialog || null, reason: reason || null });
     const { error, tab, state } = await this.checkTarget(data);
+    const reply = (dialog, reason) => this.answerPage(target, { type: "dialog", sessionId: data.sessionId,
+      ptyPid: data.ptyPid, dialog: dialog ? { ...dialog, agent: state.agent } : null, reason: reason || null });
     if (error) return reply(null, error);
     if (state.status !== "waiting") return reply(null, this.t("input.noDialog"));
-    if (state.agent === "codex") return this.codexReadDialog(tab, reply);
+    const reader = terminalAgent(state.agent).readDialog;
+    if (reader) return reader(this, tab, reply);
     const lines = this.screenLines(tab.leaf);
     const dialog = parseDialog(lines);
     // Several questions at once: read from the transcript, answered from the card (multi-answer.js).
     // Its Submit tab has no footer, so parseDialog finds nothing there: try it then too.
-    const multi = !dialog || dialog.reason === "dialog.multi" ? this.readMulti(data.sessionId, lines) : null;
+    const multi = !dialog || dialog.reason === "dialog.multi"
+      ? this.readMulti(data.sessionId, lines, tab.leaf?.view?.pty?.agentHome) : null;
     if (multi) return reply(multi);
     if (dialog) {
       const title = dialog.kind === "plan" ? this.t(dialog.title) : dialog.title;
@@ -189,7 +187,9 @@ class InputMethods {
     const { error, tab, state } = await this.checkTarget(data);
     if (error) return reply(false, error);
     if (state.status !== "waiting") return reply(false, this.t("input.dialogClosed"));
-    if (state.agent === "codex") return this.codexAnswer(tab, data, reply);
+    const answer = terminalAgent(state.agent).answerDialog;
+    if (answer) return answer(this, tab, data, reply);
+    if (!terminalAgent(state.agent).previewDialog) return reply(false, this.t("input.dialogChanged"));
     const dialog = parseDialog(this.screenLines(tab.leaf));
     if (dialog && dialog.pick === "enter") return this.enterAnswer(tab, dialog, data, reply);
     if (data.feedback !== undefined) return this.typedAnswer(tab, dialog, data, reply);
@@ -296,14 +296,16 @@ class InputMethods {
 
   /** Shows another option's preview: its digit moves the highlight, nothing is answered. */
   async previewOption(target, data) {
+    let agent;
     const reply = (dialog, reason) => this.answerPage(target, { type: "dialog", sessionId: data.sessionId,
-      ptyPid: data.ptyPid, dialog: dialog || null, reason: reason || null });
+      ptyPid: data.ptyPid, dialog: dialog ? { ...dialog, agent } : null, reason: reason || null });
     if (!Number.isInteger(data.option) || data.option < 1 || data.option > 9 || typeof data.text !== "string") {
       return reply(null, this.t("input.badRequest"));
     }
     const { error, tab, state } = await this.checkTarget(data);
     if (error) return reply(null, error);
-    if (state.status !== "waiting" || state.agent === "codex") return reply(null, this.t("input.noDialog"));
+    agent = state.agent;
+    if (state.status !== "waiting" || !terminalAgent(state.agent).previewDialog) return reply(null, this.t("input.noDialog"));
     const dialog = parseDialog(this.screenLines(tab.leaf));
     const option = dialog && dialog.pick === "enter" && dialog.options.find((o) => o.n === data.option);
     if (!option || option.text !== data.text) return reply(dialog, this.t("input.dialogChanged"));

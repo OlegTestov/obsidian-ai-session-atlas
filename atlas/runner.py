@@ -13,6 +13,7 @@ import tempfile
 import time
 from contextlib import suppress
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import agents, codex_app, codex_exec, config, db, prompts
 from .messages import msg
@@ -28,9 +29,14 @@ CODEX_BACKEND = "codex-cli"
 OPENCODE_BACKEND = "opencode-service"
 OPENCODE_MODEL = re.compile(r"([A-Za-z0-9_.:@+-]{1,160})/([A-Za-z0-9_.:@/+-]{1,180})")
 CLAUDE_LIMIT_FALLBACK_MODEL = codex_exec.SOL_MODEL
-BACKENDS = {agents.CLAUDE: CLAUDE_BACKEND, agents.CODEX: CODEX_BACKEND}
-AGENT_NAMES = {backend: agents.label(kind) for kind, backend in
-               {**BACKENDS, agents.OPENCODE: OPENCODE_BACKEND}.items()}
+RUNNABLE_BACKENDS = frozenset(json.loads(Path(__file__).with_name("ai_backends.json").read_text(encoding="utf-8")))
+BACKENDS = {kind: backend for kind in agents.all()
+            if (backend := agents.get(kind).get("ai_backend")) in RUNNABLE_BACKENDS}
+MANUAL_BACKENDS = {**BACKENDS, **{kind: backend for kind in agents.all()
+                                if (backend := agents.get(kind).get("manual_ai_backend")) in RUNNABLE_BACKENDS}}
+LEGACY_MANUAL = next(((kind, field["key"]) for kind in MANUAL_BACKENDS
+                      for field in agents.get(kind).get("aiModels", ()) if field.get("legacyManual")), (None, None))
+BACKEND_AGENTS = {backend: kind for kind, backend in MANUAL_BACKENDS.items()}
 
 DEFAULT_MODEL = "sonnet"
 DEFAULT_EFFORT = "medium"
@@ -46,15 +52,6 @@ def has_1m_window(model: str) -> bool:
     return model.endswith("[1m]") or model in NATIVE_1M
 
 
-def _models() -> dict:
-    """Model and effort for the task, from settings. Classification runs in batches, so it uses low;
-    description and handoff run one at a time, on a button press."""
-    out = {}
-    for kind, value in (config.get("models") or {}).items():
-        if isinstance(value, (list, tuple)) and len(value) == 2 and all(isinstance(v, str) and v for v in value):
-            out[kind] = (value[0], value[1])
-    return out
-
 # Send budget in characters (≈ divide by 4 for tokens). A handoff takes almost the whole window;
 # a short description does not need that much.
 # Measured on a real session: 2 798 964 characters gave 1 315 799 tokens, i.e. ~2.1 characters
@@ -69,10 +66,11 @@ TOKEN_BUDGET = {
 DEFAULT_TOKEN_BUDGET = 20_000
 
 
-def budget_chars(artifact_kind: str, scale: float = 1.0) -> int:
+def budget_chars(artifact_kind: str, scale: float = 1.0, *, backend_name: str | None = None) -> int:
     tokens = TOKEN_BUDGET.get(artifact_kind, DEFAULT_TOKEN_BUDGET)
     # Budgets assume a 1M window; a model with a standard window gets the same share of its own.
-    window = WINDOW_1M if has_1m_window(model_for(artifact_kind, artifact_backend())[0]) else WINDOW_DEFAULT
+    model, _ = model_for(artifact_kind, backend_name or artifact_backend())
+    window = WINDOW_1M if has_1m_window(model) else WINDOW_DEFAULT
     return int(tokens * window / WINDOW_1M * CHARS_PER_TOKEN * scale)
 
 # A preview cannot show 3 MB whole: return the head and tail, put the full text in a file.
@@ -86,7 +84,7 @@ def model_label(model: str, backend_name: str) -> str:
 
 
 def agent_name(backend_name: str) -> str:
-    return AGENT_NAMES[_backend_name(backend_name)]
+    return agents.label(BACKEND_AGENTS[_backend_name(backend_name)])
 
 
 def has_claude() -> bool:
@@ -123,40 +121,71 @@ def backend() -> str:
     return CODEX_BACKEND if codex_app.find_codex() else CLAUDE_BACKEND
 
 
-def opencode_artifacts_enabled():
-    value = config.get("opencode_ai_model")
+def _opencode_model_valid(value):
     return isinstance(value, str) and OPENCODE_MODEL.fullmatch(value.strip()) is not None
 
 
-def artifact_backend() -> str:
-    value = config.get("opencode_ai_model")
-    if not value or (isinstance(value, str) and not value.strip()):
-        return backend()
-    if not opencode_artifacts_enabled():
+def _manual_backend() -> str | None:
+    choice = config.get("manual_ai_agent")
+    kind, key = LEGACY_MANUAL
+    value = config.ai_settings(kind)[key] if kind is not None else None
+    model_cleared = not value or (isinstance(value, str) and not value.strip())
+    if choice == "same":
+        return None
+    if choice is not None:
+        if not isinstance(choice, str) or choice not in MANUAL_BACKENDS:
+            raise InvalidAIAgent(choice)
+        selected = MANUAL_BACKENDS[choice]
+        return None if choice == kind and model_cleared else selected
+    if model_cleared:
+        return None
+    if not _opencode_model_valid(value):
         raise EgressDenied(msg("runner.opencode_model"))
-    return OPENCODE_BACKEND
+    return MANUAL_BACKENDS[kind]
+
+
+def artifact_backend() -> str:
+    return _manual_backend() or backend()
+
+
+def artifact_source_enabled(kind):
+    backends = agents.get(kind).get("artifact_source_backends", ())
+    if not backends or not agents.supports(kind, "artifact_source_manual"):
+        return False
+    try:
+        selected = _manual_backend()
+        if selected is None and any(candidate in backends for candidate in BACKENDS.values()):
+            selected = backend()
+    except (InvalidAIAgent, EgressDenied):
+        return False
+    return selected in backends and (selected != OPENCODE_BACKEND or
+                                     _opencode_model_valid(config.ai_settings(BACKEND_AGENTS[selected])["model"]))
 
 
 def _backend_name(name: str | None) -> str:
     if name is None:
         return backend()
-    if name not in AGENT_NAMES:
+    if name not in RUNNABLE_BACKENDS or name not in BACKEND_AGENTS:
         raise agents.UnknownAgent(f"Unknown AI backend: {name!r}")
     return name
 
 
+def _provider_model(_artifact_kind):
+    value = config.ai_settings(BACKEND_AGENTS[OPENCODE_BACKEND])["model"]
+    if not _opencode_model_valid(value):
+        raise EgressDenied(msg("runner.opencode_model"))
+    return value.strip(), "default"
+
+
 def model_for(artifact_kind: str, backend_name: str | None = None) -> tuple[str, str]:
-    """With force_1m set, models without a native 1M window get the [1m] suffix. Not every plan
-    has it, so it is off by default. Codex has its own setting (`codex_exec.model_for`)."""
-    kind = _backend_name(backend_name)
-    if kind == CODEX_BACKEND:
-        return codex_exec.model_for(artifact_kind)
-    if kind == OPENCODE_BACKEND:
-        if not opencode_artifacts_enabled():
-            raise EgressDenied(msg("runner.opencode_model"))
-        return config.get("opencode_ai_model").strip(), "default"
-    model, effort = _models().get(artifact_kind, (DEFAULT_MODEL, DEFAULT_EFFORT))
-    if config.get("force_1m") and not has_1m_window(model):
+    kind = BACKEND_AGENTS[_backend_name(backend_name)]
+    if agents.supports(kind, "ai_model"):
+        return agents.operation(kind, "ai_model")(artifact_kind)
+    settings = config.ai_settings(kind)
+    value = settings.get(artifact_kind, settings.get("model"))
+    model, effort = (value if isinstance(value, (list, tuple)) and len(value) == 2
+                     and all(isinstance(v, str) and v for v in value) else (DEFAULT_MODEL, DEFAULT_EFFORT))
+    if settings.get("force_1m") and not has_1m_window(model):
         model += "[1m]"
     return model, effort
 
@@ -241,7 +270,8 @@ def _tail_within(items: list[str], budget: int) -> list[str]:
 
 
 def build_payload(conn: sqlite3.Connection, session_id: str,
-                  artifact_kind: str = "handoff", scale: float = 1.0, *, prepare_retry: bool = False) -> dict:
+                  artifact_kind: str = "handoff", scale: float = 1.0, *,
+                  backend_name: str | None = None, prepare_retry: bool = False) -> dict:
     """Exactly the text that will leave the machine.
 
     Priority order: compaction summaries and user prompts go in whole, since they carry
@@ -255,12 +285,8 @@ def build_payload(conn: sqlite3.Connection, session_id: str,
     if row is None:
         raise LookupError(msg("runner.no_session", sid=session_id))
 
-    if row["agent"] == agents.OPENCODE:
-        from . import agent_opencode
-
-        facts = agent_opencode.artifact_facts(row["source_path"], session_id)
-    else:
-        facts = agents.parse_session(row["source_path"], session_id, row["agent"])
+    op = "artifact_source_manual" if agents.supports(row["agent"], "artifact_source_manual") else "parse_session"
+    facts = agents.operation(row["agent"], op)(row["source_path"], session_id)
     files = [r["resolved_path"] for r in conn.execute(
         "SELECT resolved_path FROM session_files WHERE session_id=?", (session_id,))]
     links = [f"{r['kind']}: {r['url']}" for r in conn.execute(
@@ -280,9 +306,11 @@ def build_payload(conn: sqlite3.Connection, session_id: str,
         msg("fact.links", value=", ".join(links) or "—"),
     ])
 
-    payload = _render_payload(session_id, row["content_hash"], facts, header, budget_chars(artifact_kind, scale))
+    backend_name = backend_name or artifact_backend()
+    budget = budget_chars(artifact_kind, scale, backend_name=backend_name)
+    payload = _render_payload(session_id, row["content_hash"], facts, header, budget)
     if prepare_retry:
-        budget = budget_chars(artifact_kind, 0.6)
+        budget = budget_chars(artifact_kind, 0.6, backend_name=backend_name)
         payload["trimmed"] = (
             _render_payload(session_id, row["content_hash"], facts, header, budget)
             if payload["chars"] > budget else None
@@ -483,6 +511,8 @@ def run_isolated(prompt: str, model: str = DEFAULT_MODEL, effort: str = DEFAULT_
             return codex_exec.run(prompt, runner_cwd(), model, effort, timeout, schema)
         except codex_exec.TooLong as exc:
             raise PromptTooLong(str(exc)) from exc
+    if selected != CLAUDE_BACKEND:
+        raise agents.UnknownAgent(f"Unknown AI backend: {selected!r}")
     binary = find_claude()
     if len(prompt) > PREFLIGHT_ABOVE:
         preflight(effort=effort)

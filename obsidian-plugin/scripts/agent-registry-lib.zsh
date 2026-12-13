@@ -5,6 +5,8 @@
 #   - agent-session-hook.zsh      (the Claude Code SessionStart/UserPromptSubmit hook)
 # Single source of truth so both writers use the SAME lock protocol on resume.tsv.
 
+zmodload zsh/datetime
+
 STATE_DIR="${OBS_AGENT_TERMINAL_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/obsidian-agent-terminals}"
 REGISTRY="$STATE_DIR/resume.tsv"
 LOCK_DIR="$STATE_DIR/resume.lock"
@@ -74,18 +76,45 @@ session_id_is_claimed() {
   ' "$REGISTRY"
 }
 
-upsert_resume_id() {
-  local kind="$1"
-  local instance="$2"
-  local session_id="$3"
-  [[ -n "$session_id" ]] || return 0
-
-  lock || return $?
+write_resume_id() {
+  local kind="$1" instance="$2" sid="$3" evidence="$4"
   local tmp="$REGISTRY.tmp.$$"
   awk -F '\t' -v kind="$kind" -v instance="$instance" -v vault="$VAULT_ROOT" '
     !($1 == kind && $2 == instance && $4 == vault) { print }
-  ' OFS='\t' "$REGISTRY" > "$tmp"
-  print -r -- "$kind"$'\t'"$instance"$'\t'"$session_id"$'\t'"$VAULT_ROOT"$'\t'"$(date +%s)" >> "$tmp"
+  ' "$REGISTRY" > "$tmp"
+  if [[ -n "$sid" ]]; then
+    print -r -- "$kind"$'\t'"$instance"$'\t'"$sid"$'\t'"$VAULT_ROOT"$'\t'"${EPOCHSECONDS}"$'\t'"${OBS_AGENT_LAUNCH_ATTEMPT:-}"$'\t'"$evidence"$'\t'"${EPOCHREALTIME}" >> "$tmp"
+  fi
   mv "$tmp" "$REGISTRY"
+}
+
+upsert_resume_id() {
+  lock || return $?
+  write_resume_id "$1" "$2" "$3" "${4:-verified}"
+  local result=$?
   unlock
+  return $result
+}
+
+provisional_session() { upsert_resume_id "$1" "$2" "$3" provisional; }
+
+fresh_notice() {
+  print "⚠ Mapped session $1 has no saved transcript on disk — starting a fresh session."
+}
+
+
+record_session() {
+  local kind="$1" instance="$2" sid="$3"
+  if [[ "${OBS_AGENT_LAUNCH_MODE:-}" == fork && "$sid" == "${OBS_AGENT_LAUNCH_SEED:-}" ]]; then
+    local recorded="$(get_resume_id "$kind" "$instance")"
+    [[ -n "$recorded" && "$recorded" != "$sid" ]] || return 1
+  fi
+  upsert_resume_id "$kind" "$instance" "$sid"
+}
+
+
+record_prompt_submission() {
+  local instance="$1" attempt="${OBS_AGENT_LAUNCH_ATTEMPT:-}"
+  [[ "$attempt" =~ '^[0-9a-f]{32}$' ]] || return 1
+  (umask 077; print -r -- "$attempt" >| "$STATE_DIR/$instance.submitted")
 }

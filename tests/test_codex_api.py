@@ -31,7 +31,7 @@ def both(atlas_env, write_session, write_rollout, tmp_path):
     rollout = write_rollout([cx_meta(TID, cwd=str(workdir)), cx_context(cwd=str(workdir)),
                              cx_user("общий деплой из кодекса"), cx_agent("готово")], thread_id=TID)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return {"conn": conn, "cwd": str(workdir), "rollout": rollout}
 
 
@@ -127,7 +127,7 @@ def test_ai_payload_reads_a_codex_session(both):
 def test_upgrade_from_schema_10_rebuilds_claude_rows_as_claude(atlas_env, write_session):
     write_session("p", [user_text("старая работа")], session_id=CLAUDE_ID)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     conn.execute("INSERT INTO user_overrides(session_id, title, updated_at) VALUES(?,?,?)",
                  (CLAUDE_ID, "ручное", "2026-10-01"))
     # The schema before Codex support: no agent column.
@@ -140,7 +140,7 @@ def test_upgrade_from_schema_10_rebuilds_claude_rows_as_claude(atlas_env, write_
     conn = _conn(atlas_env)
     assert "agent" in {r[1] for r in conn.execute("PRAGMA table_info(sessions)")}
     assert db.get_meta(conn, "schema_version") == str(db.SCHEMA_VERSION)
-    index.ensure_indexed(conn, root=str(atlas_env["projects"]))
+    index.ensure_indexed(conn, roots={"claude": str(atlas_env["projects"])})
     row = conn.execute("SELECT agent FROM sessions WHERE session_id=?", (CLAUDE_ID,)).fetchone()
     assert row["agent"] == "claude"
     assert search.load_session(conn, CLAUDE_ID)["title"] == "ручное"

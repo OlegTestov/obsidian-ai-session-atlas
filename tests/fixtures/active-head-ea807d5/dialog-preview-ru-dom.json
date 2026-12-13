@@ -1,0 +1,245 @@
+{
+  "cards": [
+    {
+      "id": "11111111-1111-4111-8111-000000000006",
+      "classes": "acard waiting has-dialog",
+      "content": [
+        "Make the login retry back off",
+        "Описание появится, когда определится тема сессии.",
+        "Claude Codeatlas-demo",
+        "нужно твоё решение",
+        "CLAUDE.mdWrite these edits to CLAUDE.md? (texts in the preview on the right)1. Yes, all 5◉2. Yes, with changes👁3. Not now👁+ КомментарийОбсудить вопросПревью варианта 11. Language (replace the line Respond in the user's language):\n   Answer in the language of the message.\n2. Brevity (a new first line):\n   Start with the conclusion, then briefly why.\n3. New, after Think before coding:\n   A question is not a task."
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Закрепить вверху раздела",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "Режим отображения: Переписка",
+          "title": "Режим отображения: Переписка",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Переписка✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Терминал",
+          "disabled": true,
+          "label": null,
+          "title": "Терминал доступен для сессий, открытых во вкладке агента Atlas.",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Шаги",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Файлы",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "stop mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Прервать",
+          "title": "Закрыть диалог без ответа — как Esc во вкладке",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn mini hico",
+          "text": "",
+          "disabled": false,
+          "label": "Скрыть до следующего сообщения",
+          "title": "Убрать с экрана до следующего сообщения в этой сессии",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary hico",
+          "text": "",
+          "disabled": false,
+          "label": "Перейти",
+          "title": "Перейти во вкладку терминала этой сессии",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hico",
+          "text": "",
+          "disabled": false,
+          "label": "Закрыть",
+          "title": "Закрыть вкладку (спросит подтверждение)",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "pvpick primary on",
+          "text": "1. Yes, all 5",
+          "disabled": false,
+          "label": null,
+          "title": "Ответить вариантом 1",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "pveye on",
+          "text": "◉",
+          "disabled": true,
+          "label": "Его превью — ниже",
+          "title": "Его превью — ниже",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "pvpick",
+          "text": "2. Yes, with changes",
+          "disabled": false,
+          "label": null,
+          "title": "Ответить вариантом 2",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "pveye",
+          "text": "👁",
+          "disabled": false,
+          "label": "Показать превью варианта 2, не отвечая",
+          "title": "Показать превью варианта 2, не отвечая",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "pvpick",
+          "text": "3. Not now",
+          "disabled": false,
+          "label": null,
+          "title": "Ответить вариантом 3",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "pveye",
+          "text": "👁",
+          "disabled": false,
+          "label": "Показать превью варианта 3, не отвечая",
+          "title": "Показать превью варианта 3, не отвечая",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "ghost",
+          "text": "+ Комментарий",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "ghost",
+          "text": "Обсудить вопрос",
+          "disabled": false,
+          "label": null,
+          "title": "Закрыть вопрос без выбора и обсудить его с агентом",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon clip",
+          "text": "",
+          "disabled": true,
+          "label": "Прикрепить картинку",
+          "title": "Прикрепить картинку (или вставь ⌘V / перетащи в поле)",
+          "placeholder": null
+        },
+        {
+          "tag": "TEXTAREA",
+          "class": "",
+          "text": "",
+          "disabled": true,
+          "label": "Сообщение агенту",
+          "title": "",
+          "placeholder": "открыт диалог — ответь кнопкой выше"
+        },
+        {
+          "tag": "BUTTON",
+          "class": "icon send",
+          "text": "",
+          "disabled": true,
+          "label": "Отправить",
+          "title": "Отправить (Enter)",
+          "placeholder": null
+        },
+        {
+          "tag": "INPUT",
+          "class": "hidden",
+          "text": "",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "title": "Claude 5ч 42% · нед 87% · 3 ч назад · Codex 5ч 100%, исчерпан, сброс в <clock> · нед 68%\nЛимиты подписки: 5 часов 42%, сброс в <clock> · неделя 87%, сброс в <date> — из строки состояния Claude Code, пока открыта любая сессия (цифры на <clock>)\nЛимиты Codex: 5 часов 100%, исчерпан, сброс в <clock> · неделя 68%, сброс в <date> — прямо из Codex, как их показывает /status (получены в <clock>)",
+    "entries": [
+      {
+        "text": "Claude 5ч 42% · нед 87% · 3 ч назад",
+        "title": "",
+        "classes": "limits mid"
+      },
+      {
+        "text": "Codex 5ч 100%, исчерпан, сброс в <clock> · нед 68%",
+        "title": "",
+        "classes": "limits warn"
+      },
+      {
+        "text": "Claude 87%",
+        "title": "",
+        "classes": "limits mid"
+      },
+      {
+        "text": "Codex 100%",
+        "title": "",
+        "classes": "limits warn"
+      },
+      {
+        "text": "Codex 100%",
+        "title": "",
+        "classes": "limits warn"
+      }
+    ]
+  }
+}

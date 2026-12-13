@@ -1,19 +1,15 @@
 #!/bin/zsh
-# Claude Code hook (SessionStart + UserPromptSubmit) for the Obsidian agent terminal.
+# Claude Code SessionStart and UserPromptSubmit hook for the Obsidian agent terminal.
 #
-# Why this exists:
-#   The launcher records in resume.tsv the session id IT started (claude --session-id).
-#   But if you resume a DIFFERENT past conversation inside the tab, the launcher never
-#   learns about it, so on the next Obsidian restart it tries to resume the wrong
-#   (often empty) session and silently starts fresh.
+# The launcher knows the session it started. Claude may switch to a different one
+# inside the same tab with /resume or /clear.
 #
-#   This hook fixes that: on every session start AND on every prompt you send, it writes
-#   the session id Claude is ACTUALLY in into resume.tsv, keyed by the tab's instance.
-#   Whatever conversation you end up working in is what gets resumed next time.
+# Write the actual session into resume.tsv at session start and on each prompt,
+# keyed by the tab instance, so the layout restores the conversation in use.
 #
-# Safety: a strict no-op for anything not launched by the Obsidian agent terminal
-#   (OBS_AGENT_INSTANCE unset) — nightly headless runs, sub-agents, other projects.
-#   Prints nothing to stdout and always exits 0, so it never blocks a prompt.
+# Only tabs launched by the agent terminal export OBS_AGENT_INSTANCE. Nightly runs,
+# other projects and subagents must not change the tab's mapping. The hook prints
+# nothing and exits 0 so it does not block a prompt.
 
 emulate -L zsh
 
@@ -48,7 +44,7 @@ _ancestor_of_hook() {
   return 1
 }
 _background_job() {
-  local dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions" pid=$PPID ppid _ i text
+  local dir="$CLAUDE_SESSIONS_DIR" pid=$PPID ppid _ i text
   for i in {1..6}; do
     if [[ -r "$dir/$pid.json" ]]; then
       text="$(<"$dir/$pid.json")"
@@ -64,12 +60,15 @@ _background_job() {
 if [[ -n "${OBS_AGENT_TAB_PID:-}" ]]; then
   _ancestor_of_hook "$OBS_AGENT_TAB_PID" || exit 0
 fi
-_background_job && exit 0
-
 script_dir="${0:A:h}"
+source "$script_dir/agent-sessions-lib.zsh" || exit 0
+_background_job && exit 0
 (
   source "$script_dir/agent-registry-lib.zsh"
-  upsert_resume_id "$OBS_AGENT_KIND" "$OBS_AGENT_INSTANCE" "$session_id"
+  record_session "$OBS_AGENT_KIND" "$OBS_AGENT_INSTANCE" "$session_id" || exit 0
+  if [[ "${OBS_AGENT_FIRST_PROMPT:-}" == 1 && "$payload" =~ '"hook_event_name"[[:space:]]*:[[:space:]]*"UserPromptSubmit"' ]]; then
+    record_prompt_submission "$OBS_AGENT_INSTANCE"
+  fi
 ) >/dev/null 2>&1 || true
 
 exit 0

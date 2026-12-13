@@ -1,146 +1,87 @@
-// "Waiting for you" for Codex sessions outside Atlas tabs: Codex writes no approval prompt into its
-// rollout, so a PermissionRequest hook marks the wait (atlas/codex_hook.py). The hook goes into Codex's
-// own hooks file ($CODEX_HOME/hooks.json) only via the toggle, with a copy of the file kept next to it,
-// and only Atlas's entry is ever added or removed. Codex asks to trust a new hook before it runs it, and
-// keys that trust by the hook's position: Atlas's entry is removed only while it is the last one, so no
-// hook of the user's moves. Otherwise turning it off leaves the entry in place and makes it do nothing
-// (OFF_FLAG in Atlas's data folder, read by codex_hook.py); turning it on again reuses that entry.
-import * as fsSync from "fs";
-import * as os from "os";
+import { createHash } from "crypto";
+import * as fs from "fs";
 import * as path from "path";
-import { BACKUP_SUFFIX } from "./statusline";
+import { sameEntry, taggedScript } from "./integrations";
+import { shellQuote, shellWords } from "./shell-words";
+import { writePrivateRuntimeFile } from "./runtime-files";
 
-const quote = (text) => "'" + String(text).replace(/'/g, "'\"'\"'") + "'";
 const EVENT = "PermissionRequest";
-const SCRIPT_REL = path.join("atlas", "codex_hook.py");
-const TIMEOUT_S = 5;
-const OFF_FLAG = "codex-hook-off";        // kept in step with atlas/codex_hook.py
+const OFF_FLAG = "codex-hook-off";
+const fileId = file => createHash("sha256").update(file).digest("hex");
+const handlers = group => Array.isArray(group?.hooks) ? group.hooks : [];
 
-/** The hook is ours when it calls this plugin's codex_hook.py, from the build or from the repository. */
 function isOurCodexHook(command) {
-  return /session-atlas/.test(String(command || "")) && /codex_hook\.py/.test(String(command || ""));
+  const words = typeof command === "string" && shellWords(command);
+  return taggedScript(words, "codex_hook.py") && typeof words[2] === "string" &&
+    (words.length === 3 || words.length === 4 && /^[a-f0-9]{64}$/.test(words[3]));
 }
 
-function codexHookCommand(python, runtimeDir, dataDir) {
-  return `${quote(python)} ${quote(path.join(runtimeDir, SCRIPT_REL))} ${quote(dataDir)}`;
+function codexHookCommand(python, runtimeDir, dataDir, file) {
+  return [python, path.join(runtimeDir, "atlas", "codex_hook.py"), dataDir, ...(file ? [fileId(file)] : [])]
+    .map(shellQuote).join(" ");
 }
 
-const handlers = (group) => (group && Array.isArray(group.hooks) ? group.hooks : []);
-
-/** The hooks file without Atlas's handlers; groups left empty by that go too. Pure. */
-function withoutOurHook(data) {
-  const out = JSON.parse(JSON.stringify(data || {}));
-  const hooks = out.hooks && typeof out.hooks === "object" ? out.hooks : null;
-  if (!hooks || !Array.isArray(hooks[EVENT])) return out;
-  hooks[EVENT] = hooks[EVENT].map((group) => {
-    const kept = handlers(group).filter((h) => !isOurCodexHook(h && h.command));
-    return kept.length === handlers(group).length ? group : { ...group, hooks: kept };
-  }).filter((group) => handlers(group).length > 0 || !Array.isArray(group && group.hooks));
-  if (!hooks[EVENT].length) delete hooks[EVENT];
-  return out;
-}
-
-const ourGroup = (group) => handlers(group).length === 1 && isOurCodexHook(handlers(group)[0].command);
-
-/** Whether Atlas's hook can leave the file without moving a hook of the user's: its own group is the last
- *  PermissionRequest group and no other handler of Atlas's is left elsewhere. Pure. */
-function removableHook(data) {
-  const groups = data && data.hooks && Array.isArray(data.hooks[EVENT]) ? data.hooks[EVENT] : [];
-  const ours = groups.filter((g) => handlers(g).some((h) => isOurCodexHook(h && h.command)));
-  return ours.length === 1 && groups[groups.length - 1] === ours[0] && ourGroup(ours[0]);
-}
-
-/** The hooks file with Atlas's handler as the last PermissionRequest group: Codex keys trust by position,
- *  so the user's own hooks keep theirs. Pure. */
-function withOurHook(data, command) {
-  const out = withoutOurHook(data);
-  if (!out.hooks || typeof out.hooks !== "object" || Array.isArray(out.hooks)) out.hooks = {};
-  out.hooks[EVENT] = (out.hooks[EVENT] || []).concat([{ hooks: [{ type: "command", command, timeout: TIMEOUT_S }] }]);
-  return out;
-}
-
-function normalizeCodexHome(value) {
-  const dir = String(value || "").trim();
-  if (dir.startsWith("~/")) return path.join(os.homedir(), dir.slice(2));
-  return path.isAbsolute(dir) ? path.normalize(dir) : null;
-}
-
-class CodexHookMethods {
-  codexHome() {
-    return normalizeCodexHome(this.codexDirOverride || this.settings?.codexHome)
-      || normalizeCodexHome(this.shellInfo?.CODEX_HOME) || normalizeCodexHome(process.env.CODEX_HOME)
-      || path.join(os.homedir(), ".codex");
+function groups(data) {
+  if ("hooks" in data && (!data.hooks || typeof data.hooks !== "object" || Array.isArray(data.hooks))) {
+    throw new Error("broken");
   }
+  if (data.hooks?.[EVENT] !== undefined && !Array.isArray(data.hooks[EVENT])) throw new Error("broken");
+  return data.hooks?.[EVENT] ?? [];
+}
 
-  codexHooksPath() {
-    return path.join(this.codexHome(), "hooks.json");
-  }
+function legacyEntry(entry) {
+  return shellWords(entry.command)?.length === 3;
+}
 
-  codexHookOffFlag() {
-    return path.join(this.dataDir(), OFF_FLAG);
-  }
+function installationId(entry, file) {
+  return shellWords(entry.command)[3] ?? fileId(file);
+}
 
-  /** {state: "off" | "ours" | "broken", present}: present = Atlas's entry is in the file (maybe inert). */
-  codexHookState() {
-    let data;
-    try {
-      data = JSON.parse(fsSync.readFileSync(this.codexHooksPath(), "utf8"));
-    } catch (error) {
-      return { state: error.code === "ENOENT" ? "off" : "broken" };
-    }
-    if (!data || typeof data !== "object" || Array.isArray(data)
-        || (data.hooks !== undefined && (typeof data.hooks !== "object" || Array.isArray(data.hooks)))) {
-      return { state: "broken" };
-    }
-    const groups = data && data.hooks && Array.isArray(data.hooks[EVENT]) ? data.hooks[EVENT] : [];
-    const present = groups.some((g) => handlers(g).some((h) => isOurCodexHook(h && h.command)));
-    return { state: present && !fsSync.existsSync(this.codexHookOffFlag()) ? "ours" : "off", present };
-  }
+function offFlag(plugin, file, entry) {
+  return path.join(plugin.dataDir(), OFF_FLAG + "-" + installationId(entry, file));
+}
 
-  /** Adds or removes Atlas's hook. An unreadable file is left alone: {ok, reason}. */
-  async setCodexHook(on) {
-    await this.shellProbe?.();
-    const { state, present } = this.codexHookState();
-    if (state === "broken") return { ok: false, reason: "broken" };
-    const flag = this.codexHookOffFlag();
-    if (on && present) {                        // the entry is still there: it works again, nothing moves
-      fsSync.rmSync(flag, { force: true });
-      return { ok: true };
-    }
-    if (!on && !present) return { ok: true };
-    const file = this.codexHooksPath();
-    const existed = fsSync.existsSync(file);
-    let data = {};
-    if (existed) data = JSON.parse(fsSync.readFileSync(file, "utf8"));
-    if (!on && !removableHook(data)) {          // a user's hook after ours would lose its trust
-      fsSync.mkdirSync(path.dirname(flag), { recursive: true });
-      fsSync.writeFileSync(flag, "Atlas's Codex hook is off; its entry stays in hooks.json so no hook moves\n");
-      return { ok: true, inert: true };
-    }
-    fsSync.rmSync(flag, { force: true });
-    if (on) {
-      const python = await this.findPython();
-      if (!python) return { ok: false, reason: "python" };
-      const payload = this.embeddedPayload();
-      const runtime = payload ? this.extractRuntime(payload) : this.runtimeDir();
-      data = withOurHook(data, codexHookCommand(python.path, runtime, this.dataDir()));
+export const codexHook = {
+  id: "codex-approvals", title: "codexHook", desc: "codexHook.desc", installed: "codexHook.approve", key: "hooks.PermissionRequest",
+  agent: "codex", file: "hooks.json", installationId, aliases: ["Codex", "hooks", "notifications", "waiting", "хуки", "уведомления"],
+  read(data, known) {
+    const owned = groups(data).flatMap(handlers).filter(entry => entry?.type === "command" && isOurCodexHook(entry.command));
+    return owned.length === 1 && (!known || sameEntry(owned[0], known)) ? owned[0] : null;
+  },
+  create(plugin, python, runtime, file) {
+    return { type: "command", command: codexHookCommand(python, runtime, plugin.dataDir(), file), timeout: 5 };
+  },
+  removable(data, entry) {
+    const last = handlers(groups(data).at(-1));
+    return last.length === 1 && sameEntry(last[0], entry);
+  },
+  emptyFile: data => sameEntry(data, { hooks: {} }),
+  change(data, entry, install) {
+    const old = groups(data);
+    data.hooks ??= {};
+    if (install) {
+      if (old.flatMap(handlers).some(handler => isOurCodexHook(handler?.command))) throw new Error("changed");
+      data.hooks[EVENT] = [...old, { hooks: [entry] }];
     } else {
-      data = withoutOurHook(data);
+      if (!this.removable(data, entry)) throw new Error("changed");
+      if (old.length === 1) delete data.hooks[EVENT];
+      else data.hooks[EVENT] = old.slice(0, -1);
     }
-    const copied = fsSync.existsSync(file + BACKUP_SUFFIX);
-    // No copy means the file did not exist before our first edit: left empty, it was only ever ours.
-    const empty = !on && Object.keys(data).length === 1 && data.hooks && !Object.keys(data.hooks).length;
-    if (empty && !copied) {
-      fsSync.unlinkSync(file);
-      return { ok: true };
+    return data;
+  },
+  disabled(plugin, file, entry) {
+    try { return fs.readFileSync(offFlag(plugin, file, entry), "utf8") === "off"; }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+    return legacyEntry(entry) && fs.existsSync(path.join(plugin.dataDir(), OFF_FLAG));
+  },
+  setDisabled(plugin, file, entry, disabled) {
+    const flag = offFlag(plugin, file, entry);
+    if (disabled || legacyEntry(entry) && fs.existsSync(path.join(plugin.dataDir(), OFF_FLAG))) {
+      writePrivateRuntimeFile(path.dirname(flag), path.basename(flag), disabled ? "off" : "on");
+    } else {
+      fs.rmSync(flag, { force: true });
     }
-    if (existed && !copied) fsSync.copyFileSync(file, file + BACKUP_SUFFIX);   // the first edit keeps a copy
-    fsSync.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp-${process.pid}`;
-    fsSync.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
-    fsSync.renameSync(tmp, file);
-    return { ok: true };
-  }
-}
+  },
+};
 
-export { CodexHookMethods, normalizeCodexHome, OFF_FLAG, isOurCodexHook, codexHookCommand, removableHook, withOurHook, withoutOurHook };
+export { OFF_FLAG, isOurCodexHook, codexHookCommand };

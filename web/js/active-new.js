@@ -3,6 +3,7 @@
 /* exported newSessionButton, fillNewSessionAgents, hostAgents, newSessionLaunching -- used by other page scripts */
 const LAST_DIR_KEY = "atlas.newSessionDir";   // convenience only: where the last session started
 const LAST_AGENT_KEY = "atlas.newSessionAgent";
+let newSessionTrigger;
 // Agents enabled in the plugin (the "tabs" reply); null until the host has answered.
 let hostAgents = null;
 let newSessionLaunching = false;
@@ -10,8 +11,9 @@ let newSessionAgentsDirty = false;
 let newSessionResult = null;
 
 function newSessionButton() {
-  const b = el("button", "chip newsess", i18n("newsess.button"));
+  const b = newSessionTrigger = el("button", "chip newsess", i18n("newsess.button"));
   b.type = "button";
+  b.hidden = !AtlasLogic.newSessionAgents(hostAgents).length;
   b.title = i18n("newsess.button.hint");
   b.addEventListener("click", e => { e.stopPropagation(); openNewSession(); });
   return b;
@@ -25,20 +27,22 @@ function rememberDir(path) {
   try { window.localStorage.setItem(LAST_DIR_KEY, path); } catch { /* private window */ }
 }
 
-// The agent choice appears only when there is a choice: Codex is offered when the plugin has it on.
 function fillNewSessionAgents(preferred) {
+  const offered = AtlasLogic.newSessionAgents(hostAgents);
+  if (newSessionTrigger) newSessionTrigger.hidden = !offered.length;
   if (newSessionLaunching) {
     newSessionAgentsDirty = true;
     return;
   }
   newSessionAgentsDirty = false;
-  const offered = AtlasLogic.newSessionAgents(hostAgents);
   let remembered = "";
   try { remembered = window.localStorage.getItem(LAST_AGENT_KEY) || ""; } catch { /* private window */ }
   const select = $("#ns-agent");
   select.replaceChildren(...offered.map(a => { const o = el("option", null, agentName(a)); o.value = a; return o; }));
   select.value = AtlasLogic.newSessionAgent(offered, preferred || remembered);
   $("#ns-agent-row").hidden = offered.length < 2;
+  const go = $("#ns-go");
+  if (go) go.disabled = !offered.length || !EMBEDDED && Boolean($("#ns-cmd")?.textContent);
 }
 
 async function openNewSession() {
@@ -50,6 +54,7 @@ async function openNewSession() {
     $("#ns-prompt").focus();
     return;
   }
+  if (!AtlasLogic.newSessionAgents(hostAgents).length) return;
   if (newSessionResult === "unread") newSessionResult = "visible";
   else {
     newSessionResult = null;
@@ -93,6 +98,7 @@ async function launchNewSession() {
   const prompt = input.value;
   const choice = select.value;
   const agent = AtlasLogic.newSessionAgent(AtlasLogic.newSessionAgents(hostAgents), choice);
+  if (!agent) return;
   newSessionResult = null;
   if (!cwd) { note.textContent = i18n("newsess.noFolder"); folderPickFocus(); return; }
   const board = currentWorkspace();
@@ -116,7 +122,7 @@ async function launchNewSession() {
     const r = await api("/api/new-session", { cwd, prompt, agent });
     rememberDir(r.cwd);
     try { window.localStorage.setItem(LAST_AGENT_KEY, agent); } catch { /* private window */ }
-    const launch = { session_id: r.session_id, command:r.command, cwd:r.cwd, title:r.title };
+    const launch = { session_id: r.session_id, command:r.command, ...(r.launch ? {launch:r.launch} : {}), cwd:r.cwd, title:r.title };
     if (EMBEDDED) {
       sent = true;
       if (!board && !workspaceCanCheckLaunch()) tellHost("new-session",{...launch,attempt,lease:null});
@@ -146,7 +152,7 @@ async function launchNewSession() {
   } finally {
     newSessionLaunching = false;
     if (newSessionAgentsDirty) fillNewSessionAgents(select.value);
-    go.disabled = !EMBEDDED && Boolean($("#ns-cmd").textContent);
+    go.disabled = !AtlasLogic.newSessionAgents(hostAgents).length || !EMBEDDED && Boolean($("#ns-cmd").textContent);
   }
 }
 

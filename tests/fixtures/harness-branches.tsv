@@ -1,0 +1,496 @@
+# path	exact branch/reference	reason
+atlas/actions.py	import opencode_service	Compatibility dispatch keeps native command behavior.
+atlas/agent_mail.py	'claude'	Standalone fallback preserves the original mail addresses when the registry is missing or old.
+atlas/agent_mail.py	'codex'	Standalone fallback preserves the original mail addresses when the registry is missing or old.
+atlas/agent_mail.py	'opencode'	Standalone fallback preserves the original mail addresses when the registry is missing or old.
+atlas/agents.py	'claude'	Historical native identity constants used by the existing transcript, conversion and bridge adapters.
+atlas/agents.py	'codex'	Historical native identity constants used by the existing transcript, conversion and bridge adapters.
+atlas/agents.py	'opencode'	Historical native identity constants used by the existing transcript, conversion and bridge adapters.
+atlas/card_routes.py	agents.CLAUDE	Response keys and default route identity kept for 2.23.x clients; see docs/compat.md.
+atlas/card_routes.py	agents.CLAUDE	Response keys and default route identity kept for 2.23.x clients; see docs/compat.md.
+atlas/card_routes.py	agents.CODEX	Response keys and default route identity kept for 2.23.x clients; see docs/compat.md.
+atlas/card_routes.py	agents.CODEX	Response keys and default route identity kept for 2.23.x clients; see docs/compat.md.
+atlas/card_routes.py	agents.OPENCODE	Response keys and default route identity kept for 2.23.x clients; see docs/compat.md.
+atlas/card_routes.py	s [ "agent" ] == agents . OPENCODE	Response keys and default route identity kept for 2.23.x clients; see docs/compat.md.
+atlas/classify.py	import codex_exec	Classification retains the Codex executor contract.
+atlas/codex_tail.py	rl . get ( "limit_id" ) in ( None , "codex" )	Codex's upstream limit bucket name.
+atlas/convert.py	_target ( target ) == agents . CLAUDE	Claude's native conversion destination layout.
+atlas/convert.py	import agent_claude	The shared module depends on this native implementation.
+atlas/convert.py	import agent_codex	The shared module depends on this native implementation.
+atlas/convert.py	import codex_procs	The shared module depends on this native implementation.
+atlas/convert.py	import codex_rollouts	The shared module depends on this native implementation.
+atlas/convert.py	row [ "agent" ] == agents . CODEX	Codex's selected rollout may differ from the indexed path.
+atlas/convert.py	target == agents . CLAUDE	Claude titles are appended to new transcripts.
+atlas/convert.py	target == agents . CLAUDE	Claude titles are appended to new transcripts.
+atlas/convert.py	target == agents . CODEX	Codex sets titles through its app server.
+atlas/convert_read.py	'claude'	Conversion keeps its existing native transcript readers.
+atlas/convert_read.py	'codex'	Conversion keeps its existing native transcript readers.
+atlas/convert_read.py	import codex_parse	Conversation conversion still uses native transcript metadata.
+atlas/convert_read.py	import codex_rollouts	Conversation conversion still uses native transcript metadata.
+atlas/convert_write.py	'claude'	Conversion keeps its existing native transcript destinations.
+atlas/convert_write.py	'codex'	Conversion keeps its existing native transcript destinations.
+atlas/db.py	SQL 'claude'	Stored schema compatibility for old session rows and old writers.
+atlas/enrich.py	import codex_exec	Artifact execution retains the Codex fallback contract.
+atlas/feed.py	import claude_tail	Conversation projection still uses native transcript records.
+atlas/feed.py	import codex_feed	Conversation projection still uses native transcript records.
+atlas/feed.py	import codex_parse	Conversation projection still uses native transcript records.
+atlas/feed.py	import codex_rollouts	Conversation projection still uses native transcript records.
+atlas/feed_seek.py	import claude_tail	Feed cursor recovery still uses native transcript records.
+atlas/feed_seek.py	import codex_feed	Feed cursor recovery still uses native transcript records.
+atlas/feed_seek.py	import codex_parse	Feed cursor recovery still uses native transcript records.
+atlas/jobs.py	agents.CLAUDE	Claude attach process and job-ID validation
+atlas/jobs.py	agents.CLAUDE	Claude attach process and job-ID validation
+atlas/jobs.py	agents.CLAUDE	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+atlas/jobs.py	agents.CLAUDE	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+atlas/jobs.py	import claude_live	Claude background jobs use the native live process listing.
+atlas/paths.py	agents.CLAUDE	The existing native path accessor names the owning registry row when resolving its folder.
+atlas/paths.py	agents.CODEX	The existing native path accessor names the owning registry row when resolving its folder.
+atlas/runner.py	'claude'	The trusted background Claude executable is looked up by its native binary name.
+atlas/runner.py	import agent_opencode	Isolated AI execution still calls a native backend.
+atlas/runner.py	import codex_app	Isolated AI execution still calls a native backend.
+atlas/runner.py	import codex_exec	Isolated AI execution still calls a native backend.
+atlas/runner.py	import opencode_service	Isolated AI execution still calls a native backend.
+atlas/server.py	'opencode'	Legacy 2.23.x catalog/index response field; see docs/compat.md.
+atlas/server.py	agents.OPENCODE	Legacy 2.23.x catalog/index response field; see docs/compat.md.
+atlas/server.py	import agent_opencode	The server still owns native routes or lifecycle dependencies.
+atlas/server.py	import codex_exec	The server still owns native routes or lifecycle dependencies.
+atlas/server.py	import opencode_live	The server still owns native routes or lifecycle dependencies.
+atlas/server.py	import opencode_mail	The server still owns native routes or lifecycle dependencies.
+atlas/server.py	import opencode_service	The server still owns native routes or lifecycle dependencies.
+atlas/session_identity.py	agents.OPENCODE	2.23.x native URLs supply the authoritative OpenCode identity; current generic routes carry their own agent.
+atlas/stats.py	registry.CLAUDE	An empty agent in legacy activity rows belongs to the original Claude transcript catalog.
+atlas/store.py	agents.CLAUDE	The Claude transcript checkpoint is a native parser contract until the catalog checkpoint work.
+atlas/store.py	agents.CLAUDE	The Claude transcript checkpoint is a native parser contract until the catalog checkpoint work.
+atlas/workspace_model.py	import codex_procs	Workspace sessions retain native transcript identity.
+atlas/workspace_model.py	import codex_rollouts	Workspace sessions retain native transcript identity.
+obsidian-plugin/scripts/agent-sessions-lib.zsh	for pid in ${(f)"$(/usr/bin/pgrep -f "(^|/)claude attach $job\$" 2>/dev/null)"}; do	Native on-disk transcript and process ownership checks used by the Claude and Codex launcher adapters.
+obsidian-plugin/scripts/agent-sessions-lib.zsh	valid_id claude "$1" || return 1	Native on-disk transcript and process ownership checks used by the Claude and Codex launcher adapters.
+obsidian-plugin/scripts/agent-sessions-lib.zsh	valid_id claude "$session_id" || return 1	Native on-disk transcript and process ownership checks used by the Claude and Codex launcher adapters.
+obsidian-plugin/scripts/agent-sessions-lib.zsh	valid_id codex "$sid" || return 1	Native on-disk transcript and process ownership checks used by the Claude and Codex launcher adapters.
+obsidian-plugin/src/agents.js	delete this.settings.agents.codex;	One-time migration of the previously auto-saved Codex launch switch.
+obsidian-plugin/src/agents.js	if (!this.settings.agentsFound && chosen && typeof chosen.codex === "boolean") {	One-time migration of the previously auto-saved Codex launch switch.
+obsidian-plugin/src/agents/codex-input.js	async function codexFeedback(plugin, tab, dialog, data, reply) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-input.js	const CODEX_SCREEN_COMMANDS = new Set(["status", "mcp"]);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-input.js	const dialog = codexDialog(plugin, tab);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-input.js	const dialog = codexDialog(plugin, tab);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-input.js	function codexDialog(plugin, tab) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-input.js	if (!(await seen((lines) => codexScreenState(lines) === "idle"))) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-input.js	if (data.feedback !== undefined) return codexFeedback(plugin, tab, dialog, data, reply);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-input.js	import { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput } from "../dialog-codex";	The shared module depends on this native implementation.
+obsidian-plugin/src/agents/codex-input.js	import { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput } from "../dialog-codex";	The shared module depends on this native implementation.
+obsidian-plugin/src/agents/codex-input.js	import { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput } from "../dialog-codex";	The shared module depends on this native implementation.
+obsidian-plugin/src/agents/codex-input.js	return CODEX_SCREEN_COMMANDS.has(name);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-input.js	return extractCodexCommandOutput(plugin.screenLines(tab.leaf), command);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-input.js	return parseCodexDialog(plugin.screenLines(tab.leaf));	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_ID = idPattern("codex").slice(1, -1);	Native Codex rollout ownership grammar.
+obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_ID = idPattern("codex").slice(1, -1);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_META_LIMIT = 4 * 1024 * 1024;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_ROLLOUT = new RegExp(`^rollout-[^/]*-(${CODEX_ID})(?:_${CODEX_ID})?\\.jsonl$`);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_ROLLOUT = new RegExp(`^rollout-[^/]*-(${CODEX_ID})(?:_${CODEX_ID})?\\.jsonl$`);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_ROLLOUT = new RegExp(`^rollout-[^/]*-(${CODEX_ID})(?:_${CODEX_ID})?\\.jsonl$`);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_THREAD = new RegExp(`^${CODEX_ID}$`);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_THREAD = new RegExp(`^${CODEX_ID}$`);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_VALUE_FLAGS = new Set(["-m", "--model", "-c", "--config", "-C", "--cd", "-p", "--profile",	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const id = CODEX_ROLLOUT.exec(path.basename(file))?.[1];	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const id = codexRoot(home, rollout, byId);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const matching = CODEX_ROLLOUT.exec(entry.name)?.[1] === id;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const meta = codexMeta(file);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const resume = human.length > 1 ? codexResumeId(pid) : null;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	const root = codexThreadFile(home, rollout.id);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	export function codexSessionIds(dataHome, pid) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	for (let offset = 0; offset < CODEX_META_LIMIT; offset += 4096) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	function codexMeta(file) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	function codexResumeId(pid) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	function codexRollout(file) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	function codexRoot(home, rollout, byId) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	function codexThreadFile(home, id) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	if (!CODEX_ROLLOUT.test(path.basename(file))) continue;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	if (!word.startsWith("-")) return word === "resume" && CODEX_THREAD.test(argv[i + 1]) ? argv[i + 1] : null;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	if (CODEX_VALUE_FLAGS.has(word)) i++;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	if (stat.isFile()) opened.set(file, { ...codexRollout(file), file, writable, mtime: stat.mtimeNs });	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	return found ? codexRollout(found.file) : null;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	return { id, subagent, parent: typeof parent === "string" && CODEX_THREAD.test(parent) ? parent : null };	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-rollouts.js	rollout = byId.get(rollout.parent) || codexThreadFile(home, rollout.parent);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/attach.js	const args = agentArguments(command, "claude", paths);	Claude attach process and job-ID validation
+obsidian-plugin/src/attach.js	return args?.length === 2 && args[0] === "attach" && validJobId("claude", args[1]) ? args[1] : null;	Claude attach process and job-ID validation
+obsidian-plugin/src/bg-session.js	...(pty?.agentProfileEnv ?? agentProfileEnv(this, "claude", inherited)) };	Claude tab actions use the profile captured at launch and inherit the default environment.
+obsidian-plugin/src/bg-session.js	childProcess.execFile(info.claude || "claude", ["stop", job], { env, encoding: "utf8", timeout: STOP_TIMEOUT_MS },	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-session.js	childProcess.execFile(info.claude || "claude", ["stop", job], { env, encoding: "utf8", timeout: STOP_TIMEOUT_MS },	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-session.js	claudeTabLeaves() {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/bg-session.js	const ATTACH = /(?:^|\/)claude attach (\S+)$/;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/bg-session.js	const home = pty.agentHome || agentHomeDir(plugin, "claude");	Claude tab actions use the profile captured at launch and inherit the default environment.
+obsidian-plugin/src/bg-session.js	const id = resumeIdentity(data, path.join(agentHomeDir(this, "claude"), "projects"));	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/bg-session.js	const leaves = this.claudeTabLeaves().filter((leaf) => typeof leaf.view.setBackgroundJob === "function");	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/bg-session.js	const opened = await this.openAgent("claude", Object.assign({ cwd: data.cwd, seed, label }, group ? { group } : {}));	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-session.js	const seed = { agent: "claude", cwd: data.cwd, mode: "resume", sessionId, prompt: "" };	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-session.js	const tabs = this.claudeTabLeaves().filter((leaf) => !leaf.view.pty.exited)	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/bg-session.js	const unchanged = (tab) => this.claudeTabLeaves().includes(tab.leaf)	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/bg-session.js	function readSessionFiles(plugin, home = agentHomeDir(plugin, "claude")) {	Claude tab actions use the profile captured at launch and inherit the default environment.
+obsidian-plugin/src/bg-session.js	if (!validJobId("claude", job || "")) return false;	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-session.js	if (!validJobId("claude", job || "")) return null;	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-session.js	if (!validJobId("claude", job || "")) return { ok: false, error: "bad job id" };	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-session.js	if (pty?.agentProfileEnv && !Object.hasOwn(pty.agentProfileEnv, "CLAUDE_CONFIG_DIR")) delete env.CLAUDE_CONFIG_DIR;	Claude tab actions use the profile captured at launch and inherit the default environment.
+obsidian-plugin/src/bg-session.js	if (validJobId("claude", job) && data.spare !== true && fileAlive(data, tree)) jobs.set(job, data);	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-session.js	if (view && view.state && view.state.kind === "claude" && view.pty) out.push(leaf);	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-session.js	return validId("claude", id || "") ? id : null;	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-session.js	return view && view.state && view.state.kind === "claude" && view.pty && !view.pty.exited ? view : null;	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-transcript.js	if (!validId("claude", id || "")) return null;	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/bg-transcript.js	try { names = fs.readdirSync(folder).filter((n) => n.endsWith(".jsonl") && validId("claude", n.slice(0, -6))); }	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/codex-hook.js	agent: "codex", file: "hooks.json", installationId, aliases: ["Codex", "hooks", "notifications", "waiting", "хуки", "уведомления"],	Native integration descriptor or profile accessor owns its agent identity.
+obsidian-plugin/src/codex-hook.js	const owned = groups(data).flatMap(handlers).filter(entry => entry?.type === "command" && isOurCodexHook(entry.command));	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/codex-hook.js	export const codexHook = {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/codex-hook.js	export { OFF_FLAG, isOurCodexHook, codexHookCommand };	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/codex-hook.js	export { OFF_FLAG, isOurCodexHook, codexHookCommand };	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/codex-hook.js	function codexHookCommand(python, runtimeDir, dataDir, file) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/codex-hook.js	function isOurCodexHook(command) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/codex-hook.js	if (old.flatMap(handlers).some(handler => isOurCodexHook(handler?.command))) throw new Error("changed");	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/codex-hook.js	return { type: "command", command: codexHookCommand(python, runtime, plugin.dataDir(), file), timeout: 5 };	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	agent: "codex",	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/dialog-codex.js	const FEEDBACK = /^No, and tell Codex what to do differently/;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	export { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput, codexQueued };	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	export { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput, codexQueued };	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	export { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput, codexQueued };	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	export { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput, codexQueued };	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	function codexQueued(lines) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	function codexScreenState(lines) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	function extractCodexCommandOutput(lines, command) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	function parseCodexDialog(lines) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	if (at < 0 || parseCodexDialog(rows)) return null;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	if (parseCodexDialog(rows)) return "waiting";	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	if (parseCodexDialog(rows)) return null;	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog.js	const PLAN_END = /ctrl\+g to edit|~\/\.claude\/plans\//;	Claude Code names its plan files and editor prompt on screen.
+obsidian-plugin/src/dialog.js	const PLAN_PATH = /(~\/\.claude\/plans\/[\w.-]+\.md)/;	Claude Code names its plan files and editor prompt on screen.
+obsidian-plugin/src/input.js	: this.readAgentState(data.claudePid, tab.leaf);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/input.js	? this.readPendingState(data.claudePid, data.sessionId, tab.leaf)	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/input.js	const current = this.readAgentState(data.claudePid, tab.leaf);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/input.js	if (!this.isDescendant(data.claudePid, data.ptyPid)) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/input.js	|| !Number.isInteger(data.claudePid) || data.claudePid <= 1	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/input.js	|| !Number.isInteger(data.claudePid) || data.claudePid <= 1	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/mail-nudge.js	return this.plugin.typeNudge({ text, ptyPid: tab.pid, claudePid: session.pid, sessionId: batch.id }, guard);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/main.js	import { watchOpenCodeLayout } from "./opencode-tab";	The plugin owns the current native integration lifecycle.
+obsidian-plugin/src/main.js	this.app.workspace.onLayoutReady(() => watchOpenCodeLayout(this));	The plugin owns the current native integration lifecycle.
+obsidian-plugin/src/multi-answer.js	const home = tab.leaf?.view?.pty?.agentHome || agentHomeDir(this, "claude");	Claude tab actions use the profile captured at launch and inherit the default environment.
+obsidian-plugin/src/multi-answer.js	readMulti(sessionId, lines, home = agentHomeDir(this, "claude")) {	Claude tab actions use the profile captured at launch and inherit the default environment.
+obsidian-plugin/src/multi-parse.js	if (!validId("claude", sessionId || "")) return null;	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/opencode-tab.js	async function waitForOpenCodeSession(dataDir, leaf, instance, sid, workspace) {	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	const active = !pty?.exited && openCodeAttempt(pty);	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	const attempt = openCodeAttempt(pty);	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	const attempt = openCodeAttempt(pty);	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	const openCodeAttempt = pty => pty?.atlasLaunch?.attempt ?? pty?.openCodeAttempt;	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	const openCodeAttempt = pty => pty?.atlasLaunch?.attempt ?? pty?.openCodeAttempt;	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	const openCodeStarting = new WeakMap();	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	const record = pty && readOpenCodeTab(dataDir, instance);	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	const session = id => validId("opencode", id) ? id : null;	The OpenCode tab tracker owns the native route and workspace layout.
+obsidian-plugin/src/opencode-tab.js	const startedAt = active ? pty.atlasLaunch?.startedAt ?? pty.openCodeLaunchAt : starting.startedAt;	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	const starting = openCodeStarting.get(leaf.view);	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	delete clean.OPENCODE_PASSWORD;	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	delete clean.OPENCODE_SERVER_PASSWORD;	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	delete plugin.saveOpenCodeLayout;	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	export { openCodeAttempt, openCodeStarting, openCodeChildEnv, openCodeLaunchEnded, openCodePromptReady, readOpenCodeTab,	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	export { openCodeAttempt, openCodeStarting, openCodeChildEnv, openCodeLaunchEnded, openCodePromptReady, readOpenCodeTab,	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	export { openCodeAttempt, openCodeStarting, openCodeChildEnv, openCodeLaunchEnded, openCodePromptReady, readOpenCodeTab,	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	export { openCodeAttempt, openCodeStarting, openCodeChildEnv, openCodeLaunchEnded, openCodePromptReady, readOpenCodeTab,	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	export { openCodeAttempt, openCodeStarting, openCodeChildEnv, openCodeLaunchEnded, openCodePromptReady, readOpenCodeTab,	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	export { openCodeAttempt, openCodeStarting, openCodeChildEnv, openCodeLaunchEnded, openCodePromptReady, readOpenCodeTab,	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	function openCodeChildEnv(env = process.env) {	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	function openCodeLaunchEnded(dataDir, instance, pty) {	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	function openCodePromptReady(lines) {	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	function readOpenCodeTab(dataDir, instance, maxAge = 8000) {	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	function sendOpenCodeFirstPrompt(view, pty, firstPrompt) {	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	function watchOpenCodeLayout(plugin) {	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	if (!openCodePromptReady(view.plugin.screenLines(view.leaf))) return;	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	if (openCodeLaunchEnded(dataDir, instance, pty)) return false;	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	if (state?.state?.kind === "opencode" && INSTANCE.test(state.state.instance || "")) {	The OpenCode tab tracker owns the native route and workspace layout.
+obsidian-plugin/src/opencode-tab.js	plugin.saveOpenCodeLayout = save;	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	sendOpenCodeFirstPrompt, waitForOpenCodeSession, watchOpenCodeLayout };	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	sendOpenCodeFirstPrompt, waitForOpenCodeSession, watchOpenCodeLayout };	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	sendOpenCodeFirstPrompt, waitForOpenCodeSession, watchOpenCodeLayout };	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/opencode-tab.js	{ encoding: "utf8", timeout: 1000, env: { ...openCodeChildEnv(), LC_ALL: "C", TZ: "UTC" } }).trim(); }	OpenCode composer, route and layout evidence are native.
+obsidian-plugin/src/pty.js	childProcess.execFile(file, args, { timeout: 3000, encoding: "utf8", env: openCodeChildEnv() },	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/pty.js	import { openCodeChildEnv } from "./opencode-tab";	The shared module depends on this native implementation.
+obsidian-plugin/src/restore.js	? rows.filter(row => row && typeof row === "object").map(row => ({ ...row, agent: row.agent ?? "claude" }))	Compatibility for saved or transmitted session IDs from pages before harness identity.
+obsidian-plugin/src/runtime.js	Object.assign(env, agentProfileEnv(this, "codex", env), this.serverEnvExtra);	Catalog startup forwards the native Codex profile when explicitly configured or inherited.
+obsidian-plugin/src/runtime.js	import { openCodeChildEnv } from "./opencode-tab";	Server startup carries legacy profile settings and service environment.
+obsidian-plugin/src/runtime.js	{ cwd: dir, env: openCodeChildEnv(env), stdio: ["ignore", log, log] });	Server startup carries legacy profile settings and service environment.
+obsidian-plugin/src/runtime.js	{ detached: true, env: { ...openCodeChildEnv(), TERM: "dumb" }, stdio: ["ignore", "pipe", "ignore"] });	Server startup carries legacy profile settings and service environment.
+obsidian-plugin/src/startup.js	env: openCodeChildEnv() });	Startup retains native service and child process behavior.
+obsidian-plugin/src/startup.js	env: openCodeChildEnv() });	Startup retains native service and child process behavior.
+obsidian-plugin/src/startup.js	import { openCodeChildEnv } from "./opencode-tab";	Startup retains native service and child process behavior.
+obsidian-plugin/src/statusline.js	agent: "claude", file: "settings.json", aliases: ["Claude Code", "status line", "строка статуса"],	Native integration descriptor or profile accessor owns its agent identity.
+obsidian-plugin/src/term-codex-theme.js	export { followCodexSurface, surfaceColor };	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/term-codex-theme.js	function followCodexSurface(term) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/term-theme.js	codexSurfaces.get(term)?.refresh();	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/term-theme.js	codexSurfaces.set(term, surface);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/term-theme.js	const codexSurfaces = new WeakMap();	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/term-theme.js	const surface = createCodexSurface(term);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/term-theme.js	export { themeFromCss, applyTheme, followCodexSurface, followTextContrast };	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/term-theme.js	function followCodexSurface(term) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/term-theme.js	import { followCodexSurface as createCodexSurface } from "./term-codex-theme";	The shared module depends on this native implementation.
+obsidian-plugin/src/term-theme.js	import { followCodexSurface as createCodexSurface } from "./term-codex-theme";	The shared module depends on this native implementation.
+obsidian-plugin/src/term-theme.js	return {dispose() { surface.dispose(); codexSurfaces.delete(term); }};	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/term-view.js	if (!kind || kind === "shell") return terminalAgent("claude").icon;	The existing shell-only tab deliberately retains the default terminal mark.
+obsidian-plugin/src/terminal.js	if (!workspace || !validJobId("claude", jobId)) return false;	Native process, background job or dialog format. Shared cards and controls dispatch by registration.
+obsidian-plugin/src/terminal.js	if (m && new RegExp(`(^|/)claude attach ${jobId}$`).test(m[2].trim())) out.push(Number(m[1]));	Input checks use the native session state.
+obsidian-plugin/src/terminal.js	readSessionState(claudePid, sessionsDir = path.join(agentHomeDir(this, "claude"), "sessions")) {	Input checks use the native session state.
+obsidian-plugin/src/terminal.js	readSessionState(claudePid, sessionsDir = path.join(agentHomeDir(this, "claude"), "sessions")) {	Input checks use the native session state.
+obsidian-plugin/src/terminal.js	return JSON.parse(fsSync.readFileSync(path.join(sessionsDir, `${claudePid}.json`), "utf8"));	Input checks use the native session state.
+obsidian-plugin/src/unread.js	const kind = agents?.get(id) ?? "claude";	Compatibility for saved or transmitted session IDs from pages before harness identity.
+web/js/actions.js	if (done && done.codex_error) modal(i18n("delete.done"), done.codex_error, "");	The native Codex delete result includes its own diagnostic.
+web/js/actions.js	if (done && done.codex_error) modal(i18n("delete.done"), done.codex_error, "");	The native Codex delete result includes its own diagnostic.
+web/js/active-cards.js	: i18n("active.costCodex", { cost: s.cost_now.toFixed(2) })) : costDetails === "recorded" ? claudeCost() : "";	Catalog code retains Codex presentation or legacy wire data.
+web/js/active-cards.js	const claudeCost = () => (s.cost_usd != null	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-cards.js	const openCodeNote = AtlasLogic.capabilities(s).serviceControls && dialogNotes.get(s.session_id);	The catalog service UI still routes through OpenCode handlers.
+web/js/active-cards.js	const openCodeNote = AtlasLogic.capabilities(s).serviceControls && dialogNotes.get(s.session_id);	The catalog service UI still routes through OpenCode handlers.
+web/js/active-cards.js	if (!dialog && openCodeNote?.cls === "bad") card.append(el("div", "note bad", openCodeNote.note));	The catalog service UI still routes through OpenCode handlers.
+web/js/active-cards.js	if (!dialog && openCodeNote?.cls === "bad") card.append(el("div", "note bad", openCodeNote.note));	The catalog service UI still routes through OpenCode handlers.
+web/js/active-cards.js	if (!dialog && openCodeNote?.cls === "bad") card.append(el("div", "note bad", openCodeNote.note));	The catalog service UI still routes through OpenCode handlers.
+web/js/active-cards.js	if (!dialog && openCodeNote?.cls === "bad") card.append(el("div", "note bad", openCodeNote.note));	The catalog service UI still routes through OpenCode handlers.
+web/js/active-closed.js	: `${meta} · claude attach ${j.job_id} · claude stop ${j.job_id}`));	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-closed.js	: `${meta} · claude attach ${j.job_id} · claude stop ${j.job_id}`));	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-closed.js	info.title = info.textContent || (EMBEDDED ? meta : `claude attach ${j.job_id} · claude stop ${j.job_id}`);	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-closed.js	info.title = info.textContent || (EMBEDDED ? meta : `claude attach ${j.job_id} · claude stop ${j.job_id}`);	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-commands.js	const models = codexModels(agent);	Catalog code retains Codex presentation or legacy wire data.
+web/js/active-commands.js	function claudeArgChoices(t) {	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-commands.js	function codexArgChoices(t, agent) {	Catalog code retains Codex presentation or legacy wire data.
+web/js/active-commands.js	return picker === "models" ? codexArgChoices(input, agent) : picker === "aliases" ? claudeArgChoices(input) : null;	Catalog code retains Codex presentation or legacy wire data.
+web/js/active-commands.js	return picker === "models" ? codexArgChoices(input, agent) : picker === "aliases" ? claudeArgChoices(input) : null;	Catalog code retains Codex presentation or legacy wire data.
+web/js/active-commands.js	tellTabHost("interrupt", { ptyPid: pid, claudePid: s.pid, sessionId: s.session_id, nonce });	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-compose.js	function codexModels(agent) {	Catalog code retains Codex presentation or legacy wire data.
+web/js/active-dialog.js	b.disabled = !hostReady || !pid || (AtlasLogic.capabilities(s).serviceControls && openCodeStopping.has(s.session_id));	The catalog service UI still routes through OpenCode handlers.
+web/js/active-dialog.js	if (AtlasLogic.capabilities(s).serviceControls) return openCodeDialog(s, pid, full, box);	The catalog service UI still routes through OpenCode handlers.
+web/js/active-dialog.js	if (AtlasLogic.capabilities(s).serviceControls) { void stopOpenCode(s); return; }	The catalog service UI still routes through OpenCode handlers.
+web/js/active-dialog.js	if (pid && AtlasLogic.liveEligible(s, "answer")) tellTabHost("read-dialog", { ptyPid: pid, claudePid: s.pid, sessionId: s.session_id });	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-dialog.js	tellTabHost("answer-dialog", { ptyPid: pid, claudePid: s.pid, sessionId: s.session_id,	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-dialog.js	tellTabHost("interrupt", { ptyPid: pid, claudePid: s.pid, sessionId: s.session_id, nonce });	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-free.js	tellTabHost("answer-dialog", { ptyPid: pid, claudePid: s.pid, sessionId: sid,	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-multi.js	tellTabHost("answer-multi", { ptyPid: pid, claudePid: s.pid, sessionId: s.session_id, nonce, id: d.id,	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-plan.js	tellTabHost("answer-dialog", { ptyPid: pid, claudePid: s.pid, sessionId: s.session_id,	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-preview.js	tellTabHost(type, Object.assign({ ptyPid: pid, claudePid: s.pid, sessionId: s.session_id, nonce }, extra));	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-reply.js	: openCode && openCodeStopping.has(sid) ? i18n("opencode.stopping")	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	: openCode && openCodeStopping.has(sid) ? i18n("opencode.stopping")	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	: openCode && service.running === null	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	area.value = openCode ? openCodeComposerText(sid) : drafts.get(sid) || "";	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	area.value = openCode ? openCodeComposerText(sid) : drafts.get(sid) || "";	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	const openCode = AtlasLogic.capabilities(s).serviceControls;	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	discard.addEventListener("click", () => discardOpenCodeReply(sid));	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	discard.hidden = !pendingOpenCodeReply(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	if (!send.disabled) void submitOpenCodeComposer(s, text, attachments.get(sid) || []);	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	if (commands && caps.commands === "service") controls.commandSource = text => openCodePickerMatches(s, text);	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	if (discard) discard.hidden = !pendingOpenCodeReply(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	if (openCode) {	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	if (openCode) {	The catalog service UI still routes through OpenCode handlers.
+web/js/active-reply.js	tellTabHost("send-text", { ptyPid: pid, claudePid: s.pid, sessionId: sid, text, images, nonce });	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/active-restore.js	if (!await openCodeInTab(data, s.title, crypto.randomUUID())) throw new Error(i18n("opencode.openFailed"));	The catalog service UI still routes through OpenCode handlers.
+web/js/active-state.js	reconcileOpenCode(managed.filter(s => health[s.agent] !== false), health);	The catalog service UI still routes through OpenCode handlers.
+web/js/active.js	const decide = [], waitingYou = [], working = [], openCode = [];	The catalog service UI still routes through OpenCode handlers.
+web/js/active.js	const standard = !openCode.length || decide.length || waitingYou.length || working.length;	The catalog service UI still routes through OpenCode handlers.
+web/js/active.js	if (s.service_placeholder) { openCode.push(s); continue; }	The catalog service UI still routes through OpenCode handlers.
+web/js/active.js	openCode.length ? section(i18n("opencode.active"), openCode, "open-code") : null];	The catalog service UI still routes through OpenCode handlers.
+web/js/active.js	openCode.length ? section(i18n("opencode.active"), openCode, "open-code") : null];	The catalog service UI still routes through OpenCode handlers.
+web/js/agent-marks.js	claude: {	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/agent-marks.js	codex: {	Catalog code retains Codex presentation or legacy wire data.
+web/js/agent-marks.js	opencode: {	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/card-terminal.js	if (!tellTabHost("open-card-terminal", { request, ptyPid: pid, claudePid: panel.session.pid,	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/card.js	const openCode = AtlasLogic.capabilities(s).serviceResume;	The catalog service UI still routes through OpenCode handlers.
+web/js/card.js	const r = await sessionOperation("rename", s, { title, to_claude:true });	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/card.js	frag.appendChild(openCode ? catalogPrompts(s) : catalogFeed(s));	The catalog service UI still routes through OpenCode handlers.
+web/js/card.js	if (!openCode) frag.appendChild(summaryBlock(s.summary, s.card_line, s.topic_confidence));	The catalog service UI still routes through OpenCode handlers.
+web/js/card.js	if (AtlasLogic.capabilities(s).serviceResume) return openCodeActionBar(bar, s);	The catalog service UI still routes through OpenCode handlers.
+web/js/card.js	if (openCode && s.actions?.archived) sub.append(" · ", i18n("opencode.archived"));	The catalog service UI still routes through OpenCode handlers.
+web/js/card.js	if (openCode) {	The catalog service UI still routes through OpenCode handlers.
+web/js/header-limits.js	const byKind = data.limits_by_agent || { claude: data.limits, codex: data.codex_limits };	S4 one-release compatibility with the earlier limits fields.
+web/js/header-limits.js	const byKind = data.limits_by_agent || { claude: data.limits, codex: data.codex_limits };	Legacy CA and Codex limits data remains readable.
+web/js/header-limits.js	const byKind = data.limits_by_agent || { claude: data.limits, codex: data.codex_limits };	Legacy CA and Codex limits data remains readable.
+web/js/header-limits.js	const model = headerLimitsModel(data, window.ATLAS_CLAUDE_INSTALLED === true);	Legacy CA and Codex limits data remains readable.
+web/js/header-limits.js	function headerLimitsModel(data, claudeInstalled) {	Legacy CA and Codex limits data remains readable.
+web/js/header-limits.js	if (claudeInstalled) hints.push(i18n("active.limitsSetup", {	Legacy CA and Codex limits data remains readable.
+web/js/opencode-active.js	() => answerOpenCode(s, item, "permission", { decision }))));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	async function answerOpenCode(s, item, operation, value = {}) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	async function stopOpenCode(s) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	await openCodeRequest(s, "stop");	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	await openCodeRequest(s, operation, { item_id: item.id, ...value });	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const add = openCodeDialogButton("opencode.addAnswer", null, busy, () => {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const answer = openCodeFormAnswer(item.fields, draft);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const busy = openCodeActions.has(sid) || openCodeStopping.has(sid) || note?.settled === item.id;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const busy = openCodeActions.has(sid) || openCodeStopping.has(sid) || note?.settled === item.id;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const draft = openCodeForms.get(item.id)?.fields || new Map();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const openCodeActions = new Set();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const openCodeForms = new Map();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const openCodePermissionDecisions = ["once", "reject"];	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const openCodeReplyChecks = new Set();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const openCodeReplying = new Set();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const openCodeRestoredReplies = new Map();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const openCodeStopTimers = new Map();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const openCodeStopping = new Set();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	const remove = openCodeDialogButton("opencode.removeAnswer", null, busy, () => {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	controls.append(openCodeDialogButton("opencode.dismiss", null, busy, () => answerOpenCode(s, item, "dismiss")));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	controls.append(openCodeDialogButton("opencode.dismiss", null, busy, () => answerOpenCode(s, item, "dismiss")));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	controls.append(openCodeDialogButton("opencode.submitAnswer", "primary", busy, () => {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	for (const sid of openCodeStopping) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	function openCodeAnswerValid(fields, answer) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	function openCodeCustomValues(field, entries, busy) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	function openCodeDialog(s, pid, full, box) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	function openCodeDialogButton(label, cls, disabled, click) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	function openCodeField(field, draft, busy) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	function openCodeFormAnswer(fields, draft) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	function openCodeRequest(s, operation, body = {}, signal) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	function pruneOpenCodeStops(running) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	function redrawOpenCode() {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	if (!openCodeAnswerValid(item.fields, answer)) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	if (multiple && field.custom) box.append(openCodeCustomValues(field, state.customValues, busy));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	if (openCodeActions.has(sid)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	if (openCodeStopping.has(sid)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	item.fields.forEach(field => form.append(openCodeField(field, draft, busy)));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodeActions.add(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodeActions.delete(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodeForms.delete(item.id);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodeForms.set(item.id, { sid, fields: draft });	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodePermissionDecisions.forEach(decision => controls.append(openCodeDialogButton(	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodePermissionDecisions.forEach(decision => controls.append(openCodeDialogButton(	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodeStopTimers.delete(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodeStopTimers.delete(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodeStopTimers.set(sid, window.setTimeout(() => {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodeStopping.add(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodeStopping.delete(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	openCodeStopping.delete(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	redrawOpenCode();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	redrawOpenCode();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	redrawOpenCode();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	redrawOpenCode();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	redrawOpenCode();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	void answerOpenCode(s, item, "form", { answer });	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-active.js	window.clearTimeout(openCodeStopTimers.get(sid));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	async function openCodePickerMatches(s, text) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	async function runOpenCodePicker(s, text, images, operation, payload) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	async function submitOpenCodeComposer(s, text, images) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	await openCodeRequest(s, operation, payload);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	await runOpenCodePicker(s, text, images, "command", { id: name, text: value });	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	await sendOpenCodeReply(s, prompt, images);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	await sendOpenCodeReply(s, text, images);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	await withOpenCodeReplyLock(sid, async () => {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	clearOpenCodeReplyDraft(sid, { text });	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	const cached = openCodePickers.get(key);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	const catalog = await openCodePickerCatalog(s);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	const catalog = await openCodePickerCatalog(s);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	const entry = { at: now, promise: openCodeRequest(s, "pickers", {}, controller.signal).catch(error => {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	const openCodePickerTTL = 30_000;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	const openCodePickerTimeout = 10_000;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	const openCodePickers = new Map();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	const timeout = window.setTimeout(() => controller.abort(), openCodePickerTimeout);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	for (const [cachedKey, entry] of openCodePickers) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	function openCodePickerCatalog(s) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	if (!area?.isConnected || area.value !== text || area.disabled || openCodeReplying.has(sid)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	if (!slash) return sendOpenCodeReply(s, text, images);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	if (name === "model") await runOpenCodePicker(s, text, images, "model", { id: entry.id, provider: entry.provider });	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	if (now - entry.at > openCodePickerTTL) openCodePickers.delete(cachedKey);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	if (now - entry.at > openCodePickerTTL) openCodePickers.delete(cachedKey);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	if (openCodePickers.get(key) === entry) openCodePickers.delete(key);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	if (openCodePickers.get(key) === entry) openCodePickers.delete(key);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	if (openCodeReplying.has(sid) || openCodeReplyChecks.has(sid)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	if (openCodeReplying.has(sid) || openCodeReplyChecks.has(sid)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	if (pendingOpenCodeReply(sid)) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	openCodePickers.set(key, entry);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	openCodeReplying.add(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-composer.js	openCodeReplying.delete(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	: openCodeRequest(s, "reply-check", { message_id: item.id }).then(result => result.delivery);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	async function sendOpenCodeReply(s, text, files = []) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	async function submitOpenCodeReply(s, text, images) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	await withOpenCodeReplyLock(sid, () => submitOpenCodeReply(s, text, images));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	await withOpenCodeReplyLock(sid, () => submitOpenCodeReply(s, text, images));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	await withOpenCodeReplyLock(sid, () => {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	clearOpenCodeReplyDraft(sid, item);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	clearOpenCodeReplyDraft(sid, item);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	clearOpenCodeReplyDraft(sid, restored);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const checked = await openCodeRequest(s, "reply-check", { message_id: item.id });	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const checked = await openCodeRequest(s, "reply-check", { message_id: saved.id }).catch(() => null);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const current = pendingOpenCodeReply(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const item = pendingOpenCodeReply(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const item = pendingOpenCodeReply(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const openCodeReplyPrefix = "atlas.opencode.reply.";	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const restored = openCodeRestoredReplies.get(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const restored = openCodeRestoredReplies.get(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const result = await openCodeRequest(s, "reply", { message_id: item.id, text: item.text,	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const saved = loadStored(openCodeReplyKey(sid), null);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const saved = pendingOpenCodeReply(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const saved = pendingOpenCodeReply(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const saved = pendingOpenCodeReply(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	const sid = event.key.slice(openCodeReplyPrefix.length);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	finishOpenCodeReply(sid, item);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	for (const [id, form] of openCodeForms) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	forgetOpenCodeReply(sid, item)) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function clearOpenCodeReplyDraft(sid, item) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function discardOpenCodeReply(sid) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function finishOpenCodeReply(sid, item) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function forgetOpenCodeReply(sid, item) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function openCodeComposerText(sid) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function openCodeReplyBlank(text) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function openCodeReplyKey(sid) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function openCodeReplyTooLong(text) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function pendingOpenCodeReply(sid) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function reconcileOpenCode(sessions, health) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function sameOpenCodeReply(item, text, images) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	function withOpenCodeReplyLock(sid, run) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (!checked?.delivery || pendingOpenCodeReply(sid)) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (!item || openCodeReplying.has(sid)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (!known || openCodeReplying.has(sid) || openCodeReplyChecks.has(sid)) continue;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (!known || openCodeReplying.has(sid) || openCodeReplyChecks.has(sid)) continue;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (!openCodeReplyBlank(item.text)) rememberSent(item.text);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (!openCodeReplying.has(sid) && forgetOpenCodeReply(sid, item)) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (!openCodeReplying.has(sid) && forgetOpenCodeReply(sid, item)) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (checked?.delivery) finishOpenCodeReply(sid, saved);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (known) pruneOpenCodeStops(sessions.filter(s => AtlasLogic.serviceState(s).running).map(s => s.session_id));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (knownDelivery) return withOpenCodeReplyLock(sid, () => finishOpenCodeReply(sid, item));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (knownDelivery) return withOpenCodeReplyLock(sid, () => finishOpenCodeReply(sid, item));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (observed.has(form.sid) && dialog?.kind !== "permission" && dialog?.id !== id) openCodeForms.delete(id);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (openCodeReplyTooLong(text)) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (openCodeReplying.has(sid) || openCodeReplyChecks.has(sid) || (openCodeReplyBlank(text) && !images.length)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (openCodeReplying.has(sid) || openCodeReplyChecks.has(sid) || (openCodeReplyBlank(text) && !images.length)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (openCodeReplying.has(sid) || openCodeReplyChecks.has(sid) || (openCodeReplyBlank(text) && !images.length)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (openCodeRestoredReplies.get(sid)?.id === item.id) openCodeRestoredReplies.delete(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (openCodeRestoredReplies.get(sid)?.id === item.id) openCodeRestoredReplies.delete(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (pendingOpenCodeReply(sid)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (pendingOpenCodeReply(sid)?.id !== item.id) return false;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (result.delivery) finishOpenCodeReply(sid, item);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (sameOpenCodeReply(saved, text, images) && (!retry || retry.id === saved.id)) retry = saved;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (saved ? !forgetOpenCodeReply(sid, item) : openCodeRestoredReplies.get(sid)?.id !== item.id) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	if (saved ? !forgetOpenCodeReply(sid, item) : openCodeRestoredReplies.get(sid)?.id !== item.id) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	openCodeReplyChecks.add(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	openCodeReplying.add(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	openCodeReplying.delete(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	openCodeRestoredReplies.delete(sid);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	openCodeRestoredReplies.set(sid, saved);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	retry = sameOpenCodeReply(restored, text, images) ? restored : null;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	return !openCodeReplyBlank(saved.text) || saved.images?.length ? saved : null;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	return locks ? locks.request(openCodeReplyKey(sid), run) : run();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	return openCodeReplyPrefix + sid;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	setSendNote(sid, pendingOpenCodeReply(sid) ? i18n("opencode.retryReply")	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	window.localStorage.removeItem(openCodeReplyKey(sid));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	window.localStorage.setItem(openCodeReplyKey(sid), JSON.stringify({	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	|| !event.key?.startsWith(openCodeReplyPrefix)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	|| openCodeReplyTooLong(saved.text)) return null;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode-reply.js	}).catch(() => {}).finally(() => openCodeReplyChecks.delete(sid));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	: data.candidates.length ? openCodeSessionLines(data.candidates) : i18n("opencode.noForkCandidates");	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	async function openCodeArchive(s, button) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	async function openCodeDelete(s) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	async function openCodeInTab(data, title, request) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	async function openCodeLaunch(s, copy) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	children.length ? openCodeSessionLines(children) : i18n("opencode.noChildren"),	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	const fork = makeButton("card.exactFork", null, () => openCodeLaunch(s, true),	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	const openCodeCopyPending = new Set();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	const openCodeCopyRequests = new Map();	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	const remove = makeButton("delete.menu", "danger", () => openCodeDelete(s));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	const resume = makeButton("card.resume", "primary", () => openCodeLaunch(s, false), s.actions?.resume_error);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	const savedRequest = () => openCodeCopyRequests.get(key) || loadStored(storage, null);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	else if (!await openCodeInTab(data, s.title, crypto.randomUUID())) modal(heading, i18n("opencode.openFailed"), "");	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	function openCodeActionBar(bar, s) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	function openCodeSessionLines(rows) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	if (await openCodeInTab(data, title, requestId)) {	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	if (facets.llm_enabled === true && facets.opencode_artifacts_enabled === true) {	Native service catalog actions read the older artifacts eligibility facet.
+web/js/opencode.js	if (openCodeCopyPending.has(key)) return;	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	if (openCodeCopyRequests.get(key) === requestId) openCodeCopyRequests.delete(key);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	if (openCodeCopyRequests.get(key) === requestId) openCodeCopyRequests.delete(key);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	modal(title, notice, openCodeSessionLines(extras));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	null, button => openCodeArchive(s, button));	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	openCodeCopyPending.add(key);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	openCodeCopyPending.delete(key);	The catalog service UI still routes through OpenCode handlers.
+web/js/opencode.js	openCodeCopyRequests.set(key, value);	The catalog service UI still routes through OpenCode handlers.

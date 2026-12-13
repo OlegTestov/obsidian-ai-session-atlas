@@ -3,7 +3,6 @@
 // continuation (`continued-in`).
 import * as fs from "fs";
 import * as path from "path";
-import { PROJECTS_DIR } from "./constants";
 import { validId } from "./agent-registry";
 
 const TAIL_BYTES = 65536;
@@ -38,7 +37,7 @@ function namesContinuation(file, id) {
 }
 
 /** The session id to resume for a job's process file: its own, or its parent's; null when neither. */
-function resumeIdentity(data, root = PROJECTS_DIR) {
+function resumeIdentity(data, root) {
   const id = data && data.sessionId;
   if (!validId("claude", id || "")) return null;
   let dirs;

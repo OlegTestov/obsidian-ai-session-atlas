@@ -1,0 +1,29 @@
+{
+  "savedTab": {
+    "type": "session-atlas-terminal",
+    "state": {
+      "kind": "codex",
+      "instance": "codex-old-layout",
+      "cwd": "/fixture/work",
+      "title": "Original title",
+      "command": "exec /fixture/scripts/agent-resume-terminal.zsh codex codex-old-layout new '' 'first prompt from 2.23.3'"
+    }
+  },
+  "heldTab": {
+    "kind": "opencode",
+    "instance": "opencode-old-layout",
+    "cwd": "/fixture/work",
+    "title": "Held OpenCode tab",
+    "command": "exec /fixture/scripts/agent-resume-terminal.zsh opencode opencode-old-layout new ''",
+    "firstPrompt": "held first prompt",
+    "seedId": ""
+  },
+  "resumeTsv": "codex\tcodex-old-layout\t11111111-2222-3333-4444-555555555555\t/fixture/work\t1796966400\n",
+  "slot": {
+    "item": "legacy-item",
+    "host": "fixture-host",
+    "tab": "codex-old-layout",
+    "session": "11111111-2222-3333-4444-555555555555",
+    "lease": null
+  }
+}

@@ -1,0 +1,229 @@
+{
+  "cards": [
+    {
+      "id": "ses_dfd3d8c3effePHVGMZ4GcPG3fh",
+      "classes": "acard waiting opencode-attached has-dialog",
+      "content": [
+        "OpenCode fixture plain",
+        "Fixture plain request",
+        "OpenCodeAdd to group…",
+        "needs your decision",
+        "Permission request: editprobe-once.txtAllow onceReject"
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Pin to the top of the section",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "View mode: Conversation",
+          "title": "View mode: Conversation",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Conversation✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Terminal",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Steps",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Files",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "pill grp add",
+          "text": "Add to group…",
+          "disabled": false,
+          "label": null,
+          "title": "Add this session's tab to a group, like Chrome's tab groups",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary",
+          "text": "Allow once",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Reject",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "stop",
+          "text": "Interrupt",
+          "disabled": false,
+          "label": null,
+          "title": "Close the dialog without answering — like Esc in the tab",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn",
+          "text": "hide",
+          "disabled": false,
+          "label": null,
+          "title": "Hide until the next message in this session",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary",
+          "text": "Go",
+          "disabled": false,
+          "label": null,
+          "title": "Go to this session's terminal tab",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Close",
+          "disabled": false,
+          "label": null,
+          "title": "Close the tab (asks first)",
+          "placeholder": null
+        }
+      ]
+    },
+    {
+      "id": "ses_dfd3d86d1ffeNylvFovEjZ7hvh",
+      "classes": "acard waiting has-dialog",
+      "content": [
+        "OpenCode fixture tools",
+        "Fixture shell request",
+        "OpenCode",
+        "needs your decision",
+        "Move this session into an Atlas tab to answer."
+      ],
+      "controls": [
+        {
+          "tag": "BUTTON",
+          "class": "pin",
+          "text": "☆",
+          "disabled": false,
+          "label": null,
+          "title": "Pin to the top of the section",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "card-view-picker hico",
+          "text": "",
+          "disabled": false,
+          "label": "View mode: Conversation",
+          "title": "View mode: Conversation",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Conversation✓",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Steps",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Files",
+          "disabled": false,
+          "label": null,
+          "title": "",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "hidebtn",
+          "text": "hide",
+          "disabled": false,
+          "label": null,
+          "title": "Hide until the next message in this session",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "primary",
+          "text": "Move",
+          "disabled": false,
+          "label": null,
+          "title": "Open this session in an Atlas tab",
+          "placeholder": null
+        },
+        {
+          "tag": "BUTTON",
+          "class": "",
+          "text": "Close",
+          "disabled": true,
+          "label": null,
+          "title": "The session is not running in an Obsidian tab",
+          "placeholder": null
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "title": "limits —\nTo see subscription limits, set up the Claude Code status line: add to ~/.claude/settings.json \"statusLine\": {\"type\": \"command\", \"command\": \"python3.11 ~/Code/session-atlas/tools/statusline.py\"}",
+    "entries": [
+      {
+        "text": "limits —",
+        "title": "",
+        "classes": "limits none"
+      }
+    ]
+  }
+}

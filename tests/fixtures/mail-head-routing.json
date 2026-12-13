@@ -1,0 +1,94 @@
+{
+  "peers": [
+    {
+      "name": "atlas-c-0123456789abcdef0123456789abcdef",
+      "unread": 0,
+      "last_seen": null,
+      "session": "01234567-89ab-cdef-0123-456789abcdef",
+      "title": "✳ Проверка Ёлки",
+      "agent": "claude"
+    },
+    {
+      "name": "atlas-o-ses_ababababababababababababab",
+      "unread": 0,
+      "last_seen": null,
+      "session": "ses_aBaBaBaBaBaBaBaBaBaBaBaBaB",
+      "title": "Fixture opencode",
+      "agent": "opencode"
+    },
+    {
+      "name": "atlas-profile",
+      "unread": 0,
+      "session": null,
+      "last_seen": null
+    },
+    {
+      "name": "atlas-x-0123456789abcdef0123456789abcdee",
+      "unread": 0,
+      "last_seen": null,
+      "session": "01234567-89ab-cdef-0123-456789abcdee",
+      "title": "⠋ Fixture Codex",
+      "agent": "codex",
+      "status": {
+        "kind": "usage_limit",
+        "reset_at": null,
+        "reset_text": "22:00 (UTC)"
+      }
+    }
+  ],
+  "messages": [
+    [
+      "Sent to atlas-x-0123456789abcdef0123456789abcdee at 2026-05-28 20:26:40 (id 0123456789ab). Recipient has reached a usage limit. Reported reset: 22:00 (UTC). The letter is queued; wait rather than resending.",
+      [
+        {
+          "id": "0123456789ab",
+          "from": "claude",
+          "to": "atlas-x-0123456789abcdef0123456789abcdee",
+          "at": 1780000000.0,
+          "at_text": "2026-05-28 20:26:40",
+          "thread": "fixture",
+          "text": "Check the fixture.",
+          "reply_to": "atlas-c-0123456789abcdef0123456789abcdef",
+          "from_title": "✳ Проверка Ёлки"
+        }
+      ],
+      "[2026-05-28 20:26:40] from claude (tab '✳ Проверка Ёлки') (thread fixture) id=0123456789ab:\nCheck the fixture.\nThe sender can't see your screen: answer via mail_send (to: atlas-c-0123456789abcdef0123456789abcdef, thread: fixture). End your answer with '(no reply needed)' unless you need a reply to it."
+    ],
+    [
+      "Sent to atlas-o-ses_ababababababababababababab at 2026-05-28 20:26:40 (id 0123456789ab). If the recipient is slow to reply, check their status with mail_peers.",
+      [
+        {
+          "id": "0123456789ab",
+          "from": "codex",
+          "to": "atlas-o-ses_ababababababababababababab",
+          "at": 1780000000.0,
+          "at_text": "2026-05-28 20:26:40",
+          "thread": "fixture",
+          "text": "Check the fixture.",
+          "reply_to": "atlas-x-0123456789abcdef0123456789abcdee",
+          "from_title": "⠋ Fixture Codex"
+        }
+      ],
+      "[2026-05-28 20:26:40] from codex (tab '⠋ Fixture Codex') (thread fixture) id=0123456789ab:\nCheck the fixture.\nThe sender can't see your screen: answer via mail_send (to: atlas-x-0123456789abcdef0123456789abcdee, thread: fixture). End your answer with '(no reply needed)' unless you need a reply to it."
+    ],
+    [
+      "Sent to atlas-c-0123456789abcdef0123456789abcdef at 2026-05-28 20:26:40 (id 0123456789ab). If the recipient is slow to reply, check their status with mail_peers.",
+      [
+        {
+          "id": "0123456789ab",
+          "from": "opencode",
+          "to": "atlas-c-0123456789abcdef0123456789abcdef",
+          "at": 1780000000.0,
+          "at_text": "2026-05-28 20:26:40",
+          "thread": "fixture",
+          "text": "Check the fixture.",
+          "reply_to": "atlas-o-ses_ababababababababababababab",
+          "from_title": "Fixture opencode"
+        }
+      ],
+      "[2026-05-28 20:26:40] from opencode (tab 'Fixture opencode') (thread fixture) id=0123456789ab:\nCheck the fixture.\nThe sender can't see your screen: answer via mail_send (to: atlas-o-ses_ababababababababababababab, thread: fixture). End your answer with '(no reply needed)' unless you need a reply to it."
+    ]
+  ],
+  "shared_unread": "Sent to offline at 2026-05-28 20:26:40 (id 0123456789ab). If the recipient is slow to reply, check their status with mail_peers. Sent from the shared mailbox opencode: a reply goes there and no session is prompted to read it. If you have your own mailbox (named in your mail prompts, e.g. atlas-c-…), send again with as set to it. Delivered, but no open session reads offline: nobody will be prompted. Check the address with mail_peers.",
+  "to_agent_error": "to_agent must be claude, codex or opencode"
+}

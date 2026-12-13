@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
-from atlas import actions, active, codex_app, db, delete, index, messages, search
+from atlas import actions, agent_codex, codex_app, db, delete, index, live_processes, messages, search
 from tests.conftest import cx_agent, cx_meta, cx_user, write_codex_state
 
 TID = "019e0000-7777-7000-8000-000000000007"
@@ -22,9 +23,9 @@ def thread(atlas_env, write_rollout, codex_home, monkeypatch):
     live = write_rollout(lines, thread_id=TID)
     archived = write_rollout(lines, thread_id=TID, archived=True)
     state = write_codex_state(codex_home, {TID: ("t", None)})
-    monkeypatch.setattr(active, "process_table", lambda: {})
+    monkeypatch.setattr(live_processes, "process_table", lambda: {})
     conn = db.connect(os.path.join(str(atlas_env["home"]), "atlas.sqlite3"))
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return {"conn": conn, "live": live, "archived": archived, "state": state, "home": codex_home}
 
 
@@ -84,6 +85,37 @@ def test_delete_lets_codex_delete_the_thread_first(thread, codex_cli):
     assert thread["conn"].execute("SELECT count(*) FROM sessions WHERE session_id=?", (TID,)).fetchone()[0] == 0
 
 
+def test_native_delete_releases_the_index_lock_and_rechecks_indexed_files(thread, write_rollout, monkeypatch):
+    lock = index.writer_lock
+    locked = False
+
+    @contextmanager
+    def watch_lock(*args, **kwargs):
+        nonlocal locked
+        assert not locked
+        with lock(*args, **kwargs):
+            locked = True
+            try:
+                yield
+            finally:
+                locked = False
+
+    def native_delete(home, sid):
+        assert not locked
+        os.unlink(thread["live"])
+        os.unlink(thread["archived"])
+        write_rollout([cx_meta(sid), cx_user("New source")], thread_id=sid, day="2026/10/01")
+        index.index_all(thread["conn"])
+
+    monkeypatch.setattr(index, "writer_lock", watch_lock)
+    monkeypatch.setattr(codex_app, "native_codex", lambda: "/fixture/codex")
+    monkeypatch.setattr(codex_app, "delete_thread", native_delete)
+    with pytest.raises(delete.DeleteError, match="files changed during deletion"):
+        delete.delete_session(thread["conn"], TID)
+    row = thread["conn"].execute("SELECT source_path FROM sessions WHERE session_id=?", (TID,)).fetchone()
+    assert Path(row["source_path"]).is_file()
+
+
 @pytest.mark.parametrize("mode", ["delete_fails", "old"])
 def test_delete_still_removes_the_files_when_codex_cannot(thread, codex_cli, mode):
     codex_cli["mode"](mode)
@@ -100,7 +132,7 @@ def test_delete_without_codex_keeps_the_old_note(thread):
 
 
 def test_a_running_thread_never_reaches_codex_delete(thread, codex_cli, monkeypatch):
-    monkeypatch.setattr(delete, "_codex_running", lambda sid, table=None: True)
+    monkeypatch.setattr(agent_codex, "_codex_running", lambda sid, table=None: True)
     with pytest.raises(delete.DeleteError):
         delete.delete_session(thread["conn"], TID)
     assert codex_cli["runs"]() == [] and os.path.exists(thread["live"])
@@ -118,14 +150,14 @@ def test_delete_takes_the_subagent_threads_with_it(thread, codex_cli, atlas_env,
     sub = subagent(SUB, TID)
     write_rollout([cx_meta(OTHER, cwd=str(atlas_env["home"])), cx_user("другая"), cx_agent("ок")], thread_id=OTHER)
     other_sub = subagent(OTHER_SUB, OTHER)
-    index.index_all(thread["conn"], root=str(atlas_env["projects"]))
+    index.index_all(thread["conn"], roots={"claude": str(atlas_env["projects"])})
     plan = delete.footprint(thread["conn"], TID)
     assert [i["path"] for i in plan["items"] if i["kind"] == "rollout_subagent"] == [sub]
     if mode != "ok":
         codex_cli["mode"](mode)
     delete.delete_session(thread["conn"], TID)
     assert not os.path.exists(sub)
-    index.index_all(thread["conn"], root=str(atlas_env["projects"]))
+    index.index_all(thread["conn"], roots={"claude": str(atlas_env["projects"])})
     assert os.path.exists(other_sub)                          # another thread's subagent stays
     assert [r[0] for r in thread["conn"].execute("SELECT session_id FROM sessions")] == [OTHER]
     assert [r["session_id"] for r in search.search(thread["conn"], "subfinding", scope="all")] == [OTHER]

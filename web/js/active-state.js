@@ -3,13 +3,21 @@
 /* exported hostHealth, activeUpdated, activeWorkspacePoll, ACTIVE_FILTERS, PERIODS -- used by other page scripts */
 /* exported legacyGroupNames, activeFilter, filterUI, layout, layoutUI -- used by other page scripts */
 /* exported SEND_TIMEOUT_MS, MAX_ATTACH, lastSignature, composing -- used by other page scripts */
-/* exported lastRenderAt, fmtShort, tellTabHost, tabFor, heldFor, hostHeld, hostBackground -- used by other page scripts */
+/* exported lastRenderAt, fmtShort, tellTabHost, currentLiveControl, tabFor, heldFor, hostHeld, hostBackground -- used by other page scripts */
+/* exported failedActiveSources -- used by active.js */
 // --- Active tab --------------------------------------------------------------
+
+function currentLiveControl(s) {
+  return !s.stale && !activeRaw.some(card => card.agent === s.agent && card.session_id === s.session_id && card.stale);
+}
 
 const ACTIVE_POLL_MS = 5000;
 let activeSessions = [];
 let activeRaw = [];             // sessions as the server sent them; activeSessions adds tab screens
+let failedActiveSources = [];
 let hostScreens = new Map();    // PTY proxy PID → a Codex tab's screen: {state: waiting | busy | idle, queued}
+let hostLaunchBindings = new Map();
+let hostHeldBindings = new Map();
 let hostTabs = new Map();       // PTY proxy PID → terminal tab title
 let hostInlineTabs = new Set(); // PTYs of Atlas-owned terminals that can be shown in a card
 let hostHeld = new Map();       // PTY proxy PID → title: the tab closed with the plugin, the process runs
@@ -49,7 +57,7 @@ let composing = false;                // IME composition in progress
 document.addEventListener("compositionstart", () => { composing = true; });
 document.addEventListener("compositionend", () => { composing = false; });
 let lastRenderAt = 0;
-let hostOpenCodeTabs = [];
+let hostServiceTabs = [];
 /* exported hostWorkspaceInstances -- used by workspace slot resolution */
 let hostWorkspaceInstances = new Map();
 
@@ -65,8 +73,8 @@ function fmtShort(iso) {
 // Tab buttons only while the plugin is connected: outside Obsidian they have no target.
 function tellTabHost(type, payload) {
   if (!hostReady) return false;
-  window.parent.postMessage(Object.assign({ source: PAGE_SOURCE, type }, payload), "*");
-  return true;
+  if (payload.sessionId && activeRaw.some(s => s.session_id === payload.sessionId && s.stale)) return false;
+  return tellHost(type, payload);
 }
 
 window.addEventListener("message", e => {
@@ -117,28 +125,27 @@ window.addEventListener("message", e => {
   if (!d || d.source !== HOST_SOURCE || d.type !== "tabs" || !Array.isArray(d.tabs)) return;
   hostTabs = new Map(d.tabs.filter(t => t && Number.isInteger(t.ptyPid))
     .map(t => [t.ptyPid, String(t.title || "")]));
+  hostLaunchBindings = new Map(d.tabs.filter(t => t?.launchState).map(t => [t.ptyPid, t]));
   hostInlineTabs = new Set(d.tabs.filter(t => t?.inline === true && Number.isInteger(t.ptyPid)).map(t => t.ptyPid));
   hostWorkspaceInstances = new Map(d.tabs.filter(t => Number.isInteger(t?.ptyPid) && typeof t.instance === "string")
     .map(t => [t.ptyPid, t.instance]));
   hostScreens = tabScreens(d.tabs);
-  hostOpenCodeTabs = d.tabs.filter(t => t?.agent === "opencode" && Number.isInteger(t.ptyPid));
-  if (hostOpenCodeTabs.length || d.agents?.opencode) setOpenCodeAvailable(true);
+  hostServiceTabs = d.tabs.filter(t => AtlasLogic.capabilities(t).serviceControls && Number.isInteger(t.ptyPid));
+  setCatalogAvailability(Object.fromEntries(AtlasLogic.AGENTS.filter(kind => availabilityKey(kind) &&
+    (d.agents?.[kind] || hostServiceTabs.some(tab => tab.agent === kind))).map(kind => [availabilityKey(kind), true])));
   hostBackground = new Map(d.tabs.filter(t => t && Number.isInteger(t.ptyPid) && /^[0-9a-f]{8}$/.test(t.background || ""))
     .map(t => [t.ptyPid, t.background]));
   hostHeld = new Map((Array.isArray(d.held) ? d.held : []).filter(t => t && Number.isInteger(t.ptyPid))
     .map(t => [t.ptyPid, String(t.title || "")]));
+  hostHeldBindings = new Map((d.held || []).filter(t => t?.launchState).map(t => [t.ptyPid, t]));
   readTabGroups(d);
   readHostUnread(d);
   activeSessions = screenSessions();
   $("#active-count").textContent = activeSessions.length ? String(activeSessions.length) : "";
   hostReady = true;
   tabsAskedAt = null;
-  // Plugins before Codex launches send no agents: Claude Code only.
-  hostAgents = d.agents && typeof d.agents === "object"
-    ? Object.fromEntries(AtlasLogic.AGENTS.map(kind => [
-        kind, kind === "claude" ? d.agents[kind] !== false : d.agents[kind] === true,
-      ])) : null;
-  if ($("#newsess").open || newSessionLaunching) fillNewSessionAgents();
+  hostAgents = d.agents && typeof d.agents === "object" ? d.agents : null;
+  fillNewSessionAgents($("#ns-agent").value);
   refreshResumeWith();
   // Plugins before 1.5 send no reason: an answer means the link works.
   hostHealth = d.health && typeof d.health === "object"
@@ -154,7 +161,7 @@ window.addEventListener("message", e => {
 
 /** The plugin's tab list → PTY PID of each Codex tab → its screen: {state, queued}. */
 function tabScreens(tabs) {
-  return new Map(tabs.filter(t => t && Number.isInteger(t.ptyPid) && t.agent === "codex")
+  return new Map(tabs.filter(t => t && Number.isInteger(t.ptyPid) && AtlasLogic.capabilities(t).screenStatus)
     .map(t => [t.ptyPid, { state: typeof t.screen === "string" ? t.screen : null,
                            queued: Array.isArray(t.queued) ? t.queued.filter(q => typeof q === "string") : [] }]));
 }
@@ -165,23 +172,31 @@ function screenSessions() {
     const pid = tabFor(s);
     return withTabGroup(withTabScreen(s, pid ? hostScreens.get(pid) : null), pid);
   });
-  const represented = new Set(sessions.filter(s => s.agent === "opencode" && s.pid).map(s => s.pid));
-  return sessions.concat(hostOpenCodeTabs.filter(tab => !tab.sessionId && !represented.has(tab.ptyPid)).map(tab =>
-    withTabGroup({ agent: "opencode", opencode_placeholder: true, session_id: `opencode-tab-${tab.ptyPid}`,
-      title: tab.title || "OpenCode", cwd: tab.cwd, ancestors: [tab.ptyPid] }, tab.ptyPid)));
+  const represented = new Set(sessions.filter(s => AtlasLogic.capabilities(s).serviceControls && s.pid).map(s => s.pid));
+  return sessions.concat(hostServiceTabs.filter(tab => !tab.sessionId && !represented.has(tab.ptyPid)).map(tab =>
+    withTabGroup({ agent: tab.agent, service_placeholder: true, session_id: `${tab.agent}-tab-${tab.ptyPid}`,
+      title: tab.title || agentName(tab.agent), cwd: tab.cwd, ancestors: [tab.ptyPid], eligibility: {} }, tab.ptyPid)));
 }
 
 // The claude process descends from its tab's PTY proxy: look for that PID among the ancestors.
 function tabFor(s) {
-  if (s.agent === "opencode" && !s.opencode_placeholder) {
-    return hostOpenCodeTabs.some(tab => tab.ptyPid === s.pid && tab.sessionId === s.session_id) ? s.pid : null;
+  if (AtlasLogic.capabilities(s).serviceControls && !s.service_placeholder) {
+    return hostServiceTabs.some(tab => tab.ptyPid === s.pid && tab.sessionId === s.session_id) ? s.pid : null;
   }
-  return (s.ancestors || []).find(pid => hostTabs.has(pid)) || null;
+  return (s.ancestors || []).find(pid => {
+    const binding = hostLaunchBindings.get(pid);
+    return hostTabs.has(pid) && (!binding || (binding.agent === s.agent
+      && (binding.sessionId === s.session_id || binding.launchState !== "verified" || s.pending)));
+  }) || null;
 }
 
 /** The held PTY the session runs in: its tab closed with the plugin, Go to brings it back. */
 function heldFor(s) {
-  return (s.ancestors || []).find(pid => hostHeld.has(pid)) || null;
+  return (s.ancestors || []).find(pid => {
+    const binding = hostHeldBindings.get(pid);
+    return hostHeld.has(pid) && (!binding || (binding.agent === s.agent
+      && (binding.sessionId === s.session_id || binding.launchState !== "verified")));
+  }) || null;
 }
 
 registerView("active", { tab: "#view-active", panel: "#active",
@@ -208,7 +223,11 @@ async function loadActive() {
     updateHeaderLimits(data, limitsSeq);
     const previous = activeSessions;
     activeRaw = data.sessions || [];
-    reconcileOpenCode(activeRaw.filter(s => s.agent === "opencode"), data.opencode_poll_ok);
+    failedActiveSources = AtlasLogic.AGENTS.filter(kind => data.poll_health?.[kind] === false);
+    const managed = activeRaw.filter(s => AtlasLogic.capabilities(s).serviceControls);
+    const health = Object.fromEntries(AtlasLogic.AGENTS.filter(agent => AtlasLogic.capabilities({agent}).serviceControls)
+      .map(kind => [kind, data.poll_health?.[kind] !== false && data.service_available?.[kind] === true]));
+    reconcileOpenCode(managed.filter(s => health[s.agent] !== false), health);
     activeSessions = screenSessions();
     replacePendingSlots(previous, activeSessions);
     for (const sid of conversationSends.keys()) {

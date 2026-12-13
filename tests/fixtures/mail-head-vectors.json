@@ -1,0 +1,86 @@
+[
+  {
+    "agent": "claude",
+    "id": "01234567-89ab-cdef-0123-456789abcdef",
+    "native": true,
+    "mailbox": "atlas-c-0123456789abcdef0123456789abcdef"
+  },
+  {
+    "agent": "codex",
+    "id": "01234567-89ab-cdef-0123-456789abcdee",
+    "native": true,
+    "mailbox": "atlas-x-0123456789abcdef0123456789abcdee"
+  },
+  {
+    "agent": "opencode",
+    "id": "ses_aBaBaBaBaBaBaBaBaBaBaBaBaB",
+    "native": true,
+    "mailbox": "atlas-o-ses_ababababababababababababab"
+  },
+  {
+    "agent": "opencode",
+    "id": "ses_AAAAAAAAAAAAAAAAAAA",
+    "native": false,
+    "mailbox": null
+  },
+  {
+    "agent": "opencode",
+    "id": "ses_AAAAAAAAAAAAAAAAAAAA",
+    "native": false,
+    "mailbox": "atlas-o-ses_aaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "agent": "opencode",
+    "id": "ses_AAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "native": false,
+    "mailbox": "atlas-o-ses_aaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "agent": "opencode",
+    "id": "ses_AAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "native": false,
+    "mailbox": "atlas-o-ses_aaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "agent": "opencode",
+    "id": "ses_AAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "native": false,
+    "mailbox": null
+  },
+  {
+    "agent": "opencode",
+    "id": "ses_aaaaaaaaaaaaaaaaaaaaaaaaa-",
+    "native": false,
+    "mailbox": null
+  },
+  {
+    "agent": "opencode",
+    "id": "ses_aBaBaBaBaBaBaBaBaBaBaBaBaB\n",
+    "native": false,
+    "mailbox": null
+  },
+  {
+    "agent": "claude",
+    "id": "0123456789abcdef0123456789abcdee",
+    "native": false,
+    "mailbox": null
+  },
+  {
+    "agent": "codex",
+    "id": "01234567-89ab-cdef-0123-456789abcdef\n",
+    "native": false,
+    "mailbox": null
+  },
+  {
+    "agent": "claude",
+    "id": "01234567-89AB-CDEF-0123-456789ABCDEF",
+    "native": true,
+    "mailbox": null
+  },
+  {
+    "agent": "codex",
+    "id": "01234567-89AB-cdef-0123-456789ABcdee",
+    "native": true,
+    "mailbox": null
+  }
+]

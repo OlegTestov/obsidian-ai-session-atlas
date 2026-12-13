@@ -161,7 +161,7 @@ def test_summary_carries_cache_rewrites_end_to_end(atlas_env, write_session):
     with open(os.path.join(sub, "agent-a1.jsonl"), "w") as fh:
         fh.write(answer("s1", "2026-09-01T12:01:00.000Z", cache_creation_input_tokens=90_000))
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     out = stats.summary(conn, "all", now=datetime(2026, 9, 1, 18, 0, tzinfo=timezone.utc))["cache_rewrites"]
     assert out["count"] == 1 and out["by_cause"]["pause_long"]["count"] == 1
     assert out["by_cause"]["pause_long"]["tokens"] == 90_100
@@ -264,7 +264,7 @@ def test_a_period_other_than_all_counts_a_reply_after_the_period_start_pause(atl
         answer("m2", "2026-08-25T19:00:00.000Z", cache_creation_input_tokens=90_000),     # first in the window
     ])
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     now = datetime(2026, 9, 1, 18, 0, tzinfo=timezone.utc)
     week = stats.summary(conn, "7d", now=now)["cache_rewrites"]
     assert week["by_cause"]["pause_long"]["count"] == 1 and week["count"] == 1

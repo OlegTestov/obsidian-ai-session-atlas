@@ -39,9 +39,9 @@ def test_changed_settings_rebuild_the_index(atlas_env, write_session):
     notes = os.path.join(os.path.expanduser("~"), "Notes", "Work")
     write_session("p", [user_text("заметки", cwd=notes)])
     conn = db.connect()
-    index.ensure_indexed(conn, root=str(atlas_env["projects"]))
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.ensure_indexed(conn, roots={"claude": str(atlas_env["projects"])})
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert [r[0] for r in conn.execute("SELECT domain FROM session_domains")] == ["work"]
     write_config(os.environ["ATLAS_HOME"], {"vault_domain_rules": [["Work", "personal"]]})
-    assert index.ensure_indexed(conn, root=str(atlas_env["projects"])) is not None
+    assert index.ensure_indexed(conn, roots={"claude": str(atlas_env["projects"])}) is not None
     assert [r[0] for r in conn.execute("SELECT domain FROM session_domains")] == ["personal"]

@@ -21,6 +21,7 @@ async function continueClosed(c) {
       return;
     }
     tellHost("resume", { session_id: c.session_id, cwd: a.resume_cwd, command: a.resume_command,
+                         ...(a.resume_launch ? {launch:a.resume_launch} : {}),
                          title: c.title || card.title || agentShort(card) });
     window.setTimeout(loadActive, 4000);
   } catch (e) {

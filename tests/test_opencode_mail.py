@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 
 from atlas import agent_mail, opencode_mail
+from tests.test_s5_mail import IDS, mail_golden
 
-SID = "ses_" + "aB" * 13
+SID = IDS["opencode"]
 OTHER = "ses_" + "b" * 26
 OWNER = "00000000-0000-4000-8000-000000000001"
 
@@ -207,6 +208,7 @@ def test_runtime_nudge_is_idle_only_and_reuses_the_same_native_id(bridge, tmp_pa
         assert runtime.nudge(OWNER, SID, item) == {"delivery": "queued"}
     assert calls[0] == calls[1]
     assert calls[0][2]["message_id"].startswith("msg_")
+    mail_golden("service", {"mailbox": mailbox, "requests": calls, "delivery": "queued"})
     (inbox / item).unlink()
     assert runtime.nudge(OWNER, SID, item) == {"delivery": None}
     assert len(calls) == 2
@@ -222,9 +224,39 @@ def test_bridge_loses_access_when_its_host_snapshot_expires_or_is_removed(bridge
     os.utime(snapshot, (age, age))
     with pytest.raises(ValueError, match="no longer"):
         sender.call("mail_inbox", {}, meta)
-    snapshot.unlink()
+
+
+def test_service_mail_refuses_a_collision_from_another_publisher(bridge):
+    directory, _ = bridge
+    snapshot = Path(agent_mail.HOME) / agent_mail.TAB_DIR / (OWNER + ".json")
+    [binding] = json.loads(snapshot.read_text())
+    other = snapshot.with_name(OWNER[:-1] + "2.json")
+    meta = {opencode_mail.SESSION_META: SID}
+    sender = opencode_mail.Bridge(directory, OWNER)
+    other.write_text(json.dumps([binding]))
+    assert sender.call("mail_inbox", {}, meta) == "No new messages."
+    with pytest.raises(ValueError, match="no longer"):
+        opencode_mail.Bridge(directory, None).call("mail_inbox", {}, meta)
+    other.write_text(json.dumps([dict(binding, id="ses_" + "Ab" * 13)]))
     with pytest.raises(ValueError, match="no longer"):
         sender.call("mail_inbox", {}, meta)
+    runtime = opencode_mail.Runtime()
+    runtime.owner, runtime.root, runtime.ready = OWNER, agent_mail.HOME, {SID: directory}
+    with pytest.raises(ValueError, match="no longer"):
+        runtime.nudge(OWNER, SID, "1700000000000-000000000001.json")
+    snapshot.unlink()
+    other.write_text(json.dumps([binding]))
+    with pytest.raises(ValueError, match="no longer"):
+        sender.call("mail_inbox", {}, meta)
+
+
+def test_service_mail_refuses_the_owners_old_session_with_the_same_mailbox(bridge):
+    directory, _ = bridge
+    snapshot = Path(agent_mail.HOME) / agent_mail.TAB_DIR / (OWNER + ".json")
+    [binding] = json.loads(snapshot.read_text())
+    snapshot.write_text(json.dumps([dict(binding, id="ses_" + "Ab" * 13)]))
+    with pytest.raises(ValueError, match="no longer"):
+        opencode_mail.Bridge(directory, OWNER).call("mail_inbox", {}, {opencode_mail.SESSION_META: SID})
 
 
 def test_next_runtime_recovers_only_registrations_from_a_crashed_runtime(tmp_path):

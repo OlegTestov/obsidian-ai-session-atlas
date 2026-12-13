@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from atlas import actions, agent_opencode as oc, classify, cli, config, db, index, search, stats
+from atlas import actions, agent_opencode as oc, catchup, classify, cli, config, db, index, search, stats
 from tests.conftest import user_text
 
 FIXTURES = Path(__file__).parent / "fixtures" / "opencode"
@@ -22,7 +22,7 @@ def catalog(tmp_path, monkeypatch):
     shutil.copyfile(FIXTURES / "opencode.db", source)
     monkeypatch.setenv("ATLAS_OPENCODE_HOME", str(source.parent))
     with closing(db.connect()) as conn:
-        yield source, conn, lambda **kw: index.index_all(conn, root=str(tmp_path / "claude"), **kw)
+        yield source, conn, lambda **kw: index.index_all(conn, roots={"claude": str(tmp_path / "claude")}, **kw)
 
 
 def titles(conn):
@@ -91,7 +91,7 @@ def test_version_gate_preserves_rows(catalog, fixture, expected):
     original = titles(conn)
     shutil.copyfile(FIXTURES / fixture, source)
     assert scan(full=True)["removed"] == 0
-    assert db.get_meta(conn, "opencode_state") == expected
+    assert oc.status(conn)["state"] == expected
     assert titles(conn) == original
     assert search.load_prompts(conn, original["OpenCode fixture plain"]["session_id"])
 
@@ -259,6 +259,16 @@ def test_purge_only_after_complete_read(catalog, monkeypatch):
     assert conn.execute("SELECT count(*) FROM sessions WHERE agent='opencode'").fetchone()[0] == 7
 
 
+def test_open_code_availability_wire_fields(live_server, catalog, monkeypatch):
+    monkeypatch.setattr(catchup, "catch_up", lambda **_: False)
+    _, _, scan = catalog
+    scan()
+    base, _ = live_server
+    for route in ("/api/sessions?q=fixture", "/api/facets", "/api/stats"):
+        with urlopen(base + route, timeout=10) as response:
+            assert json.load(response)["opencode_available"] is True, route
+
+
 def test_search_whitelist_and_children(catalog):
     _, conn, scan = catalog
     scan()
@@ -308,6 +318,9 @@ def test_stats_children_forks_compactions_and_cost(catalog):
     assert summary["totals"]["cost"] == 0.28
     assert summary["by_agent"][0]["name"] == "opencode"
     assert summary["by_agent"][0]["tokens"] == 255
+    conn.execute("UPDATE activity SET model=? WHERE session_id=? AND kind='a'",
+                 ("atlas/claude-fixture[variant]", plain))
+    assert "atlas/claude-fixture[variant]" in {entry["name"] for entry in stats.summary(conn, "all")["models"]}
     conn.execute("DELETE FROM activity WHERE session_id<>?", (plain,))
     assert stats.summary(conn, "all")["totals"]["cost"] is None
     assert {point["cost"] for point in stats.summary(conn, "all")["series"]["points"] if point["sessions"]} == {None}
@@ -320,10 +333,16 @@ def test_home_default_config_and_profile_override(tmp_path, monkeypatch):
     assert oc.data_home() == tmp_path / ".local/share/opencode"
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     assert oc.data_home() == tmp_path / "xdg/opencode"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_DATA_HOME", "relative-xdg")
+    assert oc.data_home() == tmp_path / "relative-xdg/opencode"
     Path(config.path()).write_text(json.dumps({"opencode_home": "~/custom path"}))
     config.reset()
     assert oc.data_home() == tmp_path / "custom path"
     monkeypatch.setenv("ATLAS_OPENCODE_HOME", str(tmp_path / "fixture"))
+    assert oc.data_home() == tmp_path / "fixture"
+    Path(config.path()).write_text(json.dumps({"opencode_home": "~/custom path", "agents": {"opencode": {"home": ""}}}))
+    config.reset()
     assert oc.data_home() == tmp_path / "fixture"
 
 
@@ -374,7 +393,8 @@ def test_rebuild_retains_opencode_when_missing(catalog, monkeypatch, tmp_path, c
     assert search.search(conn, "orphanmarker")
     source.unlink()
     scan_all = index.index_all
-    monkeypatch.setattr(index, "index_all", lambda c, **kw: scan_all(c, root=str(tmp_path / "claude"), **kw))
+    monkeypatch.setattr(index, "index_all",
+                        lambda c, **kw: scan_all(c, roots={"claude": str(tmp_path / "claude")}, **kw))
     assert cli.cmd_rebuild(conn, None) == 0
     assert json.loads(capsys.readouterr().out)["stats"]["removed"] == 0
     assert titles(conn) == before
@@ -394,12 +414,11 @@ def test_cli_refuses_resume_when_id_has_disappeared(catalog, capsys):
 
 
 def test_open_code_api_rejects_terminal_and_ai_actions(live_server, catalog, monkeypatch):
-    from atlas import server
 
     source, conn, scan = catalog
     base, token = live_server
     scan()
-    monkeypatch.setattr(server, "catch_up", lambda **_kw: False)
+    monkeypatch.setattr(catchup, "catch_up", lambda **_kw: False)
     sid = titles(conn)["OpenCode fixture plain"]["session_id"]
 
     def refuse_native(*_args):

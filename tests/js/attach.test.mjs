@@ -38,7 +38,7 @@ describe("attach: the catalog command", () => {
   }
   it("tab arguments carry the attach start to the tab script", () => {
     const args = agents.agentArgs("/s/a b.zsh", "claude", "claude-x-1", P(`cd /x && claude attach ${JOB}`));
-    assert.deepEqual(agents.shellWords(args[3]), ["exec", "/s/a b.zsh", "claude", "claude-x-1", "attach", JOB]);
+    assert.deepEqual(loadSrc("shell-words").shellWords(args[3]), ["exec", "/s/a b.zsh", "claude", "claude-x-1", "attach", JOB]);
   });
   it("the tab script refuses an attach start that is not a job id", () => {
     const script = path.join(SRC, "..", "scripts", "agent-resume-terminal.zsh");

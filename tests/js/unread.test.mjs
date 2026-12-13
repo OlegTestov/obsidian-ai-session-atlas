@@ -29,11 +29,11 @@ describe("nextUnread", () => {
 
   it("an unavailable OpenCode transcript does not announce a fabricated stop", () => {
     const previous = new Map([[A_ID, "busy"]]);
-    const card = { ...S(A_ID, "idle"), agent: "opencode", opencode_running: false };
+    const card = { ...S(A_ID, "idle"), agent: "opencode", waiting_evidence: false };
     const { next, started } = waitingTransitions(previous, [card]);
     assert.deepEqual(started, []);
     assert.equal(next.get(A_ID), "busy");
-    const known = { ...card, last_message_at: "2026-11-24T20:00:00Z" };
+    const known = { ...card, waiting_evidence: true, last_message_at: "2026-11-24T20:00:00Z" };
     assert.deepEqual(waitingTransitions(next, [known]).started, [known]);
   });
 
@@ -474,4 +474,18 @@ describe("UnreadMethods: the cases the third review found", () => {
     assert.equal(p.atlasInFront(mine), true);
     assert.equal(p.atlasInFront(other), false);
   });
+});
+
+it("a stale card is never credited to the front tab", async () => {
+  const p = host();
+  const visible = leaf("front");
+  p.current = visible;
+  p.tabs = [{ leaf: visible, pid: 11 }];
+  const card = { ...S(A_ID, "idle", [11], ago(0)), stale: true };
+  p.unread.add(A_ID);
+  await p.updateUnread([card], []);
+  assert.deepEqual(p.unreadIds(), [A_ID]);
+  assert.equal(p.seenAt.has(A_ID), false);
+  await p.updateUnread([{ ...card, stale: false }], []);
+  assert.deepEqual(p.unreadIds(), []);
 });

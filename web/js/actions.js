@@ -25,24 +25,31 @@ function closeAfterHandOff() {
 
 function showResume(s, fork) {
   const a = s.actions || {};
-  const command = fork ? a.fork_command : a.resume_command;
+  let command = fork ? a.fork_command : a.resume_command;
+  const launch = fork ? a.fork_launch : a.resume_launch;
   if (!command) {
     modal(i18n("card.resume"), i18n("actions.noCwd"), "");
     return;
   }
   const note = (fork ? i18n("actions.forkNote") : "")
-    + (a.warnings || []).join(" ");
+    + (a.warnings || []).join(" ") + (EMBEDDED ? "" : " " + i18n("actions.copySettings"));
   const run = EMBEDDED
     ? () => {
-        tellHost("resume", { session_id:s.session_id, cwd:a.resume_cwd, command,
+        tellHost("resume", { session_id:s.session_id, cwd:a.resume_cwd, command, ...(launch ? {launch} : {}),
                              title:s.title || s.session_id });
         closeAfterHandOff();
       }
     : async () => {
         try {
-          const r = await api("/api/terminal", { session_id:s.session_id, command });
+          const r = await api("/api/terminal", { session_id:s.session_id, command, fork });
           $("#m-note").textContent = r.message;
-        } catch (e) { $("#m-note").textContent = i18n("common.failed", { msg: e.message }); }
+        } catch (e) {
+          $("#m-note").textContent = i18n("common.failed", { msg: e.message });
+          if (e.status === 409 && e.command) {
+            command = e.command;
+            $("#m-body").textContent = command;
+          }
+        }
       };
   modal(i18n(fork ? "card.exactFork" : "actions.resumeSession"), note, command,
     i18n(EMBEDDED ? "actions.openInObsidian" : "actions.openInTerminal"), run);
@@ -119,12 +126,13 @@ async function launch(id) {
     modal(i18n("actions.newFromThisTitle"), i18n("actions.compressed"), body,
       i18n("actions.openInObsidian"), () => {
         tellHost("new-session", { session_id:r.new_session_id, command:r.command, cwd:r.cwd,
+                                  ...(r.launch ? {launch:r.launch} : {}),
                                   title:i18n("actions.newTabTitle", { id: id.slice(0, 8) }) });
         closeAfterHandOff();
       });
     return;
   }
-  modal(i18n("actions.newFromThisTitle"), i18n("actions.compressedCopy"), body);
+  modal(i18n("actions.newFromThisTitle"), i18n("actions.compressedCopy") + " " + i18n("actions.copySettings"), body);
 }
 
 // --- help ---
@@ -202,7 +210,7 @@ function sizeText(bytes) {
 
 async function deleteSession(s) {
   let plan;
-  try { plan = await api("/api/delete/preview", { session_id: s.session_id }); }
+  try { plan = await sessionOperation("delete-preview", s); }
   catch (e) { modal(i18n("common.errorTitle"), e.message, ""); return; }
   const title = i18n("delete.title", { title: s.title || s.session_id.slice(0, 8) });
   if (plan.running) { modal(title, i18n("delete.running"), ""); $("#m-copy").classList.add("hidden"); return; }
@@ -222,7 +230,7 @@ async function deleteSession(s) {
       $("#m-ok").disabled = true;
       let done;
       try {
-        done = await api("/api/delete", { session_id: s.session_id, confirmed: true });
+        done = await sessionOperation("delete", s, { confirmed: true });
       } catch (e) {
         $("#m-note").textContent = i18n("common.error", { msg: e.message });
         $("#m-ok").disabled = false;

@@ -1,8 +1,11 @@
 // Active: a live Claude Code session and a live Codex thread (stand-in processes from the global setup).
 import fs from "node:fs";
 
-import { expect, ids, run, test, pickCardView } from "./fixtures.mjs";
+import { api, expect, ids, run, test, pickCardView } from "./fixtures.mjs";
 import { PHRASES } from "./corpus.mjs";
+import { activePayloadGolden, activeDomGolden, referenceTimezone } from "./active-golden.mjs";
+
+test.use({ timezoneId: referenceTimezone(run.now) });
 
 const card = (page, id) => page.locator(`#active-grid .acard[data-id="${id}"]`);
 const agentBox = (page, name) => page.locator("#active-filters .agent-ms .ms-pop label", { hasText: name });
@@ -116,14 +119,14 @@ test("the layout picker previews and chooses a rectangle from the keyboard", asy
 test("a pending Codex card keeps its slot when the first rollout appears", async ({ page, lang }) => {
   const started = "2026-11-01T10:00:00+00:00";
   const pendingId = "pending-codex-7101-Sun-Nov-1-10:00:00-2026";
-  const pending = { session_id: pendingId, agent: "codex", pending: true, status: "idle",
+  const pending = { session_id: pendingId, agent: "codex", pending: true, status: "idle", eligibility: { reply: true, terminal: true },
     pid: 7101, ancestors: [7001], cwd: "/tmp/project with spaces", started_at: started, process_started_at: started };
   const real = { ...pending, pending: false, session_id: ids.codexLive, title: "First prompt", status: "busy" };
   const peer = (id, time) => ({ session_id: id, agent: "claude", status: "idle",
     title: id, started_at: `2026-11-01T${time}:00:00+00:00` });
   let sessions = [peer("first", "11"), pending, peer("last", "09")];
   await page.route("**/api/active?*", route => route.fulfill({ json: { sessions } }));
-  await page.route("**/api/active/feed/**", route => route.fulfill({ json: { turns: [] } }));
+  await page.route("**/api/active/feed?*", route => route.fulfill({ json: { turns: [] } }));
   await page.route(`${run.base}/pending-host.html`, route => route.fulfill({
     contentType: "text/html", body: `<iframe id="atlas" style="width:100vw;height:100vh;border:0"
       src="/?lang=${lang}#view=active"></iframe><script>
@@ -337,7 +340,7 @@ test("the card switches between conversation, steps and files independently", as
 test("conversation loads earlier pages inside the card and marks shortened replies", async ({ page, open }) => {
   const prompt = n => ({ prompt: `Prompt ${n} ` + "words ".repeat(30), prompt_at: `2026-11-01T00:${String(n).padStart(2, "0")}:00Z`,
     steps: [], reply: "The reply ends here", reply_len: 100, reply_at: "2026-11-01T01:00:00Z" });
-  await page.route(`**/api/active/feed/${ids.claudeLive}?*`, route => {
+  await page.route(`**/api/active/feed?*session_id=${ids.claudeLive}*`, route => {
     const before = new URL(route.request().url()).searchParams.has("before");
     const turns = before ? [prompt(1)] : Array.from({ length: 20 }, (_, i) => prompt(i + 2));
     return route.fulfill({ json: { turns, has_more: !before } });
@@ -437,11 +440,11 @@ test("a Codex reply stays visible while the conversation catches up", async ({ p
   let prompt = history[0].prompt;
   let promptAt = history[0].prompt_at;
   await page.route(/\/api\/active(\?|$)/, route => route.fulfill({ json: { sessions: [{
-    session_id: ids.codexLive, agent: "codex", title: "Busy Codex", status: "busy",
+    session_id: ids.codexLive, agent: "codex", title: "Busy Codex", status: "busy", eligibility: { reply: true, terminal: true },
     pid: run.pids.codex.pid, ancestors: [run.pids.codex.shell], prompt, prompt_at: promptAt,
     progress: "Progress from the current turn. ".repeat(60),
   }] } }));
-  await page.route(`**/api/active/feed/${ids.codexLive}?*`, route => {
+  await page.route(`**/api/active/feed?*session_id=${ids.codexLive}*`, route => {
     const anchor = new URL(route.request().url()).searchParams.get("since_id");
     return route.fulfill({ json: { turns: history.slice(Math.max(0, history.findIndex(t => t.id === anchor))) } });
   });
@@ -505,15 +508,14 @@ test("a Codex reply stays visible while the conversation catches up", async ({ p
 // as yours ("queued"), and the queued line lists only the other waiting messages.
 test("a message sent while the agent works is not shown twice", async ({ page, lang }) => {
   const mine = "LIVE-QUEUE please also check the rounding";
+  const snapshot = await api("/api/active", lang);
   let queue = [];
-  await page.route(/\/api\/active(\?|$)/, async route => {
-    const res = await route.fetch();
-    const data = await res.json();
-    (data.sessions || []).forEach(s => {
-      if (s.session_id === ids.claudeLive && queue.length) Object.assign(s, { status: "busy", activity: "busy", queued: queue });
-    });
-    await route.fulfill({ response: res, json: data });
-  });
+  await page.route(/\/api\/active(\?|$)/, route => route.fulfill({ json: {
+    ...snapshot,
+    sessions: snapshot.sessions.map(s => s.session_id === ids.claudeLive
+      ? { ...s, status: "busy", activity: "busy", queued: queue }
+      : s),
+  } }));
   await page.route(`${run.base}/e2e-host.html`, route =>
     route.fulfill({ contentType: "text/html; charset=utf-8", body: hostPage(lang) }));
   await page.goto(`${run.base}/e2e-host.html`);
@@ -655,7 +657,7 @@ test("the live conversation refresh fetches from the last turn only and merges w
   let turns = Array.from({ length: 25 }, (_, n) => mk(n));
   const asked = [];
   let tick = 0;
-  await page.route(`**/api/active/feed/${ids.claudeLive}?*`, route => {
+  await page.route(`**/api/active/feed?*session_id=${ids.claudeLive}*`, route => {
     const q = new URL(route.request().url()).searchParams;
     asked.push(Object.fromEntries(q));
     const at = id => turns.findIndex(t => t.id === id);
@@ -693,7 +695,7 @@ test("unknown conversation anchors preserve already loaded pages", async ({ page
   const turns = Array.from({ length: 45 }, (_, n) => mk(n));
   const asked = [];
   let tick = 0, lost = false, loseAnchor = false;
-  await page.route(`**/api/active/feed/${ids.claudeLive}?*`, route => {
+  await page.route(`**/api/active/feed?*session_id=${ids.claudeLive}*`, route => {
     const q = new URL(route.request().url()).searchParams;
     asked.push({ ...Object.fromEntries(q), at: Date.now() });
     // The anchor fell out of the server's read window: it answers reset, with nothing to show.
@@ -745,7 +747,7 @@ test("a prompt-free goal tail shows the agent's work and pages back to the real 
   const earlier = lang === "ru" ? "Предыдущие сообщения" : "Earlier messages";
   const continuedId = "continued:1234";
   let previousHistory;
-  await page.route(`**/api/active/feed/${ids.codexLive}?*`, route => {
+  await page.route(`**/api/active/feed?*session_id=${ids.codexLive}*`, route => {
     const params = new URL(route.request().url()).searchParams;
     if (params.get("before_id") === continuedId) {
       previousHistory = params.get("history");
@@ -760,7 +762,7 @@ test("a prompt-free goal tail shows the agent's work and pages back to the real 
       reply: "Finished another check", reply_at: "2026-11-01T01:00:00Z",
     }] } });
   });
-  await page.route(`**/api/active/feed/${ids.claudeLive}?*`, route => route.fulfill({
+  await page.route(`**/api/active/feed?*session_id=${ids.claudeLive}*`, route => route.fulfill({
     json: { has_more: false, turns: [{ id: "continued:4567", continued: true, prompt: null, steps: [] }] },
   }));
   await open("active");
@@ -780,4 +782,47 @@ test("a prompt-free goal tail shows the agent's work and pages back to the real 
   await pickCardView(card(page, ids.codexLive), "steps");
   await expect(body.getByText(label, { exact: true })).toBeVisible();
   await expect(body.locator(".fev")).toContainText("make check");
+});
+
+test("Claude and Codex Active match the HEAD references", async ({ page, lang }) => {
+  test.setTimeout(60_000);
+  const { default: startFixture } = await import("./global-setup.mjs");
+  const original = process.env.E2E_STATE;
+  const close = await startFixture();
+  const world = JSON.parse(fs.readFileSync(process.env.E2E_STATE, "utf8"));
+  process.env.E2E_STATE = original;
+  try {
+    const response = await fetch(world.base + "/api/active?codex_usage=1", { headers: { "X-Atlas-Lang": lang } });
+    expect(response.ok).toBe(true);
+    activePayloadGolden("claude-codex-" + lang, await response.json(), world.root,
+      { claude: world.pids.claude.shell, codex: world.pids.codex.shell });
+    await page.clock.setFixedTime(world.now);
+    await page.goto(`${world.base}/?lang=${lang}#view=active`);
+    const cards = page.locator("#active-grid .acard");
+    const header = page.locator("#header-limits");
+    await expect(cards).toHaveCount(2);
+    await expect(header.locator(".limits").filter({ hasText: "Codex" }).first()).toBeVisible();
+    await activeDomGolden("claude-codex-" + lang + "-compact", cards, header, world.root);
+    await page.locator('[data-mode="full"]').click();
+    await expect(cards.first().locator(".card-head-actions")).toBeVisible();
+    await expect(card(page, ids.codexLive).locator(".queued")).toContainText(PHRASES.codexQueued);
+    await activeDomGolden("claude-codex-" + lang + "-detailed", cards, header, world.root);
+  } finally {
+    await page.close().finally(close);
+  }
+});
+
+test("an older page receives reload before a session mutation", async ({ page, open }) => {
+  await open("active");
+  page.expectHttpError(/\/api\/session\/rename$/);
+  const old = await page.evaluate(async sid => {
+    const response = await fetch("/api/session/rename", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN },
+      body: JSON.stringify({ kind: "claude", session_id: sid, title: "An older page wrote this" }),
+    });
+    return { status: response.status, ...(await response.json()) };
+  }, ids.claudeLive);
+  expect(old).toMatchObject({ status: 410, state: "reload", error: /reload|перезагрузи/ });
+  expect((await api("/api/session/" + ids.claudeLive)).title).toBe("Make the login retry back off");
 });

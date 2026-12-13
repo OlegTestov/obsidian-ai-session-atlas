@@ -58,7 +58,7 @@ def second_turn():
 
 def test_turns_steps_and_replies(write_rollout):
     path = write_rollout(first_turn() + second_turn(), thread_id=TID)
-    turns = feed.feed_page(path, with_events=True)["turns"]
+    turns = feed.feed_page(path, with_events=True, agent="codex")["turns"]
     assert [t["prompt"] for t in turns] == ["почини сборку", "прогони тесты"]
     assert [t["reply"] for t in turns] == ["Сборка починена", "Тесты зелёные"]
     one, two = turns
@@ -77,11 +77,11 @@ def test_turns_steps_and_replies(write_rollout):
 
 def test_paging_by_time(write_rollout):
     path = write_rollout(first_turn() + second_turn(), thread_id=TID)
-    page = feed.feed_page(path, turns=1)
+    page = feed.feed_page(path, turns=1, agent="codex")
     assert [t["prompt"] for t in page["turns"]] == ["прогони тесты"] and page["has_more"]
-    older = feed.feed_page(path, turns=1, before=page["turns"][0]["prompt_at"])
+    older = feed.feed_page(path, turns=1, before=page["turns"][0]["prompt_at"], agent="codex")
     assert [t["prompt"] for t in older["turns"]] == ["почини сборку"] and not older["has_more"]
-    live = feed.feed_page(path, since="2026-09-01T11:00:00.000Z")
+    live = feed.feed_page(path, since="2026-09-01T11:00:00.000Z", agent="codex")
     assert [t["prompt"] for t in live["turns"]] == ["прогони тесты"]
 
 
@@ -89,9 +89,9 @@ def test_full_live_codex_feed_keeps_long_text_when_paging(write_rollout):
     prompt = "Начало вопроса " + "данные " * 400 + "конец вопроса"
     reply = "Начало ответа " + "данные " * 800 + "конец ответа"
     path = write_rollout([cx_meta(TID), cx_user(prompt), cx_agent(reply), *second_turn()], thread_id=TID)
-    [latest] = feed.feed_page(path, turns=1, full_text=True)["turns"]
-    [older] = feed.feed_page(path, turns=1, before_id=latest["id"], full_text=True)["turns"]
-    [live] = feed.feed_page(path, since_id=latest["id"], full_text=True)["turns"]
+    [latest] = feed.feed_page(path, turns=1, full_text=True, agent="codex")["turns"]
+    [older] = feed.feed_page(path, turns=1, before_id=latest["id"], full_text=True, agent="codex")["turns"]
+    [live] = feed.feed_page(path, since_id=latest["id"], full_text=True, agent="codex")["turns"]
     assert (older["prompt"], older["reply"]) == (prompt, reply)
     assert live == latest
 
@@ -103,7 +103,7 @@ def test_prompt_twice_as_event_and_item_counts_once_but_a_real_repeat_stays(writ
     lines = [cx_meta(TID), cx_user("дальше"), item, cx_agent("шаг 1"),
              cx_user("дальше", ts="2026-09-01T10:01:00.000Z"), cx_agent("шаг 2", ts="2026-09-01T10:01:30.000Z"),
              item.replace("10:00:02.000Z", "10:02:00.000Z"), cx_agent("шаг 3", ts="2026-09-01T10:02:30.000Z")]
-    turns = feed.feed_page(write_rollout(lines, thread_id=TID))["turns"]
+    turns = feed.feed_page(write_rollout(lines, thread_id=TID), agent="codex")["turns"]
     assert [(t["prompt"], t["reply"]) for t in turns] == [
         ("дальше", "шаг 1"), ("дальше", "шаг 2"), ("дальше", "шаг 3"),
     ]
@@ -112,7 +112,7 @@ def test_prompt_twice_as_event_and_item_counts_once_but_a_real_repeat_stays(writ
 def test_aborted_turn_is_interrupted(write_rollout):
     lines = [cx_meta(TID), cx_user("долгая задача"), ev({"type": "task_started"}, "2026-09-01T10:00:03.000Z"),
              ev({"type": "turn_aborted", "reason": "interrupted"}, "2026-09-01T10:00:05.000Z")]
-    [t] = feed.feed_page(write_rollout(lines, thread_id=TID))["turns"]
+    [t] = feed.feed_page(write_rollout(lines, thread_id=TID), agent="codex")["turns"]
     assert t["interrupted"] and t["reply"] is None
 
 
@@ -123,7 +123,8 @@ def test_images_and_reasoning_are_never_decoded(write_rollout, monkeypatch):
     big = cx("response_item", {"type": "message", "role": "user",
                                "content": [{"type": "input_image", "image_url": "data:image/png;base64,QUJD"}]})
     reasoning = cx("response_item", {"type": "reasoning", "summary": [], "encrypted_content": "QUJD"})
-    feed.feed_page(write_rollout([cx_meta(TID), big, reasoning, cx_user("привет"), cx_agent("ок")], thread_id=TID))
+    path = write_rollout([cx_meta(TID), big, reasoning, cx_user("привет"), cx_agent("ок")], thread_id=TID)
+    feed.feed_page(path, agent="codex")
     assert not any(b"QUJD" in (s if isinstance(s, bytes) else s.encode()) for s in seen)
 
 
@@ -131,13 +132,13 @@ def test_image_only_prompt_reaches_the_conversation(write_rollout):
     image = ev({"type": "user_message", "message": "", "local_images": ["/tmp/diagram.png"]},
                "2026-09-01T10:00:02.000Z")
     path = write_rollout([cx_meta(TID), image, cx_agent("вижу изображение")], thread_id=TID)
-    [turn] = feed.feed_page(path, full_text=True)["turns"]
+    [turn] = feed.feed_page(path, full_text=True, agent="codex")["turns"]
     assert (turn["prompt"], turn["images"], turn["reply"]) == ("", 1, "вижу изображение")
 
 
 def test_files_view_from_patches_and_parsed_reads(write_rollout):
     path = write_rollout(first_turn() + second_turn(), thread_id=TID)
-    got = touched.session_files(path)
+    got = touched.session_files(path, agent="codex")
     assert got["cwd"] == "/Users/u/Code/demo"
     files = {f["path"]: f for f in got["files"]}
     app = files["/Users/u/Code/demo/src/app.py"]
@@ -148,7 +149,7 @@ def test_files_view_from_patches_and_parsed_reads(write_rollout):
     with open(path, "a") as fh:                                         # the next pass reads only the new part
         fh.write(cx_patch_end({"/Users/u/Code/demo/src/app.py": {"type": "update", "unified_diff": "+z\n"}},
                               ts="2026-09-01T12:00:00.000Z"))
-    again = {f["path"]: f for f in touched.session_files(path)["files"]}
+    again = {f["path"]: f for f in touched.session_files(path, agent="codex")["files"]}
     assert again["/Users/u/Code/demo/src/app.py"]["edit"] == 2
 
 
@@ -157,6 +158,6 @@ def test_failed_patch_is_an_error_step_and_not_a_changed_file(write_rollout):
              cx_patch_end({"/Users/u/Code/demo/a.py": {"type": "update", "unified_diff": "+x\n"}},
                           success=False)]
     path = write_rollout(lines, thread_id=TID)
-    [t] = feed.feed_page(path, with_events=True)["turns"]
+    [t] = feed.feed_page(path, with_events=True, agent="codex")["turns"]
     assert [e["status"] for e in t["events"]["events"]] == ["error"]
-    assert touched.session_files(path)["files"] == []
+    assert touched.session_files(path, agent="codex")["files"] == []

@@ -305,12 +305,12 @@ def _probe(home: Path) -> None:
 def maybe_start() -> None:
     global _thread, _probe_after
     try:
-        from . import server
+        from . import catchup
 
         with _thread_lock:
             if time.monotonic() < _probe_after or (_thread is not None and _thread.is_alive()):
                 return
-            if server._index_pass_alive():
+            if catchup._index_pass_alive():
                 return
             home = Path(db.atlas_home())
             _thread = threading.Thread(target=lambda: _probe(home), name="search-check", daemon=True)

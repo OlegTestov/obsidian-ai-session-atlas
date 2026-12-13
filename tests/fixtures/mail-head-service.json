@@ -1,0 +1,24 @@
+{
+  "mailbox": "atlas-o-ses_ababababababababababababab",
+  "requests": [
+    [
+      "ses_aBaBaBaBaBaBaBaBaBaBaBaBaB",
+      "reply",
+      {
+        "message_id": "msg_51a0b9dc40fda190d2ac660487",
+        "text": "You have new Agent Mail. Read it with mail_inbox, then answer the sender unless the letter ends with \"(no reply needed)\".",
+        "generation": "fixture"
+      }
+    ],
+    [
+      "ses_aBaBaBaBaBaBaBaBaBaBaBaBaB",
+      "reply",
+      {
+        "message_id": "msg_51a0b9dc40fda190d2ac660487",
+        "text": "You have new Agent Mail. Read it with mail_inbox, then answer the sender unless the letter ends with \"(no reply needed)\".",
+        "generation": "fixture"
+      }
+    ]
+  ],
+  "delivery": "queued"
+}

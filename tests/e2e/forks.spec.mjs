@@ -35,7 +35,7 @@ function write(sid, lines) {
 
 async function reindex(page) {
   const status = await page.evaluate(async () => (await fetch("/api/reindex", {
-    method: "POST", headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN },
+    method: "POST", headers: { "Content-Type": "application/json", "X-Atlas-Token": window.ATLAS_TOKEN, "X-Atlas-Page": window.ATLAS_PAGE_PROTOCOL },
     body: "{}" })).status);
   expect(status).toBe(200);
 }

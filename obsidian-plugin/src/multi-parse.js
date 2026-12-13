@@ -9,7 +9,6 @@
 //   the Submit tab lists the answers ("Review your answers"), its 1 sends them all.
 import * as fs from "fs";
 import * as path from "path";
-import { PROJECTS_DIR } from "./constants";
 import { validId } from "./agent-registry";
 import { squash } from "./dialog";
 
@@ -76,7 +75,7 @@ function parseMultiScreen(rows) {
 }
 
 /** The transcript of a session: <projects>/<any folder>/<id>.jsonl, or null. */
-function transcriptPath(sessionId, root = PROJECTS_DIR) {
+function transcriptPath(sessionId, root) {
   if (!validId("claude", sessionId || "")) return null;
   let dirs;
   try { dirs = fs.readdirSync(root); } catch { return null; }
@@ -106,7 +105,7 @@ function pendingQuestions(text) {
 }
 
 /** root: Claude Code's projects folder (tests point it elsewhere; undefined = the real one). */
-function readPending(sessionId, root = PROJECTS_DIR) {
+function readPending(sessionId, root) {
   const file = transcriptPath(sessionId, root);
   if (!file) return null;
   let fd;

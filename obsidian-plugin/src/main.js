@@ -1,3 +1,4 @@
+import { launchBinding } from "./term-launch";
 import { Notice } from "obsidian";
 import { PluginData } from "./plugin-data";
 import * as fsSync from "fs";
@@ -13,21 +14,21 @@ import {
   PAGE_SOURCE,
 } from "./constants";
 import { TerminalMethods } from "./terminal";
-import { codexQueued, codexScreenState } from "./dialog-codex";
-import { agentKinds } from "./agent-registry";
+import { agentKinds, getAgentAdapter } from "./agent-registry";
 import { InputMethods } from "./input";
 import { MultiQuestionMethods } from "./multi-answer";
-import { CodexInputMethods } from "./input-codex";
+import PAGE_PROTOCOL from "../../atlas/page_protocol.json";
 import { AtlasView } from "./view";
 import { AgentTerminalView } from "./term-view";
 import { openTerminalMirror } from "./term-mirror";
 import { HeldMethods, keepHeldTabs } from "./held";
 import { AgentMethods, supportsTerminal } from "./agents";
-import { readOpenCodeTab, watchOpenCodeLayout } from "./opencode-tab";
+import { watchOpenCodeLayout } from "./opencode-tab";
 import { GuardMethods } from "./guard";
 import { BackgroundTabMethods } from "./bg-session";
 import { RuntimeMethods } from "./runtime";
-import { StatusLineMethods } from "./statusline";
+import { sweepLaunchEnvironments } from "./runtime-files";
+import { adoptIntegrations } from "./integrations";
 import { ReloadMethods } from "./reload";
 import { ExplorerMethods } from "./explorer";
 import { resolveLanguage, obsidianLanguage, translate } from "./i18n";
@@ -39,14 +40,16 @@ import { StartupMethods } from "./startup";
 import { OpenPathMethods } from "./open-path";
 import { WhatsNewMethods } from "./whats-new";
 import { FirstRunMethods } from "./first-run";
-import { CodexHookMethods } from "./codex-hook";
 import { GroupDragMethods } from "./groups-drag";
 import { GroupNavigationMethods } from "./groups-navigation";
 import { GroupMethods } from "./groups";
 import { GroupStripMethods } from "./groups-strip";
-import { AtlasSettingTab, DEFAULT_SETTINGS } from "./settings";
+import { AtlasSettingTab } from "./settings";
+import { migrateSettings } from "./settings-model";
 import { MailNudger } from "./mail-nudge";
 import { MailLaunchMethods } from "./mail-launch";
+const READ_ONLY_PAGE_MESSAGES = new Set(["view-state", "list-tabs", "check-launch", "read-dialog", "list-restorable", "focus-tab"]);
+
 
 /** A port written into the dev marker (a live test Obsidian next to the test vault), else none. */
 function markerPort(file) {
@@ -62,14 +65,10 @@ class SessionAtlasPlugin extends PluginData {
   async onload() {
     const saved = (await this.loadData()) || {};
     const firstRun = !Object.keys(saved).length;       // no data.json yet: a fresh install
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
-    // Up to 2.12 mail wake was off by default and that default got saved: turned on once with 2.13.
-    if (!saved.mailOnByDefault) {
-      this.settings.wakeOnMail = true;
-      this.settings.mailOnByDefault = true;
-      if (!firstRun) await this.saveData(this.settings);
-    }
+    this.settings = migrateSettings(saved);
+    if (!saved.mailOnByDefault && !firstRun) await this.saveData(this.settings);
     this.loadedAt = Date.now();
+    sweepLaunchEnvironments(this.dataDir());
     // Before the tabs come back: a process an earlier Obsidian left behind would hold their sessions.
     this.endOrphanTabs();
     this.initRestore();
@@ -94,6 +93,7 @@ class SessionAtlasPlugin extends PluginData {
       this.writeAgentArgs();
     } catch (error) { console.error("AI Session Atlas: could not sync agent arguments", error); }
     this.app.workspace.onLayoutReady(() => this.detectAgents()
+      .then(() => adoptIntegrations(this))
       .then(() => (firstRun ? this.firstRunSetup() : null))
       .catch((error) => console.error("AI Session Atlas: agents check or first-run setup failed", error)));
     this.app.workspace.onLayoutReady(() => this.watchOwnBuild());
@@ -124,6 +124,7 @@ class SessionAtlasPlugin extends PluginData {
     this.registerEvent(
       this.app.workspace.on("window-open", (win) => this.installCloseGuard(win && win.doc))
     );
+    this.registerEvent(this.app.workspace.on("quit", tasks => this.saveAtlasLayoutOnQuit(tasks)));
     // Polling starts after layout: at Obsidian start-up the terminal tabs are not restored yet.
     this.app.workspace.onLayoutReady(() => this.startWatch());
     this.app.workspace.onLayoutReady(() => new MailNudger(this).start());
@@ -134,6 +135,8 @@ class SessionAtlasPlugin extends PluginData {
     // Tabs stay attached: Obsidian restores them itself on the next start.
     this.stopServer();
   }
+
+  agentSecretLookup(id) { return this.app.secretStorage?.getSecret(id) ?? null; }
 
   /** A string in the plugin's language: the settings choice, else Obsidian's language. */
   lang() {
@@ -162,12 +165,11 @@ class SessionAtlasPlugin extends PluginData {
   async ensureServer() {
     if (this.startingServer) return this.startingServer;     // two windows, one start
     this.startingServer = this.startServer().then((r) => {
-      this.startingServer = null;
       this.serverProblem = r.ok ? null : r.reason;
       this.serverProblemShort = r.ok ? null : r.shortReason;
       if (!r.ok) new Notice(this.t("server.failed", { error: r.reason }), 10000);
       return r.ok;
-    });
+    }).finally(() => { this.startingServer = null; });
     return this.startingServer;
   }
 
@@ -248,6 +250,18 @@ class SessionAtlasPlugin extends PluginData {
     if (event.origin !== this.atlasOrigin()) return;
     const data = event.data;
     if (!data || (data.source !== PAGE_SOURCE && data.source !== `${PAGE_SOURCE}:${this.hostId()}`)) return;
+    if (data.pageProtocol !== PAGE_PROTOCOL && !READ_ONLY_PAGE_MESSAGES.has(data.type)) {
+      const leaf = event.source && this.app?.workspace.getLeavesOfType?.(VIEW_TYPE)
+        ?.find(item => item.view?.frame?.contentWindow === event.source);
+      if (leaf) {
+        this.oldPageNotices ??= new WeakSet();
+        if (!this.oldPageNotices.has(leaf.view.frame)) {
+          this.oldPageNotices.add(leaf.view.frame);
+          new Notice(this.t("server.pageReload"));
+        }
+      }
+      return;
+    }
     if (data.type === "view-state") {
       if (!event.source) return;
       const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)
@@ -356,7 +370,8 @@ class SessionAtlasPlugin extends PluginData {
       restoreCandidates: this.workspaceRestoreCandidates(),
       launchAttempts: 1,
       // Processes whose tabs closed with the plugin: still running, offered back on the page.
-      held: this.heldTabs().map(({ ptyPid, title, agent }) => ({ ptyPid, title, agent })),
+      held: this.heldTabs().map(({ ptyPid, title, agent, launchState, sessionId }) =>
+        ({ ptyPid, title, agent, launchState, sessionId })),
       health,
       // The page offers only the agents enabled here (Settings → Agents).
       agents: Object.fromEntries(agentKinds.filter(supportsTerminal).map(kind => [kind, this.agentEnabled(kind)])),
@@ -379,18 +394,12 @@ class SessionAtlasPlugin extends PluginData {
     if (group) info.group = group;
     const job = leaf.view && leaf.view.backgroundJob;
     if (job) info.background = job;               // the card offers Bring back, as the tab menu does
-    if (this.tabAgent(leaf) === "opencode") {
-      const state = leaf.view.state;
-      const record = readOpenCodeTab(this.dataDir(), state.instance);
-      Object.assign(info, { agent: "opencode", cwd: record?.cwd || state.cwd, sessionId: record?.current });
-    }
-    if (this.tabAgent(leaf) === "codex") {
-      const lines = this.screenLines(leaf);
-      info.agent = "codex";
-      info.screen = codexScreenState(lines);
-      const queued = codexQueued(lines);         // the terminal UI keeps its queue on the screen only
-      if (queued.length) info.queued = queued;
-    }
+    const kind = this.tabAgent(leaf);
+    const tabInfo = getAgentAdapter(kind)?.tabInfo?.(this, leaf);
+    if (tabInfo) Object.assign(info, { agent: kind }, tabInfo);
+    const binding = launchBinding(leaf.view);
+    if (binding) Object.assign(info, { agent: this.tabAgent(leaf), launchState: binding.status,
+      launchAttempt: binding.attempt, sessionId: binding.sessionId });
     return info;
   }
 
@@ -417,12 +426,12 @@ class SessionAtlasPlugin extends PluginData {
 }
 
 // Methods from the other files are mixed into the plugin class and run with the plugin as `this`.
-for (const methods of [TerminalMethods, InputMethods, MultiQuestionMethods, CodexInputMethods, NotifyMethods,
+for (const methods of [TerminalMethods, InputMethods, MultiQuestionMethods, NotifyMethods,
                        UnreadMethods, RestoreMethods, WorkspaceHostMethods, HeldMethods,
                        AgentMethods, GuardMethods, BackgroundTabMethods, ExplorerMethods, RuntimeMethods,
-                       StatusLineMethods, ReloadMethods, StartupMethods, OpenPathMethods, GroupMethods,
+                       ReloadMethods, StartupMethods, OpenPathMethods, GroupMethods,
                        GroupStripMethods, WhatsNewMethods, FirstRunMethods, GroupNavigationMethods, GroupDragMethods,
-                       CodexHookMethods, MailLaunchMethods]) {
+                       MailLaunchMethods]) {
   for (const name of Object.getOwnPropertyNames(methods.prototype)) {
     if (name === "constructor") continue;
     Object.defineProperty(SessionAtlasPlugin.prototype, name,

@@ -16,7 +16,7 @@ import signal
 import subprocess
 import time
 
-from . import config
+from . import agent_resolver, agents, config
 
 TIMEOUT = 15.0            # the whole exchange; a hung app server is killed
 LINE_MAX = 1024 * 1024
@@ -35,7 +35,7 @@ class CodexError(RuntimeError):
 
 def find_codex() -> str | None:
     """ATLAS_CODEX_BIN wins outright (tests point it at a stand-in), then settings, PATH, known places."""
-    forced = os.environ.get("ATLAS_CODEX_BIN")
+    forced = agent_resolver.forced_bin(agents.CODEX)
     if forced is not None:
         return forced if forced and os.access(forced, os.X_OK) else None
     try:
@@ -96,10 +96,18 @@ def run_group(args: list[str], timeout: float, cwd: str, env: dict | None = None
     return subprocess.CompletedProcess(args, proc.returncode, out, err)
 
 
-def request(binary: str, home: str, method: str, params: dict, timeout: float = TIMEOUT):
+def _profile_env(home, env=None):
+    env = dict(os.environ if env is None else env)
+    if (home != os.path.join(env.get("HOME") or os.path.expanduser("~"), ".codex")
+            or "CODEX_HOME" in env or agent_resolver.configured(agents.CODEX, "home")[0]):
+        env["CODEX_HOME"] = home
+    return env
+
+
+def request(binary: str, home: str, method: str, params: dict, timeout: float = TIMEOUT, *, env=None):
     """The `result` of one app-server request; raises on any failure, a JSON-RPC error included."""
     proc = subprocess.Popen([binary, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, cwd=home, env=dict(os.environ, CODEX_HOME=home),
+                            stderr=subprocess.DEVNULL, cwd=home, env=_profile_env(home, env),
                             start_new_session=True)
 
     def send(obj: dict) -> None:
@@ -129,18 +137,34 @@ def request(binary: str, home: str, method: str, params: dict, timeout: float = 
         _stop(proc)
 
 
-def _binary() -> str:
+def native_resolution():
     binary = find_codex()
-    if not binary:
+    if binary or agent_resolver.forced_bin(agents.CODEX) is not None:
+        return {"path": binary}
+    return agent_resolver.native(agents.CODEX)
+
+
+def native_codex() -> str | None:
+    result = native_resolution()
+    return None if result.get("problem") else result.get("path")
+
+
+def _native_exec():
+    result = native_resolution()
+    if not (binary := result.get("path")) or result.get("problem"):
         raise CodexError("codex not found")
-    return binary
+    env = dict(os.environ)
+    if result.get("childPath"):
+        env["PATH"] = result["childPath"]
+    return binary, env
 
 
 def set_thread_name(home: str, thread_id: str, name: str, timeout: float = TIMEOUT) -> None:
     """Codex's own rename (`thread/name/set`, as `/rename` in its TUI): its thread list and
     `codex resume <name>` show the new name. The rollout itself is not touched."""
     try:
-        request(_binary(), home, "thread/name/set", {"threadId": thread_id, "name": name}, timeout)
+        binary, env = _native_exec()
+        request(binary, home, "thread/name/set", {"threadId": thread_id, "name": name}, timeout, env=env)
     except (OSError, ValueError, EOFError, TimeoutError) as exc:
         raise CodexError(str(exc)[:200]) from exc
 
@@ -149,8 +173,9 @@ def delete_thread(home: str, thread_id: str, timeout: float = 60.0) -> None:
     """`codex delete --force <uuid>`: Codex removes the thread's rollouts and its own records.
     `--force` skips the terminal confirmation; it needs a UUID, and the caller passes a valid one."""
     try:
-        proc = run_group([_binary(), "delete", "--force", thread_id], timeout, home,
-                         env=dict(os.environ, CODEX_HOME=home))
+        binary, env = _native_exec()
+        proc = run_group([binary, "delete", "--force", thread_id], timeout, home,
+                         env=_profile_env(home, env))
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CodexError(str(exc)[:200]) from exc
     if proc.returncode != 0:

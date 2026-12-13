@@ -6,15 +6,15 @@ import * as childProcess from "child_process";
 import * as fsSync from "fs";
 import * as path from "path";
 import { Notice } from "obsidian";
-import { AGENT_VIEW_TYPE, SESSIONS_DIR } from "./constants";
-import { validId } from "./agent-registry";
+import { AGENT_VIEW_TYPE } from "./constants";
+import { agentHomeDir, agentProfileEnv } from "./agent-home";
+import { validId, validJobId } from "./agent-registry";
 import { ConfirmCloseModal } from "./guard";
 import { resumeIdentity } from "./bg-transcript";
 
-const JOB_ID = /^[0-9a-f]{8}$/;
 const GONE_WAIT_MS = 15000;             // `claude stop` returns before the job's process has gone
 const GONE_POLL_MS = 300;
-const ATTACH = /(?:^|\/)claude attach ([0-9a-f]{8})$/;
+const ATTACH = /(?:^|\/)claude attach (\S+)$/;
 const REFRESH_MS = 10000;               // as the activity poll; a close checks afresh anyway
 const STOP_TIMEOUT_MS = 30000;
 const BACKGROUND_SECTION = "session-atlas-background";
@@ -54,7 +54,7 @@ function liveJobs(files, tree) {
   const jobs = new Map();
   for (const data of files) {
     const job = data && typeof data.jobId === "string" ? data.jobId : "";
-    if (JOB_ID.test(job) && data.spare !== true && fileAlive(data, tree)) jobs.set(job, data);
+    if (validJobId("claude", job) && data.spare !== true && fileAlive(data, tree)) jobs.set(job, data);
   }
   return jobs;
 }
@@ -85,7 +85,8 @@ function tabJob(psText, files, root) {
 }
 
 /** Claude Code's process files (~/.claude/sessions/<pid>.json); unreadable ones are skipped. */
-function readSessionFiles(dir = SESSIONS_DIR) {
+function readSessionFiles(plugin, home = agentHomeDir(plugin, "claude")) {
+  const dir = path.join(home, "sessions");
   let names = [];
   try { names = fsSync.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)); } catch { return []; }
   const out = [];
@@ -93,6 +94,15 @@ function readSessionFiles(dir = SESSIONS_DIR) {
     try { out.push(JSON.parse(fsSync.readFileSync(path.join(dir, name), "utf8"))); } catch { /* being rewritten */ }
   }
   return out;
+}
+
+function tabJobs(plugin, text) {
+  const profiles = new Map();
+  return pty => {
+    const home = pty.agentHome || agentHomeDir(plugin, "claude");
+    if (!profiles.has(home)) profiles.set(home, readSessionFiles(plugin, home));
+    return tabJob(text, profiles.get(home), pty.pid);
+  };
 }
 
 function listTree() {
@@ -129,10 +139,10 @@ class BackgroundTabMethods {
     if (!running.length) return;
     const text = await listTree();
     if (!text) return;                       // ps failed: the marks stay as they were
-    const files = readSessionFiles();
+    const jobFor = tabJobs(this, text);
     for (const { leaf, view, pty } of running) {
       if (leaf.view === view && view.pty === pty && !pty.exited) {
-        view.setBackgroundJob(tabJob(text, files, pty.pid));
+        view.setBackgroundJob(jobFor(pty));
       }
     }
   }
@@ -158,10 +168,10 @@ class BackgroundTabMethods {
     }
     // No listing: the last mark stands, rather than a dialog saying the session ends with the tab.
     if (!text) return views.map((view) => (view && view.backgroundJob) || null);
-    const files = readSessionFiles();
+    const jobFor = tabJobs(this, text);
     return views.map((view) => {
       if (!view) return null;
-      const job = tabJob(text, files, view.pty.pid);
+      const job = jobFor(view.pty);
       if (typeof view.setBackgroundJob === "function") view.setBackgroundJob(job);
       return job;
     });
@@ -175,10 +185,10 @@ class BackgroundTabMethods {
   }
 
   /** A running job's process file with its process's start time, read afresh; null when it ended. */
-  async runningJob(job) {
-    if (!JOB_ID.test(job || "")) return null;
+  async runningJob(job, pty) {
+    if (!validJobId("claude", job || "")) return null;
     const tree = processTree(await this.processListing());
-    const data = liveJobs(readSessionFiles(), tree).get(job);
+    const data = liveJobs(readSessionFiles(this, pty?.agentHome), tree).get(job);
     return data ? Object.assign({}, data, { procStart: tree.starts.get(data.pid) }) : null;
   }
 
@@ -188,9 +198,9 @@ class BackgroundTabMethods {
       .map((leaf) => ({ leaf, view: leaf.view, pty: leaf.view.pty }));
     if (!tabs.length) return [];
     const text = await this.processListing();
-    const files = readSessionFiles();
+    const jobFor = tabJobs(this, text);
     return tabs.filter(({ leaf, view, pty }) => leaf.view === view && view.pty === pty && !pty.exited
-      && tabJob(text, files, pty.pid) === job).map(({ leaf }) => leaf);
+      && jobFor(pty) === job).map(({ leaf }) => leaf);
   }
 
   /**
@@ -233,7 +243,7 @@ class BackgroundTabMethods {
 
   /** The session id `claude --resume` takes for the job: its own, or its parent's (bg-transcript.js). */
   resumeIdentityOf(data) {
-    const id = resumeIdentity(data);
+    const id = resumeIdentity(data, path.join(agentHomeDir(this, "claude"), "projects"));
     return validId("claude", id || "") ? id : null;
   }
 
@@ -284,7 +294,7 @@ class BackgroundTabMethods {
 
   /** One action per job at a time, locked before any question: repeated clicks do nothing. */
   async withBackgroundJob(job, action) {
-    if (!JOB_ID.test(job || "")) return false;
+    if (!validJobId("claude", job || "")) return false;
     if (!this.busyJobs) this.busyJobs = new Set();
     if (this.busyJobs.has(job)) return false;
     this.busyJobs.add(job);
@@ -301,10 +311,10 @@ class BackgroundTabMethods {
   }
 
   /** `claude stop` and the wait for the job's process to go; a notice when it does not. */
-  async stopJob(job) {
-    const identity = await this.runningJob(job);
+  async stopJob(job, pty) {
+    const identity = await this.runningJob(job, pty);
     if (!identity) return true;
-    const result = await this.stopBackgroundJob(job);
+    const result = await this.stopBackgroundJob(job, pty);
     if (!result.ok && !(await this.waitJobGone(identity, 0))) {
       new Notice(this.t("close.background.stopFailed", { job, error: result.error || "?" }));
       return false;
@@ -327,15 +337,18 @@ class BackgroundTabMethods {
   }
 
   /** `claude stop <job>`: the job ends, its conversation is kept. {ok, error}. */
-  async stopBackgroundJob(job) {
-    if (!JOB_ID.test(job || "")) return { ok: false, error: "bad job id" };
+  async stopBackgroundJob(job, pty) {
+    if (!validJobId("claude", job || "")) return { ok: false, error: "bad job id" };
     let info;
     try {
       info = (await this.shellProbe()) || {};
     } catch (error) {
       return { ok: false, error: String((error && error.message) || error) };
     }
-    const env = Object.assign({}, process.env, info.PATH ? { PATH: info.PATH } : {});
+    const inherited = { ...process.env, ...info };
+    const env = { ...process.env, PATH: info.PATH || process.env.PATH,
+      ...(pty?.agentProfileEnv ?? agentProfileEnv(this, "claude", inherited)) };
+    if (pty?.agentProfileEnv && !Object.hasOwn(pty.agentProfileEnv, "CLAUDE_CONFIG_DIR")) delete env.CLAUDE_CONFIG_DIR;
     return new Promise((resolve) => {
       childProcess.execFile(info.claude || "claude", ["stop", job], { env, encoding: "utf8", timeout: STOP_TIMEOUT_MS },
         (error, stdout, stderr) => resolve(error

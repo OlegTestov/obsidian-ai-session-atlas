@@ -53,18 +53,9 @@ def _session_directory(sid):
 
 
 def _advertised(root, owner, sid, mailbox):
-    if not isinstance(owner, str) or not agent_mail.UUID_RE.fullmatch(owner):
-        return False
-    directory = Path(root) / agent_mail.TAB_DIR
-    try:
-        if not stat.S_ISDIR(directory.lstat().st_mode):
-            return False
-        snapshot = agent_mail._read_snapshot(directory / (owner + ".json"))
-    except (OSError, ValueError):
-        return False
-    return bool(snapshot and isinstance(snapshot[1], list) and any(
-        isinstance(tab, dict) and tab.get("agent") == agents.OPENCODE
-        and tab.get("id") == sid and tab.get("mailbox") == mailbox for tab in snapshot[1]))
+    # A previous binding can be the sole advertised claim after a session switches.
+    return isinstance(owner, str) and any(tab["mailbox"] == mailbox and tab["id"] == sid
+                                          for tab in agent_mail.open_tabs(root, owner))
 
 
 def _unread(root, mailbox, letter):

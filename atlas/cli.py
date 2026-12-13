@@ -5,7 +5,7 @@ import argparse
 import json
 import sys
 
-from . import actions, agents, classify, db, enrich, index, runner, search as search_mod, search_health
+from . import actions, classify, db, enrich, index, runner, search as search_mod, search_health
 
 SCHEMA_VERSION = 1
 
@@ -49,9 +49,7 @@ def cmd_index(conn, args) -> int:
 def cmd_rebuild(conn, args) -> int:
     """Rebuilds only derived data; manual edits in user_overrides stay."""
     kept = conn.execute("SELECT count(*) AS n FROM user_overrides").fetchone()["n"]
-    with index.writer_lock():
-        db.drop_derived(conn, keep_agent=agents.OPENCODE)
-    stats = index.index_all(conn, full=True)
+    stats = index.index_all(conn, full=True, rebuild=True)
     _emit(_envelope(conn, {"command": "rebuild", "stats": stats, "overrides_kept": kept}))
     return EXIT_OK
 
@@ -139,7 +137,7 @@ def cmd_status(conn, args) -> int:
 def cmd_resume(conn, args) -> int:
     """Prints the resume command. Runs nothing: the user decides."""
     _refresh(conn, args)
-    info = actions.actions_for(conn, args.session_id)
+    info = actions.actions_for(conn, args.session_id, allow_live_job=True)
     if not info.get("resume_command"):
         print(info.get("resume_error") or "the session's working folder does not exist", file=sys.stderr)
         return EXIT_NOT_FOUND

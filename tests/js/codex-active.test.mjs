@@ -7,10 +7,45 @@ import { loadPage, pageOrder, readScript } from "./helpers/page.mjs";
 
 const upTo = (name) => pageOrder().slice(0, pageOrder().indexOf(name) + 1);
 
+for (const [locale, text] of [
+  ["en", "Claude Code: could not refresh active sessions."],
+  ["ru", "Claude Code: не удалось обновить активные сессии."],
+]) test(`Active shows only the failed source's notice (${locale})`, async () => {
+  const page = loadPage(pageOrder().filter(file => file !== "init.js"));
+  page.I18N.setLang(locale);
+  let grid;
+  let sessions = [];
+  let health = { claude: false, codex: true };
+  page.api = async () => ({ sessions, poll_health: health });
+  page.document.createElement = () => ({ appendChild() {}, addEventListener() {} });
+  page.document.activeElement = null;
+  page.document.querySelector = selector => selector === "#active-grid" ? {
+    replaceChildren: (...nodes) => { grid = nodes; }, querySelectorAll: () => [],
+  }
+    : { replaceChildren() {}, append() {}, childNodes: [] };
+  const run = code => vm.runInContext(code, page);
+  run(`state.view = "active"; pageVisible = () => true;
+       updateHeaderLimits = syncWorkspaces = renderWorkspaceBar = refreshFilterButtons = mountCardPanels = () => {};
+       backgroundSection = closedSection = () => null;
+       section = () => ({ className: "section" });`);
+  await page.loadActive();
+  assert.deepEqual(grid.map(node => node.textContent), [text]);
+  health = { claude: true, codex: true };
+  await page.loadActive();
+  assert.deepEqual(grid.map(node => node.textContent), [page.i18n("active.noSessions")]);
+  sessions = [{ agent: "codex", session_id: "fixture", status: "idle" }];
+  await page.loadActive();
+  const notices = () => grid.filter(node => node.className?.includes("poll-unavailable")).map(node => node.textContent);
+  assert.deepEqual(notices(), []);
+  health = { claude: false, codex: true };
+  await page.loadActive();
+  assert.deepEqual(notices(), [text]);
+});
+
 describe("pending Codex cards", () => {
   const started = "2026-09-01T10:00:00+00:00";
   const pending = { agent: "codex", session_id: "pending-example", pending: true, pid: 101, ancestors: [7],
-    process_started_at: started, started_at: started, status: "idle", cwd: "/tmp/project with spaces" };
+    process_started_at: started, started_at: started, eligibility: { reply: true, terminal: true }, status: "idle", cwd: "/tmp/project with spaces" };
 
   for (const [locale, title, waiting, go, close, terminal] of [
     ["en", "New Codex session", "waiting for the first message", "Go", "Close", "Terminal"],
@@ -81,7 +116,7 @@ describe("pending Codex cards", () => {
   test("pending waits for its first message even if the tab screen has a prompt or queue", () => {
     const page = loadPage(upTo("agent-filter.js"));
     assert.equal(page.withTabScreen(pending, { state: "waiting", queued: ["x"] }), pending);
-    assert.equal(page.agentControls(pending).commands, false);
+    assert.equal(page.AtlasLogic.liveEligible(pending, "commands"), false);
   });
 });
 
@@ -89,9 +124,14 @@ describe("Codex cards", () => {
   const p = loadPage(upTo("agent-filter.js"));
 
   test("each agent gets its own slash commands; the plan dialog is Claude Code's only", () => {
-    assert.deepEqual({ ...p.agentControls({ agent: "codex" }) }, { commands: true, plan: false, agent: "codex" });
-    assert.deepEqual({ ...p.agentControls({ agent: "claude" }) }, { commands: true, plan: true, agent: "claude" });
-    assert.deepEqual({ ...p.agentControls({}) }, { commands: true, plan: true, agent: "claude" });  // older rows
+    for (const [agent, plan] of [["codex", false], ["claude", true]]) {
+      const session = { agent, eligibility: { commands: true, plan } };
+      assert.equal(p.AtlasLogic.capabilities(session).commands, "terminal");
+      assert.equal(p.AtlasLogic.liveEligible(session, "commands"), true);
+      assert.equal(p.AtlasLogic.liveEligible(session, "plan"), plan);
+      assert.equal(p.AtlasLogic.liveEligible({ ...session, stale: true }, "commands"), false);
+    }
+    assert.equal(p.AtlasLogic.liveEligible({}, "commands"), false);
   });
 
   test("the reply author is Codex", () => {
@@ -99,12 +139,12 @@ describe("Codex cards", () => {
     assert.equal(p.agentShort({ agent: "codex" }), "Codex");
   });
 
-  test("the card wires the controls through agentControls", () => {
-    const cards = readScript("active-cards.js");
+  test("the card wires the controls through card eligibility", () => {
+    const cards = readScript("active-reply.js");
     assert.match(cards, /enhanceComposer\(area, sid, submit, controls\)/);
     assert.match(cards, /controls\.commands && argChoices\(text, controls\.agent\)/);
     assert.match(cards, /argChooser\(area, submit, controls\.agent\)/);
-    assert.match(readScript("active-dialog.js"), /d\.kind === "plan" && agentControls\(s\)\.plan/);
+    assert.match(readScript("active-dialog.js"), /d\.kind === "plan" && AtlasLogic\.liveEligible\(s, "plan"\)/);
     assert.match(readScript("active-compose.js"), /if \(!hints\) return;/);
   });
 });
@@ -184,7 +224,7 @@ describe("Codex tab screen: waiting for you", () => {
     const page = loadPage();
     const run = (code) => vm.runInContext(code, page);
     run(`var sent = []; tellTabHost = (type, body) => sent.push([type, body.sessionId]);
-         activeRaw = [{ session_id: "c", agent: "codex", status: "busy", activity: "busy", pid: 9, ancestors: [7] },
+         activeRaw = [{ session_id: "c", agent: "codex", status: "busy", activity: "busy", pid: 9, ancestors: [7], eligibility: { answer: true } },
                       { session_id: "a", agent: "claude", status: "busy", activity: "busy", pid: 8, ancestors: [6] }];
          hostTabs = new Map([[7, "codex"], [6, "claude"]]);
          hostScreens = new Map([[7, { state: "busy", queued: [] }]]);
@@ -200,7 +240,7 @@ describe("Codex tab screen: waiting for you", () => {
     const page = loadPage();
     const run = (code) => vm.runInContext(code, page);
     run(`hostReady = true;
-         var waitingCodex = { session_id: "c", agent: "codex", status: "waiting", activity: "waiting", pid: 9 };`);
+         var waitingCodex = { session_id: "c", agent: "codex", status: "waiting", activity: "waiting", pid: 9, eligibility: { answer: true } };`);
     const shapes = {
       edit: { kind: "edit", title: "Would you like to make the following edits?", details: ["src/app.py (+2 -1)"],
               question: null, options: [{ n: 1, text: "Yes, proceed", detail: "", selected: true },
@@ -233,12 +273,76 @@ describe("Codex limits and cost texts", () => {
   test("strings in both languages", () => {
     for (const lang of ["en", "ru"]) {
       p.I18N.setLang(lang);
-      assert.equal(p.I18N.i18n("active.limitsCodex", { limits: "5h 98%" }), "Codex 5h 98%");
+      assert.equal(p.I18N.i18n("active.limitsAgent", { agent: "Codex", limits: "5h 98%" }), "Codex 5h 98%");
       assert.match(p.I18N.i18n("active.costCodex", { cost: "1.20" }), /Codex.*\$1\.20/);
       assert.match(p.I18N.i18n("active.costCodexNone"), /Codex/);
-      assert.match(p.I18N.i18n("active.limitsCodexLive", { limits: "z", time: "16:07" }), /Codex.*z.*\/status.*16:07/);
-      assert.match(p.I18N.i18n("active.limitsCodexRun", { limits: "z", time: "13:06" }), /Codex.*z.*13:06/);
+      assert.match(p.I18N.i18n("active.limitsNativeLive", { agent: "Codex", limits: "z", time: "16:07" }), /Codex.*z.*\/status.*16:07/);
+      assert.match(p.I18N.i18n("active.limitsNativeRun", { agent: "Codex", limits: "z", time: "13:06" }), /Codex.*z.*13:06/);
       assert.match(p.I18N.i18n("active.limitReached", { label: "5h", until: " x" }), /^5h 100%, \S+.* x$/);
     }
   });
+});
+
+
+test("a stale card ignores live screen overlays and old control callbacks", () => {
+  const page = loadPage();
+  const run = text => vm.runInContext(text, page);
+  run(`let old = { agent: "codex", session_id: "stale", status: "busy" };
+    activeRaw = [{ ...old, stale: true, eligibility: {} }];`);
+  assert.equal(run(`withTabScreen(activeRaw[0], {state:"waiting", queued:["new"]}) === activeRaw[0]`), true);
+  assert.equal(run("currentLiveControl(old)"), false);
+  assert.equal(run('AtlasLogic.liveEligible({ ...old, stale:true, eligibility:{stop:true} }, "stop")'), false);
+  assert.equal(run('AtlasLogic.liveEligible({ ...old, eligibility:{stop:false} }, "stop")'), false);
+  assert.equal(run("currentLiveControl({ ...old, session_id:'healthy' })"), true);
+});
+
+test("tellTabHost rejects stale targets even when called directly", () => {
+  const sent = [];
+  const page = loadPage(undefined, { setup(ctx) { ctx.parent = { postMessage: message => sent.push(message) }; } });
+  sent.length = 0;
+  const run = text => vm.runInContext(text, page);
+  run(`hostReady = true; activeRaw = [{ agent: "codex", session_id: "stale", stale: true }];`);
+  assert.equal(run(`tellTabHost("read-dialog", {sessionId: "stale"})`), false);
+  assert.deepEqual(sent, []);
+  run(`tellTabHost("read-dialog", {sessionId: "fresh"})`);
+  assert.equal(sent.at(-1)?.sessionId, "fresh");
+});
+
+test("stale cards disable Go and Close with a tab or a held process", () => {
+  const page = loadPage();
+  const run = text => vm.runInContext(text, page);
+  page.document.createElement = () => ({ addEventListener() {} });
+  for (const [pid, heldPid, expected] of [[7, null, [false, false]], [null, 7, [false, true]]]) {
+    const buttons = stale => Array.from(run(`tabButtons({ stale: ${stale} }, ${pid}, ${heldPid}, "Fixture")`),
+      button => button.disabled);
+    assert.deepEqual(buttons(false), expected);
+    assert.deepEqual(buttons(true), [true, true]);
+  }
+});
+
+test("a previously enabled composer leaves no pending send when its card becomes stale", () => {
+  const page = loadPage();
+  const run = text => vm.runInContext(text, page);
+  const elements = [];
+  page.document.createElement = tag => {
+    const element = { tag, dataset: {}, listeners: new Map(), classList: { add() {} },
+      setAttribute() {}, append() {}, appendChild() {}, addEventListener(type, fn) { this.listeners.set(type, fn); } };
+    elements.push(element);
+    return element;
+  };
+  run(`hostReady = true; svgIcon = () => ""; enhanceComposer = () => null;
+    argChooser = () => ({});
+    var drawn = { agent: "codex", session_id: "stale", pid: 13, status: "idle", eligibility: {reply:true} };
+    answerForm(drawn, 7);`);
+  const textarea = elements.find(el => el.tag === "textarea");
+  const send = elements.find(el => el.className === "icon send");
+  assert.equal(send.disabled, false);
+  textarea.value = "still in a draft";
+  run("activeRaw = [{ ...drawn, stale: true }];");
+  send.listeners.get("click")();
+  assert.equal(run("pendingSends.size"), 0);
+  assert.equal(run('drafts.has("stale")'), false);
+  run("activeRaw = [drawn]; setSendNote = () => {}; showConversationSend = () => {};");
+  send.listeners.get("click")();
+  assert.equal(run("pendingSends.size"), 1);
 });

@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from atlas import costs
+from atlas import agent_claude, costs
 from tests.conftest import rec, user_text
 
 
@@ -174,18 +174,18 @@ def test_replies_indexed_before_their_model_had_a_price_are_priced_later(atlas_e
     conn = db.connect()
     priced = costs.PRICES
     monkeypatch.setattr(costs, "PRICES", {k: v for k, v in priced.items() if k != "claude-sonnet-5-5"})
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
 
     def cost():
         return [r[0] for r in conn.execute("SELECT cost FROM activity WHERE kind='a' ORDER BY ts")]
 
     assert cost()[0] is None and cost()[1] is not None
     monkeypatch.setattr(costs, "PRICES", priced)              # the update that adds the price
-    first = index.index_all(conn, root=str(atlas_env["projects"]))
+    first = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert cost()[0] == pytest.approx(costs.message_cost("claude-sonnet-5-5", {
         "input_tokens": 100, "output_tokens": 10, "cache_read_input_tokens": 1000}))
     assert first["full"] == 1, "only the session with the newly priced model is read again"
-    again = index.index_all(conn, root=str(atlas_env["projects"]))
+    again = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert again["full"] == 0 and again["skipped"] == 2
     assert db.get_meta(conn, "needs_reindex") != "1", "no full rebuild of the catalog"
 
@@ -203,10 +203,10 @@ def test_a_session_whose_file_vanished_before_repricing_still_leaves_the_catalog
     conn = db.connect()
     priced = costs.PRICES
     monkeypatch.setattr(costs, "PRICES", {k: v for k, v in priced.items() if k != "claude-sonnet-5-5"})
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     os.remove(path)
     monkeypatch.setattr(costs, "PRICES", priced)
-    stats = index.index_all(conn, root=str(atlas_env["projects"]))
+    stats = index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert stats["removed"] == 1
     assert conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 0
 
@@ -216,10 +216,10 @@ def test_replies_an_older_process_stores_without_a_price_are_priced_by_the_next_
     from atlas import db, index
     _sonnet_session(write_session, "p", "2026-09-01T10:01:00.000Z")
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     conn.execute("UPDATE activity SET cost = NULL")     # as the old process stores a Sonnet 5.5 reply
     conn.commit()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert conn.execute("SELECT COUNT(*) FROM activity WHERE cost IS NULL AND model IS NOT NULL").fetchone()[0] == 0
 
 
@@ -230,15 +230,15 @@ def test_a_long_backlog_is_priced_a_batch_per_pass_newest_first(atlas_env, write
     conn = db.connect()
     priced = costs.PRICES
     monkeypatch.setattr(costs, "PRICES", {k: v for k, v in priced.items() if k != "claude-sonnet-5-5"})
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     monkeypatch.setattr(costs, "PRICES", priced)
-    monkeypatch.setattr(index, "REPRICE_BATCH", 2)
+    monkeypatch.setattr(agent_claude, "REPRICE_BATCH", 2)
 
     def unpriced_days():
         return sorted(r[0][:10] for r in conn.execute(
             "SELECT ts FROM activity WHERE cost IS NULL AND model IS NOT NULL"))
 
-    assert index.index_all(conn, root=str(atlas_env["projects"]))["full"] == 2
+    assert index.index_all(conn, roots={"claude": str(atlas_env["projects"])})["full"] == 2
     assert unpriced_days() == ["2026-09-01"], "the newest sessions first"
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert unpriced_days() == []

@@ -24,7 +24,7 @@ def home(tmp_path, monkeypatch):
 def _indexed(atlas_env, write_session, cwd):
     write_session("p", [user_text("работаю тут", cwd=cwd, ts="2026-09-27T10:00:00.000Z")])
     conn = db.connect()
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return conn
 
 
@@ -71,15 +71,15 @@ def test_a_folder_that_is_not_one_is_refused(atlas_env, write_session, home):
     (home / "Code" / "file.txt").write_text("x")
     for cwd in (str(home / "Code" / "file.txt"), str(home / "Code" / "gone"), "Code/alpha"):
         with pytest.raises(launch.LaunchError):
-            launch.new_session(conn, cwd, "привет")
+            launch.new_session(conn, cwd, "привет", agent="claude")
     with pytest.raises(launch.LaunchError):
-        launch.new_session(conn, str(home / "Code" / "alpha") + "/..", "привет")
+        launch.new_session(conn, str(home / "Code" / "alpha") + "/..", "привет", agent="claude")
 
 
 def test_command_quotes_prompt_and_path(atlas_env, write_session, home):
     alpha = str(home / "Code" / "alpha")
     conn = _indexed(atlas_env, write_session, alpha)
-    out = launch.new_session(conn, alpha, "почини 'кавычки'; rm -rf ~ && $(whoami)\nвторая строка")
+    out = launch.new_session(conn, alpha, "почини 'кавычки'; rm -rf ~ && $(whoami)\nвторая строка", agent="claude")
     words = shlex.split(out["command"].split(" && ", 1)[1])
     assert out["command"].startswith(f"cd {shlex.quote(alpha)} && ")
     assert words[:3] == ["claude", "--session-id", out["session_id"]]
@@ -91,7 +91,7 @@ def test_command_quotes_prompt_and_path(atlas_env, write_session, home):
 def test_prompt_that_looks_like_a_flag_stays_a_prompt(atlas_env, write_session, home):
     alpha = str(home / "Code" / "alpha")
     conn = _indexed(atlas_env, write_session, alpha)
-    words = shlex.split(launch.new_session(conn, alpha, "--dangerously-skip-permissions")["command"]
+    words = shlex.split(launch.new_session(conn, alpha, "--dangerously-skip-permissions", agent="claude")["command"]
                         .split(" && ", 1)[1])
     assert words[3] == " --dangerously-skip-permissions" and not words[3].startswith("-")
 
@@ -99,6 +99,18 @@ def test_prompt_that_looks_like_a_flag_stays_a_prompt(atlas_env, write_session, 
 def test_empty_prompt_starts_a_bare_session(atlas_env, write_session, home):
     alpha = str(home / "Code" / "alpha")
     conn = _indexed(atlas_env, write_session, alpha)
-    out = launch.new_session(conn, alpha, "   ")
+    out = launch.new_session(conn, alpha, "   ", agent="claude")
     assert shlex.split(out["command"].split(" && ", 1)[1]) == ["claude", "--session-id", out["session_id"]]
     assert out["title"] == "~/Code/alpha"
+
+
+def test_new_session_reports_control_characters_in_context(home):
+    cwd = home / "Code" / "alpha"
+    control = cwd / "folder\tname"
+    control.mkdir()
+    with pytest.raises(launch.LaunchError, match="folder name contains a control character"):
+        launch.new_session(None, str(control), "", "claude")
+    with pytest.raises(launch.LaunchError, match="prompt contains a control character"):
+        launch.new_session(None, str(cwd), "hello\x1b", "codex")
+    assert launch.new_session(None, str(cwd), "two\twords\nsecond line", "codex")["launch"]["prompt"] == (
+        "two\twords\nsecond line")

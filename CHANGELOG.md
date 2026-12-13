@@ -7,6 +7,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.24.0] - 2026-12-13
+
+### Added
+
+- Settings gives each agent a page with installation detection, launch arguments, a command preview, its data folder, and AI models.
+- Per-agent environment values use Obsidian secret storage by default. Optional integrations show the exact change and ask before editing agent files.
+
+### Changed
+
+- Atlas now requires Obsidian 1.14.0 or later.
+- Run the same Atlas version in every vault that uses it: vaults share the catalog server and its files.
+- Ribbon tooltips and command palette entries now use “New <Agent> session”. Command IDs and saved hotkeys still work.
+- Agent visibility applies to the ribbon, command palette, and catalog's + Session picker. History and resume stay available.
+- Handoff lineage appears after the new session writes its transcript. The catalog no longer shows a pending lineage row while it waits.
+- Session actions use the catalog's agent and reject a conflicting agent. Reload an older Atlas page to use live feeds, move, or delete for sessions still waiting to be indexed.
+
+### Fixed
+
+- OpenCode prints a resume command after a verified tab exits and indexes readable new sessions promptly.
+- Default arguments reject options or subcommands that would take over an Atlas-managed launch.
+
 ## [2.23.3] - 2026-12-11
 
 ### Fixed

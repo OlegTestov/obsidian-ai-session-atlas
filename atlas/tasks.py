@@ -12,7 +12,6 @@ import os
 
 from . import paths
 
-TASKS_DIR = os.path.join(paths.claude_dir(), "tasks")
 MAX_ITEMS = 30
 
 
@@ -23,7 +22,7 @@ def _number(path: str) -> int:
 
 def progress(session_id: str, root: str | None = None) -> dict | None:
     """{total, done, active: [in progress], items: [{subject, status}]} or None: no tasks."""
-    folder = os.path.join(root or TASKS_DIR, session_id)
+    folder = os.path.join(root or os.path.join(paths.claude_dir(), "tasks"), session_id)
     if not os.path.isdir(folder):
         return None
     items = []

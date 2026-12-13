@@ -13,7 +13,7 @@ import glob
 import json
 import os
 
-from . import agents, codex_feed
+from . import agents
 
 TOOL_MARK = b'"tool_use"'
 MAX_DIFF_LINES = 4000
@@ -109,14 +109,15 @@ def _scan(path: str) -> tuple[dict, str | None]:
     return files, cwd
 
 
-def session_files(path: str | None, *, agent: str | None = None) -> dict:
+def session_files(path: str | None, *, agent: str) -> dict:
     """{cwd, files: [...]}: changed files first, newest first; then read-only ones."""
-    agent = agents.transcript_agent(path) if agent is None else agent
-    agent = agents.require(agent, (agents.CLAUDE, agents.CODEX), "touched files")
+    lookup = agents.operation(agent, "touched_files")
+    return lookup(path) if path else {"cwd": None, "files": []}
+
+
+def claude_files(path) -> dict:
     if not path:
         return {"cwd": None, "files": []}
-    if agent == agents.CODEX:
-        return codex_feed.session_files(path)
     merged: dict[str, dict] = {}
     main, cwd = _scan(path)
     folder = os.path.join(path[:-len(".jsonl")], "subagents")

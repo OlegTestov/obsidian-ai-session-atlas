@@ -8,7 +8,7 @@ import urllib.request
 
 import pytest
 
-from atlas import db, index, messages, query, search
+from atlas import catchup, db, index, messages, query, search
 from tests.conftest import assistant_text, user_text
 
 
@@ -20,7 +20,7 @@ def _indexed(atlas_env, write_session, *sessions):
     for lines in sessions:
         write_session("p", lines)
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     return conn
 
 
@@ -228,14 +228,13 @@ def _list(base, **params):
 
 @pytest.fixture
 def fresh_catch_up(monkeypatch, atlas_env):
-    from atlas import db, index, server
     # The full pass a new database is due for is done here: these tests count the passes requests start.
     conn = db.connect()
-    index.ensure_indexed(conn, root=str(atlas_env["projects"]))
+    index.ensure_indexed(conn, roots={"claude": str(atlas_env["projects"])})
     conn.close()
-    monkeypatch.setattr(server, "_catchup_at", 0.0)
-    monkeypatch.setattr(server, "_catchup_proc", None)
-    return server
+    monkeypatch.setattr(catchup, "_catchup_at", 0.0)
+    monkeypatch.setattr(catchup, "_catchup_proc", None)
+    return catchup
 
 
 class _FakePass:
@@ -332,7 +331,7 @@ def test_relevance_prefers_title_then_words_side_by_side(atlas_env, write_sessio
     write_session("p", [user_text("Окно новостей: переделка"), user_text(noise * 20)],
                   session_id="titled")
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     order = [h["session_id"] for h in search.search(conn, "окно новостей", order="relevance")]
     assert order == ["titled", "together", "scattered"]
 
@@ -347,7 +346,7 @@ def test_path_substring_respects_the_automation_filter(atlas_env, write_session)
     write_session("p", [user_text("почини релиз"),
                         assistant_tool("Bash", {"command": "node deploy-release.mjs"})])
     conn = _conn(atlas_env)
-    index.index_all(conn, root=str(atlas_env["projects"]))
+    index.index_all(conn, roots={"claude": str(atlas_env["projects"])})
     assert len(search.search(conn, "release.mjs", scope="all")) == 1
     assert len(search.search(conn, "release.mjs", scope="all", include_automation=True)) == 2
 

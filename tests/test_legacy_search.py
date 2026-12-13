@@ -21,10 +21,11 @@ from tests.test_opencode_actions import FORK, TOKEN, native  # noqa: F401
 @pytest.fixture(params=["2.4.1", "2.4.2"])
 def legacy(request, tmp_path, atlas_env):
     package = tmp_path / "legacy"
-    shutil.copytree(Path(db.__file__).parent, package / "atlas", ignore=shutil.ignore_patterns("__pycache__"))
-    fixture = Path(__file__).parent / "fixtures" / "legacy-writers" / (request.param + ".zip")
-    with zipfile.ZipFile(fixture) as archive:
-        archive.extractall(package)
+    fixtures = Path(__file__).parent / "fixtures" / "legacy-writers"
+    # Keep historical writers paired with the config and path helpers they can call.
+    for fixture in ("catalog-2.23.3.zip", request.param + ".zip"):
+        with zipfile.ZipFile(fixtures / fixture) as archive:
+            archive.extractall(package)
 
     def run(*, rebuild=False, version=None):
         script = ("from atlas import db,index; c=db.connect(); "

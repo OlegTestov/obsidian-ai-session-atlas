@@ -72,15 +72,17 @@ function renderActive(skipKey, force) {
   document.querySelectorAll(".mode button").forEach(b =>
     b.setAttribute("aria-pressed", String(b.dataset.mode === activeMode)));
   const closed = () => [backgroundSection(), closedSection()].filter(Boolean);
+  const notices = () => failedActiveSources.map(kind => el("p", "empty poll-unavailable",
+    i18n("active.pollUnavailable", { agent: AtlasLogic.getAgent(kind).label })));
   // An empty grid is not the cards of the last signature: clearing a filter must draw them again.
   if (!board && (!activeSessions.length || !shown.length)) lastSignature = "";
   if (!board && !activeSessions.length) {
-    grid.replaceChildren(el("p", "empty", i18n("active.noSessions")), ...closed());
+    grid.replaceChildren(...(failedActiveSources.length ? notices() : [el("p", "empty", i18n("active.noSessions"))]), ...closed());
     mountCardPanels(grid);
     return;
   }
   if (!board && !shown.length) {
-    grid.replaceChildren(el("p", "empty", arranged.hiddenCount
+    grid.replaceChildren(...notices(), el("p", "empty", arranged.hiddenCount
       ? i18n("active.allHidden")
       : i18n("active.noMatches")), ...closed());
     mountCardPanels(grid);
@@ -89,11 +91,12 @@ function renderActive(skipKey, force) {
   const formControl = document.activeElement;
   const composer = formControl?.closest("#active-grid .answer");
   const loadingPicker = composer?.querySelector(".suggest[data-loading]")
-    && activeSessions.some(s => s.agent === "opencode" && s.session_id === formControl.dataset.id);
+    && activeSessions.some(s => AtlasLogic.capabilities(s).serviceControls && s.session_id === formControl.dataset.id);
   // OpenCode can resume the pending lookup on the new composer after the other cards update.
-  if (composing || (!loadingPicker && composer?.querySelector(".suggest:not(.hidden), .suggest[data-loading]"))) return;
+  const focusedStale = activeSessions.some(s => s.stale && s.session_id === formControl?.closest(".acard")?.dataset.id);
+  if (!focusedStale && (composing || (!loadingPicker && composer?.querySelector(".suggest:not(.hidden), .suggest[data-loading]")))) return;
   // Plan feedback is being typed: the field is not recreated, otherwise focus and caret are lost.
-  if (document.activeElement && document.activeElement.matches("#active-grid .planfb textarea")) return;
+  if (!focusedStale && document.activeElement?.matches("#active-grid .planfb textarea")) return;
   const focusedForm = formControl?.closest("#active-grid .oc-form");
   const formSelection = focusedForm && typeof formControl.selectionStart === "number"
     ? [formControl.selectionStart, formControl.selectionEnd, formControl.selectionDirection] : null;
@@ -101,7 +104,7 @@ function renderActive(skipKey, force) {
   const signature = JSON.stringify([board, board?.slots.map(item => workspaceSlotHold(item) || workspaceSlotOccupied(item)), shown, activeMode, layout, hostReady, shown.map(tabFor), [...hostTabs.keys()], [...hostInlineTabs], [...hostHeld.keys()], [...hostBackground],
     [...dialogs], [...dialogNotes], [...dialogAnswers.values()], [...stopNotes], [...commandOutputs], pinnedCards, hiddenCards,
     [...attachments].map(([k, v]) => [k, v.length]),
-    recentClosed, backgroundJobs, [...backgroundNotes], agentPick.active, closedOpen, [...closedNotes], [...planForms], [...freeModes],
+    failedActiveSources, recentClosed, backgroundJobs, [...backgroundNotes], agentPick.active, closedOpen, [...closedNotes], [...planForms], [...freeModes],
     [...planTexts].map(([k, v]) => [k, v.name, (v.text || "").length])]);
   if (!force && signature === lastSignature && Date.now() - lastRenderAt < RERENDER_EVERY_MS) return;
   lastSignature = signature;
@@ -112,7 +115,7 @@ function renderActive(skipKey, force) {
   // Order comes from arrangeSessions: pinned, then by start; freshness does not reorder.
   const decide = [], waitingYou = [], working = [], openCode = [];
   for (const s of shown) {
-    if (s.opencode_placeholder) { openCode.push(s); continue; }
+    if (s.service_placeholder) { openCode.push(s); continue; }
     const activity = sectionActivity(s);
     (activity === "waiting" ? decide : isWorking(activity) ? working : waitingYou).push(s);
   }
@@ -141,7 +144,7 @@ function renderActive(skipKey, force) {
   const pickerItem = viewPickerFocus?.matches(".card-view-menu") && formControl.dataset.view;
   // Keep the mounted body and its scroll position across header and status updates.
   const positions = new Map([...cardPanels].map(([sid, panel]) => [sid, panel.body.scrollTop]));
-  grid.replaceChildren(...sections.filter(Boolean), ...(board ? [] : closed()));
+  grid.replaceChildren(...notices(), ...sections.filter(Boolean), ...(board ? [] : closed()));
   // Keep the focused form and repaint its card and the rest of the grid.
   if (focusedForm) {
     const replacement = [...grid.querySelectorAll(".oc-form")].find(form =>

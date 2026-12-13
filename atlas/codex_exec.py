@@ -13,7 +13,7 @@ import json
 import os
 import tempfile
 
-from . import codex_app, config
+from . import agent_resolver, agents, codex_app, config
 from .messages import msg
 
 DEFAULT_MODEL = "default"          # Codex picks its own default model
@@ -47,8 +47,8 @@ TOO_LONG = ("context window", "context_length_exceeded", "maximum context length
 
 
 def model_for(artifact_kind: str) -> tuple[str, str]:
-    """`codex_model` in config.json: [model, effort]; an empty model means Codex's default."""
-    value = config.get("codex_model")
+    """A model and effort pair. An empty model means Codex's default."""
+    value = config.ai_settings(agents.CODEX)["model"]
     model, effort = DEFAULT_MODEL, DEFAULT_EFFORT.get(artifact_kind, "medium")
     if isinstance(value, (list, tuple)) and len(value) == 2:
         model = str(value[0] or "").strip() or DEFAULT_MODEL
@@ -91,8 +91,11 @@ def run(prompt: str, cwd: str, model: str, effort: str, timeout: int, schema: di
             schema_path = os.path.join(tmp, "schema.json")
             with open(schema_path, "w", encoding="utf-8") as fh:
                 json.dump(schema, fh)
+        env = None
+        if agent_resolver.configured(agents.CODEX, "home")[0]:
+            env = dict(os.environ, CODEX_HOME=agent_resolver.data_home(agents.CODEX, alternate=False))
         proc = codex_app.run_group(argv(binary, cwd, out, model, effort, schema_path), timeout, cwd,
-                                   input=prompt)
+                                   input=prompt, env=env)
         try:
             with open(out, encoding="utf-8") as fh:
                 text = fh.read().strip()

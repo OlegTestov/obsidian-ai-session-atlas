@@ -8,10 +8,10 @@ from collections import OrderedDict
 from threading import Lock
 from typing import NamedTuple
 
-from . import active, agents, codex_feed, codex_parse
+from . import agents, claude_tail, codex_feed, codex_parse
 
 BLOCK = 1024 * 1024
-MARKS = {agents.CODEX: (b'"user_message"', b'"UserMessage"'), agents.CLAUDE: (b'"user"',)}
+CODEX_MARKS = (b'"user_message"', b'"UserMessage"')
 _TOOL_RESULT = re.compile(
     rb'"message"\s*:\s*\{\s*(?:"role"\s*:\s*"user"\s*,\s*)?'
     rb'"content"\s*:\s*\[\s*\{\s*'
@@ -52,15 +52,27 @@ def last_prompt(fh, end: int, agent: str) -> int | None:
 
 def find_prompt(fh, end: int, agent: str) -> Prompt | None:
     """Locate a complete prompt and retain only the text and image count."""
-    if agent == agents.CODEX:
-        if (first := _codex_task_prompt(fh, end)) and (prompt := _read_prompt(fh, first, agent)):
-            return prompt
-        found = _last_record(fh, 0, end, MARKS[agent], codex_feed.prompt_record)
-        # The rollout can end at task_complete, past the last steer.
-        if found and (first := _codex_task_prompt(fh, found[0])) and (prompt := _read_prompt(fh, first, agent)):
-            return prompt
-    else:
-        found = _last_record(fh, 0, end, MARKS[agent], lambda rec: _prompt_record(rec, agent), skip=_tool_only)
+    return agents.operation(agent, "seek_prompt")(fh, end)
+
+
+def claude_prompt(fh, end):
+    found = _last_record(fh, 0, end, (b'"user"',), _claude_record, skip=_tool_only)
+    return Prompt(*found) if found else None
+
+
+def codex_prompt(fh, end):
+    if (first := _codex_task_prompt(fh, end)) and (prompt := _read_prompt(fh, first, codex_feed.prompt_record)):
+        return prompt
+    found = _codex_record_prompt(fh, end)
+    # The rollout can end at task_complete, past the last steer.
+    first = _codex_task_prompt(fh, found.start) if found else None
+    if first and (prompt := _read_prompt(fh, first, codex_feed.prompt_record)):
+        return prompt
+    return found
+
+
+def _codex_record_prompt(fh, end):
+    found = _last_record(fh, 0, end, CODEX_MARKS, codex_feed.prompt_record)
     return Prompt(*found) if found else None
 
 
@@ -100,7 +112,7 @@ def _first_codex_prompt(fh, start, end):
         raw = fh.readline(end - offset)
         if not raw.endswith(b"\n"):
             break
-        if any(mark in raw for mark in MARKS[agents.CODEX]):
+        if any(mark in raw for mark in CODEX_MARKS):
             try:
                 rec = json.loads(raw)
             except ValueError:
@@ -160,11 +172,8 @@ def _tool_only(raw: bytes) -> bool:
 
 
 def _join(fh, size, agent, first_window, max_window, with_events=False):
-    if with_events and agent == agents.CODEX:
-        found = _last_record(fh, 0, size, MARKS[agent], codex_feed.prompt_record)
-        prompt = Prompt(*found) if found else None
-    else:
-        prompt = find_prompt(fh, size, agent)
+    operation = "seek_event_prompt" if with_events and agents.supports(agent, "seek_event_prompt") else "seek_prompt"
+    prompt = agents.operation(agent, operation)(fh, size)
     if prompt is None:
         return None, 0, False
     tail_start = max(prompt.end, size - max_window)
@@ -177,7 +186,7 @@ def _join(fh, size, agent, first_window, max_window, with_events=False):
     return prompt, min(size, nearby), True
 
 
-def _read_prompt(fh, prompt, agent):
+def _read_prompt(fh, prompt, decode):
     length = prompt.end - prompt.start
     raw = os.pread(fh.fileno(), length, prompt.start)
     if len(raw) != length or not raw.endswith(b"\n"):
@@ -186,7 +195,7 @@ def _read_prompt(fh, prompt, agent):
         rec = json.loads(raw)
     except ValueError:
         return None
-    record = _prompt_record(rec, agent) if isinstance(rec, dict) else None
+    record = decode(rec) if isinstance(rec, dict) else None
     return prompt._replace(record=record) if record is not None else None
 
 
@@ -201,7 +210,7 @@ def flat_join(path, size, agent, first_window, max_window, *, with_record=True, 
         if valid:
             prompt, join, gap = cached_result
             if prompt is not None and prompt.record is None and with_record:
-                prompt = _read_prompt(fh, prompt, agent)
+                prompt = _read_prompt(fh, prompt, agents.operation(agent, "decode_prompt"))
                 if prompt is not None:
                     result = prompt, join, gap
             else:
@@ -278,10 +287,8 @@ def _matching_records(fh, begin, end, marks, matches, *, skip=None):
         stop = min(stop, start)
 
 
-def _prompt_record(rec: dict, agent: str) -> dict | None:
-    if agent == agents.CODEX:
-        return codex_feed.prompt_record(rec)
-    if rec.get("type") != "user" or not active.is_message(rec):
+def _claude_record(rec: dict) -> dict | None:
+    if rec.get("type") != "user" or not claude_tail.is_message(rec):
         return None
     content = rec["message"]["content"]
     if isinstance(content, list):

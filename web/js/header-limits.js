@@ -46,10 +46,10 @@ async function pollHeaderLimits() {
   }
 }
 
-function updateHeaderLimits({ limits, codex_limits }, seq) {
+function updateHeaderLimits(data, seq) {
   if (seq < appliedLimitsSequence) return;
   appliedLimitsSequence = seq;
-  headerLimitsData = { limits, codex_limits };
+  headerLimitsData = data;
   renderHeaderLimits(headerLimitsData);
 }
 
@@ -73,10 +73,15 @@ function headerLimitsModel(data, claudeInstalled) {
   const compact = [];
   const hints = [];
   let highest = null;
-  for (const [name, raw] of [["Claude", data.limits], ["Codex", data.codex_limits]]) {
+  const byKind = data.limits_by_agent || { claude: data.limits, codex: data.codex_limits };
+  for (const kind of AtlasLogic.AGENTS) {
+    const row = AtlasLogic.findAgent(kind);
+    const name = row.short;
+    const statusline = row.capabilities?.limitsStatusline;
+    const raw = byKind[kind];
     const limits = AtlasLogic.limitsText(raw, when);
     if (!limits) {
-      if (name === "Claude") {
+      if (statusline) {
         full.push({ text: i18n("active.limitsNone"), tone: "none" });
         if (claudeInstalled) hints.push(i18n("active.limitsSetup", {
           snippet: '"statusLine": {"type": "command", "command": "python3.11 ~/Code/session-atlas/tools/statusline.py"}',
@@ -91,7 +96,7 @@ function headerLimitsModel(data, claudeInstalled) {
         label, until: w.resets_at ? i18n("logic.limits.until", { when: when(w.resets_at) }) : "",
       }) : `${label} ${pct(w)}`;
     }).join(LIMITS_SEPARATOR) + (limits.age ? i18n("active.limitsAge", { age: limits.age }) : "");
-    full.push({ text: i18n(name === "Claude" ? "active.limitsClaude" : "active.limitsCodex", { limits: windows }), tone });
+    full.push({ text: i18n("active.limitsAgent", { agent: name, limits: windows }), tone });
     const peak = raw.windows.reduce((best, w) => w.used_percentage > best.used_percentage ? w : best);
     const summary = { text: `${name} ${pct(peak)}`, tone };
     compact.push(summary);
@@ -100,10 +105,10 @@ function headerLimitsModel(data, claudeInstalled) {
     }
     const details = limits.text.replace(/^[^:]*: /, "");
     const time = raw.captured_at ? stamp(raw.captured_at) : "?";
-    hints.push(name === "Claude"
+    hints.push(statusline
       ? i18n("active.limitsHint", { limits: details })
         + (limits.age && raw.captured_at ? i18n("active.limitsAsOf", { time }) : "")
-      : i18n(raw.source === "live" ? "active.limitsCodexLive" : "active.limitsCodexRun", { limits: details, time }));
+      : i18n(raw.source === "live" ? "active.limitsNativeLive" : "active.limitsNativeRun", { agent: name, limits: details, time }));
   }
   const label = full.map(part => part.text).join(LIMITS_SEPARATOR);
   return { variants: highest ? [full, compact, [highest]] : [full], label, title: [label, ...hints].join("\n") };

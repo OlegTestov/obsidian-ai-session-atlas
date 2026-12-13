@@ -12,7 +12,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import esbuild from "esbuild";
-import { SHELL_REGISTRY, shellRegistry } from "./tools/agent_registry.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -44,17 +43,17 @@ export function payload() {
   const files = {};
   for (const [folder, suffixes] of PAYLOAD) {
     for (const name of fs.readdirSync(path.join(ROOT, folder)).sort()) {
-      if (folder === "obsidian-plugin/scripts" && name === SHELL_REGISTRY) continue;
       if (!suffixes.some((s) => name.endsWith(s))) continue;
       const rel = path.posix.join(folder, name).replace(/^obsidian-plugin\//, "");
       files[rel] = fs.readFileSync(path.join(ROOT, folder, name), "utf8");
     }
   }
-  files["scripts/" + SHELL_REGISTRY] = shellRegistry();
   const renderer = terminalRenderer();
   files["web/js/card-terminal-renderer.js"] = renderer.js;
   files["web/js/card-terminal-renderer.css"] = renderer.css;
-  const sorted = Object.fromEntries(Object.keys(files).sort().map((k) => [k, files[k]]));
+  // Runtime extraction follows payload order. Install the mail registry before its standalone reader.
+  const sorted = { "atlas/agents.json": files["atlas/agents.json"],
+    ...Object.fromEntries(Object.keys(files).sort().map(k => [k, files[k]])) };
   const version = createHash("sha256").update(JSON.stringify(sorted)).digest("hex").slice(0, 16);
   return { version, files: sorted };
 }

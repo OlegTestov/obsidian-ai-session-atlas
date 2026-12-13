@@ -1,7 +1,7 @@
 // Agent filters, labels and badges for Search, Active and Statistics.
 // Classic script: shares one global scope with the other page files.
 /* exported agentFilter, agentQuery, agentFiltered, agentPassesView, resetAgents, closeAgentFilters -- used by other page scripts */
-/* exported agentBadge, agentIcon, agentLabel, agentName, agentShort, agentPick, agentControls, withTabScreen, setOpenCodeAvailable -- used by other page scripts */
+/* exported agentBadge, agentIcon, agentLabel, agentName, agentShort, agentPick, withTabScreen, setCatalogAvailability -- used by other page scripts */
 // The same dropdown as the Active filters (.ms), but all agents are ticked by default and one
 // always stays ticked. The pick is remembered per view in this browser: losing it is harmless.
 const AGENTS_KEY = "atlas.agents";
@@ -12,7 +12,8 @@ const agentPick = (() => {
   AGENT_VIEWS.forEach(v => { out[v] = AtlasLogic.savedAgentSelection(saved && saved[v]); });
   return out;
 })();
-let opencodeAvailable = window.ATLAS_OPENCODE_AVAILABLE === true;
+const catalogAvailability = { ...window.ATLAS_CATALOG_AVAILABILITY };
+const availabilityKey = kind => AtlasLogic.findAgent(kind)?.page?.availabilityKey;
 const agentUI = {};                  // view → {btn, pop, list, fill}
 
 function agentName(agent) {
@@ -49,20 +50,12 @@ function agentShort(s) {
   return AtlasLogic.findAgent(AtlasLogic.agentOf(s))?.short || i18n("agent.unknown");
 }
 
-// Each agent's own slash commands and argument pickers (the server lists them per agent); the
-// plan-mode dialog is Claude Code's only.
-function agentControls(s) {
-  const agent = AtlasLogic.agentOf(s);
-  const commands = AtlasLogic.requireAgent(agent, { claude: true, codex: true, opencode: false }, "card input");
-  return { commands: commands && !s.pending, plan: agent === "claude", agent };
-}
-
 // Codex writes no approval into its rollout, so the server sees a waiting Codex session as busy or
 // idle. The plugin reads the tab's screen: "waiting" there makes the card wait for you, like a
 // Claude dialog, and only then is the dialog read. Messages queued in the terminal UI are on its
 // screen only. The server's own row stays untouched. screen: {state, queued} from the plugin.
 function withTabScreen(s, screen) {
-  if (s.pending || AtlasLogic.agentOf(s) !== "codex" || !screen) return s;
+  if (s.pending || s.stale || !AtlasLogic.capabilities(s).screenStatus || !screen) return s;
   const extra = {};
   if (screen.state === "waiting") {
     Object.assign(extra, { status: "waiting", activity: "waiting",
@@ -81,24 +74,26 @@ function agentBadge(s) {
   return b;
 }
 
-function shownAgents(view) {
-  return AtlasLogic.AGENTS.filter(kind => kind !== "opencode" || opencodeAvailable);
+function shownAgents() {
+  return AtlasLogic.AGENTS.filter(kind => !availabilityKey(kind) || catalogAvailability[availabilityKey(kind)] === true);
 }
 
-function setOpenCodeAvailable(available) {
-  if (typeof available !== "boolean" || available === opencodeAvailable) return;
-  opencodeAvailable = available;
+function setCatalogAvailability(data) {
+  const values = AtlasLogic.AGENTS.map(availabilityKey)
+    .filter(key => key && typeof data[key] === "boolean" && data[key] !== catalogAvailability[key]);
+  if (!values.length) return;
+  for (const key of values) catalogAvailability[key] = data[key];
   for (const view of AGENT_VIEWS) refreshAgentButton(view);
 }
 
 function viewSelection(view) {
-  const visible = shownAgents(view);
+  const visible = shownAgents();
   const selected = visible.filter(kind => agentPick[view].includes(kind));
   return selected.length ? selected : visible;
 }
 
 function agentFiltered(view) {
-  return shownAgents(view).length > viewSelection(view).length;
+  return shownAgents().length > viewSelection(view).length;
 }
 
 /** Omit the parameter when every visible agent is selected. */
@@ -114,9 +109,9 @@ function setAgents(view, list) {
   agentPick[view] = AtlasLogic.agentSelection(list);
   store(AGENTS_KEY, Object.fromEntries(AGENT_VIEWS.map(v => {
     const selected = viewSelection(v);
-    const originalPair = AtlasLogic.AGENTS.length === 3 && selected.join(",") === "claude,codex"
-      && !shownAgents(v).includes("opencode");
-    return [v, originalPair || selected.length === 1 ? selected : AtlasLogic.storedAgentSelection(agentPick[v])];
+    const originalSet = selected.length === AtlasLogic.legacyFilterAgents.length &&
+      selected.length === shownAgents().length && selected.every(kind => AtlasLogic.legacyFilterAgents.includes(kind));
+    return [v, originalSet || selected.length === 1 ? selected : AtlasLogic.storedAgentSelection(agentPick[v])];
   })));
   refreshAgentButton(view);
 }
@@ -144,7 +139,7 @@ function agentFilter(view, onChange, opts) {
   const fill = () => {
     const n = counts ? counts() : null;
     const selected = viewSelection(view);
-    list.replaceChildren(...shownAgents(view).map(a => {
+    list.replaceChildren(...shownAgents().map(a => {
       const label = el("label");
       const box = el("input");
       box.type = "checkbox";

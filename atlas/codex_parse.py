@@ -354,11 +354,11 @@ def parse_file(path: str, session_id: str | None = None, title: str | None = Non
 
 
 def parse_group(path: str, rollouts: list[str], *, title=None, continued_from=None,
-                copied_until=None, turns=None) -> SessionFacts:
+                copied_until=None, turns=None, home=None) -> SessionFacts:
     """Read every physical rollout of an indexed thread into a single set of facts."""
-    from . import codex_rollouts, index
+    from . import codex_rollouts
 
-    home = index.codex_home()
+    home = home or codex_rollouts.codex_home()
     paths = {*rollouts, path}
     copies = codex_rollouts.preferred_copies(paths, home)
     files = sorted(copies.values() or [path], key=lambda p: (os.path.basename(p), p))

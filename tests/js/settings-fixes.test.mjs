@@ -1,8 +1,10 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { context, controls, definitionFor, settled, notices, Element, translate } from "./helpers/settings.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { context, controls, definitionFor, flat, settled, notices, Element, translate } from "./helpers/settings.mjs";
 
-const field = (tab, key) => controls(definitionFor(tab, key));
+const field = (tab, key, kind) => controls(definitionFor(tab, key, kind));
 const edit = async (control, value) => {
   control.focus?.();
   await control.type(value);
@@ -10,11 +12,11 @@ const edit = async (control, value) => {
 
 it("C1 closes with the focused edit saved exactly once", async () => {
   const { tab, plugin, saved, effects } = context();
-  const args = field(tab, "settings.args.claude");
+  const args = field(tab, "agentSettings.args", "claude");
   await edit(args, "--chrome");
   assert.deepEqual(saved, []);
   await tab.hide?.();
-  assert.equal(plugin.settings.agentArgs.claude, "--chrome");
+  assert.equal(plugin.settings.agentSettings.claude.args, "--chrome");
   await args.blur();
   assert.equal(saved.length, 1);
   assert.deepEqual(effects, ["args"]);
@@ -22,10 +24,10 @@ it("C1 closes with the focused edit saved exactly once", async () => {
 
 it("C2 flushes the focused edit before rendering new settings", async () => {
   const { tab, plugin, saved } = context();
-  const args = field(tab, "settings.args.claude");
+  const args = field(tab, "agentSettings.args", "claude");
   await edit(args, "--chrome");
   const rendered = [];
-  tab.update = () => rendered.push([plugin.settings.agentArgs.claude, saved.length]);
+  tab.update = () => rendered.push([plugin.settings.agentSettings.claude.args, saved.length]);
   await tab.refresh();
   assert.deepEqual(rendered, [["--chrome", 1]]);
 });
@@ -34,7 +36,7 @@ it("C2 waits for a blur already saving and the Codex folder can refresh after sa
   const { tab, plugin, effects } = context();
   let release;
   plugin.saveData = () => new Promise(resolve => { release = resolve; });
-  const folder = field(tab, "codexHook.home");
+  const folder = field(tab, "agentSettings.home", "codex");
   await edit(folder, "/tmp/codex");
   const blur = folder.blur();
   const refresh = tab.refresh();
@@ -43,7 +45,7 @@ it("C2 waits for a blur already saving and the Codex folder can refresh after sa
   release();
   await Promise.all([blur, refresh]);
   assert.ok(effects.includes("refresh"));
-  assert.equal(plugin.settings.codexHome, "/tmp/codex");
+  assert.equal(plugin.settings.agentSettings.codex.home, "/tmp/codex");
 });
 
 it("C3 preserves failed input, reports the error and retries on the next blur", async () => {
@@ -56,7 +58,7 @@ it("C3 preserves failed input, reports the error and retries on the next blur", 
     if (attempts === 1) return Promise.reject(new Error("disk unavailable"));
     return save(data);
   };
-  const args = field(tab, "Extra Claude Code launch arguments");
+  const args = field(tab, "Default arguments", "claude");
   await args.type("--chrome");
   await args.blur();
   assert.equal(notices.at(-1), "Could not save: disk unavailable");
@@ -65,7 +67,7 @@ it("C3 preserves failed input, reports the error and retries on the next blur", 
   await args.blur();
   await args.blur();
   assert.equal(attempts, 2);
-  assert.equal(saved[0].agentArgs.claude, "--chrome");
+  assert.equal(saved[0].agentSettings.claude.args, "--chrome");
 });
 
 async function renderStatus(tab, view) {
@@ -102,12 +104,12 @@ it("C4 and R5 keep the short failure reason and restart in the unavailable Catal
 });
 
 it("C4 says when a different Claude Code status line is installed", () => {
-  const { tab, plugin } = context();
-  plugin.statusLineState = () => ({ state: "foreign" });
+  const { tab, plugin, claude } = context();
+  fs.writeFileSync(path.join(claude,"settings.json"),JSON.stringify({statusLine:{type:"command",command:"/bin/foreign"}}));
   plugin.t = (key, vars) => translate("en", key, vars);
-  const limits = field(tab, "Show Claude Code usage limits in the header");
-  assert.equal(limits.desc, "Claude Code already has another status line.");
-  assert.equal(limits.disabled, true);
+  const limits = definitionFor(tab, fs.realpathSync(path.join(claude,"settings.json")), "claude");
+  assert.match(limits.desc, /managed outside Atlas\.$/);
+  assert.equal(definitionFor(tab, "Install", "claude").disabled, true);
 });
 
 it("C5 polls at 30 seconds when idle and 1.5 seconds while indexing", async () => {
@@ -142,37 +144,37 @@ it("C6 displays server auto values without writing them or saving the same selec
   assert.deepEqual(effects, [{ ai_agent: "codex" }]);
 });
 
-it("R3 shows canonical saved text, and restores invalid model efforts and paths with notices", async () => {
+it("R3 shows canonical saved text, and restores invalid model efforts and paths with inline errors", async () => {
   const { tab, plugin, saved, config, effects } = context();
   plugin.t = (key, vars) => translate("en", key, vars);
-  const model = field(tab, "Claude Code — topics and categories");
+  const model = field(tab, "Topics and categories", "claude");
   await model.type("  opus   HIGH  ");
   await model.blur();
   assert.equal(model.value(), "");
-  assert.equal(notices.at(-1), "Reasoning effort: low, medium, high, xhigh, max.");
+  assert.equal(model.error, "Reasoning effort: low, medium, high, xhigh, max.");
   assert.deepEqual(effects, []);
   await model.type("  opus   high  ");
   await model.blur();
-  assert.deepEqual(config.models.classification, ["opus", "high"]);
+  assert.deepEqual(config.agents.claude.ai.classification, ["opus", "high"]);
   assert.equal(model.value(), "opus high");
   await model.type("sonnet");
   await model.blur();
-  assert.deepEqual(config.models.classification, ["sonnet", "low"]);
+  assert.deepEqual(config.agents.claude.ai.classification, ["sonnet", "low"]);
   assert.equal(model.value(), "sonnet low");
   await model.type("sonnet turbo");
   await model.blur();
   assert.equal(model.value(), "sonnet low");
   assert.equal(effects.length, 2);
 
-  const folder = field(tab, "Codex folder");
+  const folder = field(tab, "Data folder", "codex");
   await folder.type("  /tmp/codex  ");
   await folder.blur();
   assert.equal(folder.value(), "/tmp/codex");
-  assert.equal(saved[0].codexHome, "/tmp/codex");
+  assert.equal(saved[0].agentSettings.codex.home, "/tmp/codex");
   await folder.type("relative");
   await folder.blur();
   assert.equal(folder.value(), "/tmp/codex");
-  assert.equal(notices.at(-1), "Enter an absolute path or a path starting with ~/.");
+  assert.equal(folder.error, "Enter an absolute path or a path starting with ~/.");
   assert.equal(saved.length, 1);
 });
 
@@ -194,10 +196,34 @@ it("R1 shows the current automatic-classification state, with a fallback when un
   }
 });
 
+it("a later status poll clears the classification note when that state is absent", async () => {
+  const {tab,plugin}=context();
+  const ticks=[];
+  const view={setTimeout(fn){ticks.push(fn);},clearTimeout(){}};
+  let info={sessions:3,indexing:false,auto_classify:{enabled:true}};
+  plugin.atlasRequest=async()=>({status:200,data:info});
+  const defs=flat(tab.getSettingDefinitions());
+  const cleanup=defs.find(def=>def.name==="setup.index").render({settingEl:new Element(view)});
+  const note=controls(defs.find(def=>def.name==="ai.classification"));
+  try {
+    await settled();
+    assert.equal(note.desc,"ai.classification.on");
+    info={sessions:3,indexing:false};
+    await ticks[0]();
+    assert.equal(note.desc,"ai.classification.desc");
+  } finally {
+    note.cleanup();
+    cleanup();
+  }
+});
+
 it("R4 keeps the Codex approval instruction visible while enabled", () => {
-  const { tab, plugin } = context();
-  plugin.codexHookState = () => ({ state: "ours" });
-  assert.equal(field(tab, "codexHook").desc, "codexHook.approve");
+  const { tab, codex } = context();
+  const file=path.join(codex,"hooks.json");
+  fs.writeFileSync(file,JSON.stringify({hooks:{PermissionRequest:[{hooks:[
+    {type:"command",command:"python /tmp/session-atlas/atlas/codex_hook.py /tmp/session-atlas"},
+  ]}]}}));
+  assert.equal(definitionFor(tab, fs.realpathSync(file), "codex").desc, "codexHook.approve");
 });
 
 it("R5 distinguishes a ready and empty catalog from indexing", async () => {
@@ -212,7 +238,8 @@ it("R5 distinguishes a ready and empty catalog from indexing", async () => {
 it("R6 exposes Agent Mail and Codex search aliases", () => {
   const { tab } = context();
   assert.deepEqual(definitionFor(tab, "mail.wake").aliases, ["почта", "почта между агентами", "Agent Mail", "mail"]);
-  for (const key of ["codexHook.home", "ai.codexModel"]) assert.deepEqual(definitionFor(tab, key).aliases, ["Codex"]);
+  assert.ok(definitionFor(tab, "agentSettings.home", "codex").aliases.includes("Codex"));
+  assert.ok(definitionFor(tab, "codexHook").aliases.includes("hooks"));
 });
 
 it("R10 localizes only absent categories and preserves all untouched values", async () => {

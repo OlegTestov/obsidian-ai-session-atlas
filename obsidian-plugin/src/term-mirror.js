@@ -2,9 +2,7 @@
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { HOST_SOURCE, VIEW_TYPE } from "./constants";
 import { MirrorSession } from "./mirror-session";
-import { readOpenCodeTab } from "./opencode-tab";
-
-const MAX_INPUT_ROUTE_AGE_MS = 2000;
+import { getAgentAdapter } from "./agent-registry";
 
 function snapshotOf(term) {
   const serializer = new SerializeAddon();
@@ -17,21 +15,9 @@ function snapshotOf(term) {
   } finally { serializer.dispose(); }
 }
 
-async function openCodeTerminalTarget(plugin, data) {
-  if (!Number.isInteger(data.ptyPid) || data.ptyPid <= 1 || data.ptyPid !== data.claudePid) return {};
-  const tab = (await plugin.terminalTabs()).find(entry => entry.pid === data.ptyPid);
-  const view = tab?.leaf.view;
-  return matchesOpenCodeRoute(plugin.dataDir(), view, data.sessionId) ? { tab } : {};
-}
-
-function matchesOpenCodeRoute(dataDir, view, sessionId, maxAge) {
-  if (view?.state?.kind !== "opencode" || !view.pty?.openCodeAttempt) return false;
-  const route = readOpenCodeTab(dataDir, view.state.instance, maxAge);
-  return !!route?.verified && route.attempt === view.pty.openCodeAttempt && route.current === sessionId;
-}
-
 function terminalTarget(plugin, data) {
-  return data.agent === "opencode" ? openCodeTerminalTarget(plugin, data) : plugin.checkTarget(data, true);
+  const target = getAgentAdapter(data.agent)?.mirrorTarget;
+  return target ? target(plugin, data) : plugin.checkTarget(data, true);
 }
 
 function openTerminalMirror(plugin, event, data) {
@@ -52,10 +38,9 @@ function openTerminalMirror(plugin, event, data) {
 
     const channel = new MessageChannel();
     const port = channel.port1;
-    const dataDir = data.agent === "opencode" ? plugin.dataDir() : null;
-    const bound = dataDir
-      ? input => view.pty === pty && !pty.exited
-        && matchesOpenCodeRoute(dataDir, view, data.sessionId, input ? MAX_INPUT_ROUTE_AGE_MS : undefined)
+    const verifyBinding = getAgentAdapter(data.agent)?.mirrorBound;
+    const bound = verifyBinding
+      ? input => view.pty === pty && !pty.exited && verifyBinding(plugin, view, data.sessionId, input)
       : null;
     let routeTimer;
     const session = new MirrorSession({

@@ -8,12 +8,12 @@ import sys
 from collections import defaultdict
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
-from . import agents, config, db
+from . import agent_resolver, agents, catalog, config, db, search_rows
+from .catalog_contract import CatalogPolicy, Discovery, SourceContext, SourceFacts, SourceRef, missing_root_is_empty
 
 DATABASE = "opencode.db"
-STATE = "opencode_state"
-FINGERPRINT = "opencode_fingerprint"
 VERSION = 7
 SESSION = ("id", "title", "directory", "version", "parent_id", "fork_session_id", "fork_boundary",
            "time_created", "time_updated", "time_archived")
@@ -21,16 +21,17 @@ MESSAGE = ("id", "session_id", "type", "seq", "time_created", "time_updated", "d
 
 
 def data_home() -> Path:
-    override = os.environ.get("ATLAS_OPENCODE_HOME") or config.get("opencode_home")
-    if isinstance(override, str) and override.strip():
-        return Path(override.strip()).expanduser().absolute()
-    xdg = os.environ.get("XDG_DATA_HOME")
-    return (Path(xdg).expanduser() if xdg else Path.home() / ".local/share").absolute() / "opencode"
+    return Path(agent_resolver.data_home(agents.OPENCODE)).absolute()
 
 
-def discover(root: str, codex_root: str) -> agents.Discovery:
-    # One source per database at discovery, expanded to one locator per root in its snapshot.
-    return "complete", [agents.SourceRef(agents.OPENCODE, str(data_home() / DATABASE))]
+source_root = data_home
+
+
+class Snapshot(NamedTuple):
+    fingerprint: list
+    stat: os.stat_result
+    rows: int
+    changed: list
 
 
 @contextmanager
@@ -107,10 +108,10 @@ def _signature(path_stat, group, fork_source_title):
 
 
 def _session_ref(path, sid):
-    return agents.SourceRef(agents.OPENCODE, f"{path.as_uri()}#{sid}")
+    return SourceRef(agents.OPENCODE, f"{path.as_uri()}#{sid}")
 
 
-def read(ref: agents.SourceRef, *, conn, row, subagents=(), fork_source_title=None) -> agents.SourceFacts:
+def read(ref: SourceRef, *, conn, row, subagents=(), fork_source_title=None) -> SourceFacts:
     from . import opencode_parse
 
     def project(session, source_title=None):
@@ -122,7 +123,7 @@ def read(ref: agents.SourceRef, *, conn, row, subagents=(), fork_source_title=No
 
     facts = project(row, fork_source_title)
     facts.source_path = ref.locator
-    return agents.SourceFacts(facts, [project(child) for child in subagents])
+    return SourceFacts(facts, [project(child) for child in subagents])
 
 
 
@@ -142,75 +143,105 @@ def artifact_facts(locator, sid):
 
 
 def _changed_sources(source, rows, path, st, known, previous, full):
-    from .index import _changed
-
-    present, changed = set(), []
+    refs, changed = [], []
     roots = {row["id"]: row for row in rows}
     for sid, group in _groups(rows).items():
         if not agents.valid_id(agents.OPENCODE, sid):
             raise ValueError("Unexpected OpenCode session ID")
         ref = _session_ref(path, sid)
-        present.add(ref.locator)
+        refs.append(ref)
         row = roots[sid]
         original = roots.get(row["fork_session_id"])
         source_title = original["title"] if original else None
         sig = _signature(st, group, source_title)
-        if full or ref.locator not in previous or _changed(known.get(ref.locator), sig):
+        if full or ref.locator not in previous or known.get(ref.locator) != sig:
             children = [row for row in group if row["id"] != sid]
             snapshot = read(ref, conn=source, row=row, subagents=children, fork_source_title=source_title)
             changed.append((ref, sig, snapshot, row["time_archived"]))
-    return present, changed
+    return refs, changed
 
 
-def _index_refs(conn, refs, _home, known, present, stats, full, _paced, _protected):
-    from . import store
+def _legacy_state(conn):
+    return json.dumps([db.get_meta(conn, "opencode_state"), db.get_meta(conn, "opencode_fingerprint")])
 
-    previous = {r[0] for r in conn.execute("SELECT source_path FROM sessions WHERE agent=?", (agents.OPENCODE,))}
+
+def discover(context: SourceContext) -> Discovery:
+    full, previous, known = context.full, context.previous, context.signatures or {}
+    saved_state, saved_cache = json.loads(context.state or "[null,null]")
+    path = Path(context.root) / DATABASE
+    cache = ""
     try:
-        path = Path(refs[0].locator).resolve(strict=True)
+        try:
+            path = path.resolve(strict=True)
+        except FileNotFoundError:
+            missing = json.dumps(["missing", ""])
+            if missing_root_is_empty(context):
+                # Legacy catalogs still record which database the existing rows came from.
+                prefix = path.resolve().as_uri() + "#"
+                if context.previous_root is not None or any(p.startswith(prefix) for p in previous):
+                    return Discovery("complete", [], state=missing)
+            return Discovery("unavailable", [], state=missing)
         st = path.stat()
         fingerprint = _fingerprint(path, st)
         cache = json.dumps([fingerprint, sorted(previous)])
-        if not full and previous <= known.keys() and db.get_meta(conn, FINGERPRINT) == cache:
-            stats["seen"] += len(previous)
-            stats["skipped"] += len(previous)
-            present.update(previous)
-            return
+        if not full and previous <= known.keys() and saved_cache == cache:
+            if saved_state != "v2":
+                return Discovery("unavailable", [])
+            return Discovery("complete", [SourceRef(agents.OPENCODE, p) for p in sorted(previous)])
         with open_readonly(path) as source:
             state = schema_state(source)
             if state == "v2":
                 rows = _sessions(source)
-                found, changed = _changed_sources(source, rows, path, st, known, previous, full)
+                refs, changed = _changed_sources(source, rows, path, st, known, previous, full)
+        if state == "v2":
+            return Discovery("complete", refs, Snapshot(fingerprint, st, len(rows), changed))
     except FileNotFoundError:
         state = "missing"
     except (OSError, sqlite3.Error, ValueError, OverflowError) as exc:
-        # Exception details from damaged rows/JSON may contain source text.
+        # Damaged rows and JSON can put source text in exception details.
         print(f"atlas index: OpenCode read failed ({type(exc).__name__})", file=sys.stderr)
-        stats["errors"] += 1
         state = "unavailable"
-    if state != "v2":
-        present.update(previous)
-        db.set_meta(conn, STATE, state)
-        db.set_meta(conn, FINGERPRINT, cache if state in {"v1", "unsupported"} else "")
-        return
+    saved = json.dumps([state, cache if state in {"v1", "unsupported"} else ""])
+    return Discovery("partial" if state == "unavailable" else "unavailable", [], state=saved)
 
-    # The source read transaction has ended. Apply the whole successful snapshot with the purge
-    # in index_all's final Atlas transaction, so its watermark can't run ahead of the catalog.
-    for ref, sig, (facts, children), archived in changed:
-        store.store_snapshot(conn, ref.locator, st, sig, facts, children)
+
+def index(conn, discovery, _context, run):
+    from . import store
+
+    found = {ref.locator for ref in discovery.refs}
+    stats = run.stats
+    snapshot = discovery.payload
+    if snapshot is None:
+        stats["seen"] += len(found)
+        stats["skipped"] += len(found)
+        run.present.update(found)
+        return
+    indexed = 0
+    for ref, sig, (facts, children), archived in snapshot.changed:
+        if store.store_snapshot(
+                conn, ref.locator, snapshot.stat, sig, facts, children) is None:
+            found.discard(ref.locator)
+            continue
+        indexed += 1
         answer = facts.last_completed_answer
         conn.execute("INSERT OR REPLACE INTO opencode_details VALUES (?,?,?)",
                      (facts.session_id, bool(archived), " ".join(answer.split())[:600]))
         conn.execute("INSERT OR REPLACE INTO opencode_answer_times VALUES (?,?)",
                      (facts.session_id, facts.last_completed_answer_at))
-    stats["indexed"] += len(changed)
-    stats["full"] += len(changed)
+    stats["indexed"] += indexed
+    stats["full"] += indexed
     stats["seen"] += len(found)
-    stats["skipped"] += len(found) - len(changed)
-    stats["subagent_files"] += len(rows) - len(found)
-    present.update(found)
-    db.set_meta(conn, STATE, state)
-    db.set_meta(conn, FINGERPRINT, json.dumps([fingerprint, sorted(found)]))
+    stats["skipped"] += len(found) - indexed
+    stats["subagent_files"] += snapshot.rows - len(found)
+    run.present.update(found)
+    cache = json.dumps([snapshot.fingerprint, sorted(found)]) if indexed == len(snapshot.changed) else ""
+    run.state[agents.OPENCODE] = json.dumps(["v2", cache])
+
+
+def after_pass(conn, _ctx, _run):
+    # Older indexers can delete the catalog row without knowing about its answer timestamp.
+    conn.execute("DELETE FROM opencode_answer_times WHERE NOT EXISTS ("
+                 "SELECT 1 FROM sessions WHERE sessions.session_id=opencode_answer_times.session_id)")
 
 
 def session_metadata(sid):
@@ -234,5 +265,81 @@ def status(conn):
     from .opencode_service import binary
 
     rows = conn.execute("SELECT 1 FROM sessions WHERE agent=? LIMIT 1", (agents.OPENCODE,)).fetchone()
-    state = db.get_meta(conn, STATE) or "missing"
+    state = json.loads(catalog.adapter_state(conn, agents.OPENCODE, _legacy_state))[0] or "missing"
     return {"state": state, "available": bool(binary() or rows)}
+
+
+def local_state(conn, sid):
+    detail = conn.execute("SELECT last_answer FROM opencode_details WHERE session_id=?", (sid,)).fetchone()
+    files = conn.execute("SELECT COUNT(*) FROM session_files WHERE session_id=?", (sid,)).fetchone()[0]
+    answer = detail["last_answer"] if detail else ""
+    return {"last_answer": " ".join(answer.split())[:600], "branch": None, "files": files}
+
+
+def load_prompts(conn, sid, limit):
+    mapped = not search_rows.pending(conn)
+    source = "fts_rows r JOIN fts ON fts.rowid=r.row_id AND r.index_name='fts'" if mapped else "fts"
+    table = "r" if mapped else "fts"
+    rows = conn.execute(
+        f"SELECT fts.user_text FROM {source} WHERE {table}.session_id=? AND {table}.turn>0 ORDER BY {table}.turn",
+        (sid,))
+    return [row["user_text"] for row in rows if row["user_text"]][:limit]
+
+
+N = agents.Native
+def launch_argv(intent, executable, defaults):
+    session = ["--session", intent.sessionId] if intent.sessionId else []
+    prompt = ["--prompt", intent.prompt] if intent.prompt else []
+    return [executable, intent.cwd, *session, *defaults, *prompt]
+
+
+def settings_service(home, executable):
+    from . import opencode_service as service
+
+    found = service.discover(require_binary=False)
+    if found.registration:
+        client = service.Client(found)
+        expected = Path(home) / DATABASE
+        actual = client.database_path(expected)
+        if actual and actual != expected.resolve():
+            return {"error": str(service.ServiceError("profile", path=actual))}
+        if actual is None:
+            return {"error": str(service.ServiceError("profile"))}
+        return {"version": found.version}
+    if service.registration_path().exists() and found.state not in ("stopped", "not_installed"):
+        return {"error": str(service.ServiceError("profile"))}
+    if executable is None:
+        return {}
+    try:
+        return {"version": service.launch_version(service.path_binary() or executable)}
+    except service.ServiceError as exc:
+        return {"problem": str(exc)}
+
+
+def archive(conn, sid, archived):
+    from . import index, opencode_actions
+
+    result = opencode_actions.archive(sid, archived)
+    with index.writer_lock():
+        row = session_metadata(sid)
+        if row and bool(row["time_archived"]) == result["archived"]:
+            conn.execute("UPDATE opencode_details SET archived=? WHERE session_id=?", (result["archived"], sid))
+            conn.commit()
+    return result
+
+
+agents.register(
+    agents.OPENCODE, sys.modules[__name__],
+    catalog=CatalogPolicy(discover_last=True, index_partial=False, legacy_state=_legacy_state, after_pass=after_pass),
+    launch_argv=launch_argv,
+    settings_service=settings_service,
+    modes={"commands": "service", "liveSource": "service", "cost": "reported"},
+    catalog_status=status, local_state=local_state, load_prompts=load_prompts,
+    ai_model=N("runner", "_provider_model"),
+    rename=N("opencode_actions", "rename"), delete=N("opencode_actions", "catalog_delete"),
+    fork=N("opencode_actions", "fork"), archive=archive,
+    service_action=N("opencode_live_actions", "run"),
+    list_live=N("opencode_live", "poll_live"), reply_cost=N("opencode_parse", "reported_cost"),
+    service_feed=N("opencode_feed", "read"), artifact_source_manual=artifact_facts,
+    resume_service=N("opencode_actions", "resume"), delete_preview=N("opencode_actions", "catalog_delete_preview"),
+)

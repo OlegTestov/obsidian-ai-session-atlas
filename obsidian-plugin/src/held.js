@@ -4,8 +4,8 @@
 // offered back (catalog banner, the card's Go to, a notice) and held until the user decides.
 import { Notice } from "obsidian";
 import { AGENT_VIEW_TYPE } from "./constants";
-import { agentKinds, getAgent } from "./agent-registry";
-import { restoreAgent } from "./agents";
+import { canRestoreTerminal, agentKinds, getAgent } from "./agent-registry";
+import { launchBinding } from "./term-launch";
 
 // Time for the new plugin copy to load and pick its tabs up.
 const RECLAIM_MS = 120000;
@@ -83,7 +83,7 @@ function offerHeld(workspace, now = Date.now()) {
   for (const [key, held] of [...registry()]) {
     adoptLegacy(key, held);
     if (!held.held || wanted.has(key)) continue;
-    if (held.state?.kind !== "shell" && !restoreAgent(held.state?.kind)) continue;
+    if (held.state?.kind !== "shell" && !canRestoreTerminal(held.state?.kind)) continue;
     if (held.pty.exited) { releaseHeld(key); continue; }
     if (!held.offeredAt) {
       window.clearTimeout(held.timer);
@@ -117,18 +117,25 @@ function releaseHeld(key) {
   return true;
 }
 
+function heldBinding(plugin, pty, state) {
+  const binding = launchBinding({ plugin, pty, state });
+  return binding ? { launchState: binding.status, sessionId: binding.sessionId } : {};
+}
+
 class HeldMethods {
   /** Processes without a tab, as the page sees them: PTY pid and the tab's title. */
   heldTabs() {
     return offerHeld(this.app && this.app.workspace).map(({ key, pty, state }) => ({
       key, ptyPid: pty.pid, title: String(state.title || "Terminal").slice(0, 200),
       agent: state.kind,
+      ...heldBinding(this, pty, state),
     }));
   }
 
   heldForSession(s) {
     const ancestors = new Set(Array.isArray(s && s.ancestors) ? s.ancestors : []);
-    return this.heldTabs().find((h) => ancestors.has(h.ptyPid) && (h.agent === "shell" || h.agent === (s.agent ?? "claude"))) || null;
+    return this.heldTabs().find((h) => ancestors.has(h.ptyPid) && (h.agent === "shell" || h.agent === s.agent)
+      && (h.launchState !== "verified" || h.sessionId === s.session_id)) || null;
   }
 
   /** Called at load and every poll: new held processes get a notice; the catalog shows a banner. */

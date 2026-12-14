@@ -61,8 +61,13 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
     await expect(mark).toBeVisible();
     await expect(mark).toHaveCSS("fill", lang === "ru" ? "rgb(238, 238, 238)" : "rgb(31, 31, 31)");
     await expect(card.getByRole("button", { name: t.rename, exact: true })).toBeVisible();
-    const commands = card.locator("#bar button");
-    await expect(commands).toHaveCount(4);
+    const commands = card.locator("#bar > button");
+    await expect(commands).toHaveCount(5);
+    await card.locator("#rw-button").click();
+    await expect(card.locator("#rw-menu .rw-name")).toHaveText(["Claude Code", "Codex", "OpenCode"]);
+    await card.locator("#rw-menu [data-agent=opencode]").click();
+    await expect(page.locator("#m-body")).toHaveText(/ --session ses_[A-Za-z0-9]{26}$/);
+    await page.keyboard.press("Escape");
     await expect(commands.last()).toBeDisabled();
     await expect(commands.last()).toHaveAttribute("title", /PATH/);
     await commands.first().click();
@@ -72,8 +77,8 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(await command.textContent());
     await page.keyboard.press("Escape");
     await page.locator(".row", { hasText: "OpenCode fixture empty" }).click();
-    await expect(card.locator("#bar button").nth(1)).toBeDisabled();
-    await expect(card.locator("#bar button").nth(1)).toHaveAttribute("title", /empty session|пустую сессию/);
+    await expect(card.locator("#bar > button").nth(2)).toBeDisabled();
+    await expect(card.locator("#bar > button").nth(2)).toHaveAttribute("title", /empty session|пустую сессию/);
 
     await page.route("**/api/session/delete-preview", route => route.fulfill({ json: {
       children: [], disabled_reason: lang === "ru"
@@ -83,7 +88,7 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
     await row.click();
     await expect(card.locator("#bar button.danger")).toBeDisabled();
     await expect(card.locator("#bar button.danger")).toHaveAttribute("title", /текущую сессию|current session/);
-    await expect(card.locator("#bar button").nth(2)).toBeEnabled();
+    await expect(card.locator("#bar > button").nth(3)).toBeEnabled();
 
     await page.unroute("**/api/session/delete-preview");
     const database = "/fixture/custom/opencode.db";
@@ -120,7 +125,7 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
       return route.fulfill({ json: { agent: "opencode", session_id: forkId, cwd: work,
         command: `cd "${work}" && opencode "${work}" --session ${forkId}` } });
     });
-    await card.locator("#bar button").nth(1).click();
+    await card.locator("#bar > button").nth(2).click();
     await page.locator("#m-ok").click();
     await expect(page.locator("#m-note")).toContainText(lang === "ru"
       ? "Возможно, копия уже создана. Создать ещё одну?"
@@ -137,7 +142,7 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
     expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey)).toBeNull();
     await page.evaluate(([key, request]) => localStorage.setItem(key, JSON.stringify(request)),
       [storageKey, missingRequest]);
-    await card.locator("#bar button").nth(1).click();
+    await card.locator("#bar > button").nth(2).click();
     await page.locator("#m-ok").click();
     await expect(page.locator("#m-note")).toHaveText("Saved copy is missing");
     await expect(page.locator("#m-ok")).toHaveText(lang === "ru" ? "Создать копию" : "Create copy");
@@ -164,12 +169,12 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
       return route.fulfill({ json: { agent: "opencode", session_id: id, cwd: work,
         command: `cd "${work}" && opencode "${work}" --session ${id}` } });
     });
-    await card.locator("#bar button").nth(1).click();
+    await card.locator("#bar > button").nth(2).click();
     await page.locator("#m-ok").click();
     await expect(page.locator("#m-ok")).toBeEnabled();
     await page.reload();
-    await expect(card.locator("#bar button").nth(1)).toBeEnabled();
-    await card.locator("#bar button").nth(1).click();
+    await expect(card.locator("#bar > button").nth(2)).toBeEnabled();
+    await card.locator("#bar > button").nth(2).click();
     await page.locator("#m-ok").click();
     await expect(page.locator("#m-body")).toContainText("--session " + committed.values().next().value);
     expect(committed.size).toBe(1);

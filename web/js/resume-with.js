@@ -1,6 +1,6 @@
-// "Resume with…" on the session card: continue the session in Claude Code or Codex.
+// "Resume with…" on the session card: continue the session in any supported agent.
 // The session's own agent is the ordinary resume. The other agent gets a new session of its own that
-// the server writes from this conversation (atlas/convert.py); it opens like any resume, in a tab.
+// the server creates from this conversation (atlas/convert.py).
 // Classic script: shares one global scope with the other page files.
 /* exported resumeWithButton, refreshResumeWith, closeResumeWith, lineageBlock, convertedBadge -- used by other page scripts */
 
@@ -37,15 +37,19 @@ let rwSession = null;          // the card whose menu is open
 
 function rwMenu() { return document.getElementById("rw-menu"); }
 
-function resumeWithButton(s) {
+const pendingConversions = new Set();
+
+function resumeWithButton(s, resume) {
   const btn = el("button", null, i18n("rw.button"));
   btn.id = "rw-button";
+  btn.disabled = pendingConversions.has(s.session_id);
   btn.type = "button";
   btn.setAttribute("aria-haspopup", "menu");
   btn.setAttribute("aria-expanded", "false");
   btn.setAttribute("aria-controls", "rw-menu");
   const menu = el("div", "hidden");
   menu.id = "rw-menu";
+  menu.resume = resume;
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", i18n("rw.menuLabel"));
   btn.addEventListener("click", (e) => {
@@ -70,13 +74,20 @@ function openResumeWith(s, start, focus) {
   rwSession = s;
   fillResumeWith(s, menu);
   menu.classList.remove("hidden");
-  // Under its button, but inside the bar on a narrow pane (CSSOM: allowed by the CSP).
-  const room = btn.offsetParent ? btn.offsetParent.clientWidth - menu.offsetWidth - 8 : btn.offsetLeft;
-  menu.style.left = Math.max(8, Math.min(btn.offsetLeft, room)) + "px";
+  positionResumeWith(menu, btn);
   btn.setAttribute("aria-expanded", "true");
   // The plugin has not said yet which agents it has on: ask, the answer refreshes the menu.
   if (EMBEDDED && typeof hostAgents !== "undefined" && hostAgents === null) tellHost("list-tabs", {});
   if (focus) focusItem(start);
+}
+
+// A short split clips descendants of the card. Anchor to the viewport above the actual button.
+function positionResumeWith(menu, btn) {
+  const box = btn.getBoundingClientRect();
+  const room = document.documentElement.clientWidth - menu.offsetWidth - 8;
+  menu.style.left = Math.max(8, Math.min(box.left, room)) + "px";
+  menu.style.bottom = Math.max(8, window.innerHeight - box.top + 4) + "px";
+  menu.style.maxHeight = Math.max(0, box.top - 44) + "px";
 }
 
 function closeResumeWith(refocus) {
@@ -92,6 +103,7 @@ function refreshResumeWith() {
   if (!menu || menu.classList.contains("hidden") || !rwSession) return;
   const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.agent : null;
   fillResumeWith(rwSession, menu);
+  positionResumeWith(menu, document.getElementById("rw-button"));
   const again = focused && menu.querySelector(`[data-agent="${focused}"]`);
   if (again && !again.disabled) again.focus();
 }
@@ -100,13 +112,15 @@ function fillResumeWith(s, menu) {
   const host = typeof hostAgents === "undefined" ? null : hostAgents;
   menu.replaceChildren(...ResumeWith.choices(AtlasLogic.agentOf(s), host, EMBEDDED).map((c) => {
     const name = agentName(c.agent);
-    const hint = c.own ? i18n("rw.own") : c.enabled ? i18n("rw.other") : i18n("rw.off", { agent: name });
+    const unavailable = c.own && menu.resume.disabled;
+    const hint = unavailable ? menu.resume.title : c.own ? i18n("rw.own")
+      : c.enabled ? i18n("rw.other") : i18n("rw.off", { agent: name });
     const item = el("button", "rw-item");
     item.type = "button";
     item.setAttribute("role", "menuitem");
     item.dataset.agent = c.agent;
     item.append(el("span", "rw-name", name), el("span", "rw-hint", hint));
-    if (!c.enabled) {
+    if (unavailable || !c.enabled) {
       item.disabled = true;
       item.setAttribute("aria-disabled", "true");
       item.title = hint;
@@ -114,7 +128,8 @@ function fillResumeWith(s, menu) {
     item.addEventListener("click", (e) => {
       e.stopPropagation();
       closeResumeWith();
-      if (c.own) showResume(s);
+      if (c.own) menu.resume.click();
+      else if (EMBEDDED) openConverted(s, c.agent);
       else confirmResumeWith(s, c.agent);
     });
     return item;
@@ -145,9 +160,58 @@ function menuKeys(e) {
   }
 }
 
-// Two steps, as for anything that writes: first what will be created and where, then the file.
+function conversionRequest(s, agent) {
+  return { session_id: s.session_id, agent: s.agent, target_agent: agent };
+}
+
+function createConversion(s, agent) {
+  return api("/api/resume-with", { ...conversionRequest(s, agent), confirmed: true }).then(r => {
+    window.setTimeout(() => loadList(true), 1500);
+    return r;
+  });
+}
+
+// In Obsidian the explicit menu choice creates one copy. A failed launch retries that copy.
+async function openConverted(s, agent) {
+  const key = s.session_id;
+  if (pendingConversions.has(key)) return;
+  pendingConversions.add(key);
+  const button = $("#rw-button");
+  button.disabled = true;
+  $("#rw-status")?.remove();
+  const status = el("span", null, i18n("rw.creating"));
+  status.id = "rw-status";
+  status.setAttribute("role", "status");
+  button.parentElement.append(status);
+  try {
+    const r = await createConversion(s, agent);
+    const warning = r.title_warning ? i18n("rw.titleWarning", { msg: r.title_warning }) : "";
+    const launch = async () => {
+      const result = await requestHostLaunch("resume", {
+        session_id:r.session_id, cwd:r.cwd, command:r.command, ...(r.launch ? {launch:r.launch} : {}),
+        title:r.title || s.title || r.session_id, waitForReady:true,
+      }, crypto.randomUUID());
+      if (!result?.ok && !$("#modal").open) {
+        modal(i18n("rw.created"), [i18n("active.restoreTabFailed"), warning].filter(Boolean).join(" "),
+          r.command, i18n("actions.openInObsidian"), () => { closeAfterHandOff(); void launch(); });
+      }
+    };
+    status.textContent = warning;
+    if (!warning) status.remove();
+    await launch();
+  } catch (e) {
+    status.remove();
+    if (!$("#modal").open) modal(i18n("common.errorTitle"), e.message, "");
+  } finally {
+    pendingConversions.delete(key);
+    button.disabled = false;
+    if (state.current === key && $("#rw-button")) $("#rw-button").disabled = false;
+  }
+}
+
+// Outside Obsidian there is no tab host. Preview the local write and offer the command to copy.
 async function confirmResumeWith(s, agent) {
-  const request = { session_id: s.session_id, agent: s.agent, target_agent: agent };
+  const request = conversionRequest(s, agent);
   let plan;
   try { plan = await api("/api/resume-with/plan", request); }
   catch (e) { modal(i18n("common.errorTitle"), e.message, ""); return; }
@@ -157,11 +221,11 @@ async function confirmResumeWith(s, agent) {
                                  k: Math.max(1, Math.round(plan.chars / 2100)) })
     + (plan.omitted ? i18n("rw.omitted") : "");
   modal(i18n("rw.title", { agent: name }), note, i18n("rw.folder", { folder: plan.folder }),
-    i18n(EMBEDDED ? "rw.createOpen" : "rw.create"), async () => {
+    i18n("rw.create"), async () => {
       $("#m-ok").disabled = true;
       $("#m-note").textContent = i18n("rw.creating");
       let r;
-      try { r = await api("/api/resume-with", { ...request, confirmed: true }); }
+      try { r = await createConversion(s, agent); }
       catch (e) {
         $("#m-note").textContent = i18n("rw.failed", { msg: e.message });
         $("#m-ok").disabled = false;
@@ -169,25 +233,8 @@ async function confirmResumeWith(s, agent) {
       }
       $("#m-body").textContent = r.command;
       const warning = r.title_warning ? " " + i18n("rw.titleWarning", { msg: r.title_warning }) : "";
-      if (EMBEDDED) {
-        const openCopy = () => {
-          tellHost("resume", { session_id: r.session_id, cwd: r.cwd, command: r.command,
-                               ...(r.launch ? {launch:r.launch} : {}),
-                               title: r.title || s.title || r.session_id });
-          closeAfterHandOff();
-        };
-        if (warning) {
-          $("#m-note").textContent = i18n("rw.created") + warning;
-          const ok = $("#m-ok");
-          ok.textContent = i18n("actions.openInObsidian");
-          ok.onclick = openCopy;
-          ok.disabled = false;
-        } else openCopy();
-      } else {
-        $("#m-note").textContent = i18n("rw.createdOutside", { agent: name }) + warning + " " + i18n("actions.copySettings");
-        $("#m-ok").classList.add("hidden");
-      }
-      window.setTimeout(() => loadList(true), 1500);       // the copy joins the list, linked to this one
+      $("#m-note").textContent = i18n("rw.createdOutside", { agent: name }) + warning + " " + i18n("actions.copySettings");
+      $("#m-ok").classList.add("hidden");
     });
 }
 

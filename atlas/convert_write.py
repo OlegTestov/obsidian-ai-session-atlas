@@ -17,11 +17,11 @@ import secrets
 import time
 import uuid
 from datetime import datetime, timezone
+from typing import Callable, NamedTuple
 
-from . import prompts
+from . import agents, prompts
 from .convert_read import Conversation
 
-AGENT_NAMES = {"claude": "Claude Code", "codex": "Codex"}
 # Half of a 200k-token window at ~2.1 characters a token (CLAUDE.md): room for the work to go on.
 BUDGET_CHARS = 210_000
 SUMMARY_SHARE = 0.4           # the compaction summary may take at most this share of the budget
@@ -31,6 +31,18 @@ CODEX_VERSION = "0.160.0"     # the version this format was checked on; Codex on
 
 class ConvertError(ValueError):
     """The message is shown to the user as is."""
+
+
+class Draft(NamedTuple):
+    session_id: str
+    path: str
+    publish: Callable
+    rename: Callable | None = None
+
+
+class Destination(NamedTuple):
+    folder: str
+    prepare: Callable
 
 
 def iso(dt: datetime) -> str:
@@ -74,7 +86,7 @@ def turns(conv: Conversation, lg: str | None = None,
     """([(role, text, ts)], omitted): alternating user/assistant, the note first, an assistant last."""
     summary, items, omitted = trim(conv, budget)
     lg = lg or prompts.lang()
-    head = prompts.continued(AGENT_NAMES[conv.agent], conv.session_id, conv.cwd or "?", omitted, lg)
+    head = prompts.continued(agents.label(conv.agent), conv.session_id, conv.cwd or "?", omitted, lg)
     if summary:
         head += "\n\n" + prompts.SUMMARY_HEAD[lg] + "\n\n" + summary
     out: list[list] = [["user", [head], items[0]["ts"] if items else None]]

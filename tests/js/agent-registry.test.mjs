@@ -339,14 +339,14 @@ test("the page keeps legacy all, displays fake labels and rejects native fallbac
   assert.equal(page.AtlasLogic.liveEligible(fakeCard, "reply"), false);
 });
 
-test("OpenCode launches in Atlas without enabling cross-agent or live-input features", () => {
+test("OpenCode supports cross-agent resume and validates its native launch command", () => {
   const page = loadPage();
   page.setCatalogAvailability({ opencode_available: true });
   const sid = "ses_" + "ab".repeat(13);
   assert.equal(page.AtlasLogic.getAgent("opencode").mailPrefix, "o");
   assert.equal(page.agentPassesView("search", { agent: "opencode" }), true);
   assert.equal(page.agentPassesView("active", { agent: "opencode" }), true);
-  assert.equal(page.ResumeWith.choices("claude", { opencode: true }, true).some(r => r.agent === "opencode"), false);
+  assert.equal(page.ResumeWith.choices("claude", { opencode: true }, true).some(r => r.agent === "opencode" && r.enabled), true);
   assert.equal(page.AtlasLogic.newSessionAgents({ opencode: true }).includes("opencode"), true);
   const { parseLaunch } = load("agents");
   assert.equal(parseLaunch(`cd /tmp && opencode /tmp --session ${sid}`).sessionId, sid);

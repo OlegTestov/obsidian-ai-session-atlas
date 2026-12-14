@@ -142,6 +142,9 @@ def project(session, messages, *, fork_source_title=None) -> SessionFacts:
         kind = message["type"]
         if kind not in ("user", "assistant", "compaction"):
             continue
+        # Imported history stays in the agent, but is already searchable and counted at its source.
+        if message["id"].startswith(f"msg_atlas{sid[4:]}_"):
+            continue
         data = _object(json.loads(message["data"]))
         timestamp = _when(answer_time(message, data) if kind == "assistant" else message["time_created"])
         elapsed = activity.active_part(activity.seconds_between(previous, timestamp))

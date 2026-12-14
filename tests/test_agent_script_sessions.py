@@ -615,3 +615,18 @@ def test_mail_words_are_never_expanded_by_the_shell(tab):
     _mail_dir(tab, "claude", "'--x=$HOME `id`'\n")
     call, _ = tab["run"]("claude", "cl-raw", "new", PARENT)
     assert call[0] == "--x=$HOME `id`"
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex"])
+def test_resume_passes_saved_arguments_to_the_real_launcher(tab, kind):
+    args = Path(tab["env"]["OBS_AGENT_TERMINAL_ARGS_DIR"])
+    args.mkdir()
+    (args / kind).write_text("--model 'model with space'")
+    if kind == "claude":
+        _transcript(tab["claude"], TID)
+    else:
+        _rollout(tab["codex"], TID, _current(TID, str(tab["work"])))
+    call, _ = tab["run"](kind, "resume-settings", "resume", TID)
+    assert call[:2] == ["--model", "model with space"]
+    assert call[-2:] == ["--resume" if kind == "claude" else "resume", TID]
+    assert call.count("--model") == 1

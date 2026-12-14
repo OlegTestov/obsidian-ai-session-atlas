@@ -174,7 +174,7 @@ OPS = {
     "activity_price": ("query-time pricing", "(row, prices, *, warm=False)"),
     "ai_model": ("AI model selection", "(artifact_kind)"),
     "convert_reader": ("conversion reads", "(path, sid)"),
-    "convert_writer": ("conversion writes", "(messages, new_id, cwd, title, at) or (..., at, provider)"),
+    "convert_writer": ("conversion writes", "(cwd) -> Destination"),
     "delete": ("session deletion", "(conn, sid, *, agent, children, generation)"),
     "delete_preview": ("session deletion", "(conn, sid, *, agent, passive)"),
     "deletion_files": ("session deletion", "(sid)"),

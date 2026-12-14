@@ -201,6 +201,7 @@ test("passive Delete checks run only for a visible card and are at least 15 seco
   const p = page({ responses: [eligible, eligible] });
   p.document.hidden = true;
   p.ctx.facets = {};
+  p.ctx.resumeWithButton = () => [element(), element()];
   const bar = element();
   p.ctx.openCodeActionBar(bar, source);
   async function tick() {

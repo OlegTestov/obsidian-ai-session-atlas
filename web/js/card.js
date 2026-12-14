@@ -142,8 +142,7 @@ function actionBar(s) {
   if (AtlasLogic.capabilities(s).serviceResume) return openCodeActionBar(bar, s);
   const resume = el("button", "primary", i18n("card.resume"));
   resume.addEventListener("click", () => showResume(s));
-  // The same conversation in the other agent (resume-with.js): a menu of both, next to Resume.
-  const [withBtn, withMenu] = resumeWithButton(s);
+  const [withBtn, withMenu] = resumeWithButton(s, resume);
   const fresh = el("button", null, i18n("card.newFromThis"));
   fresh.addEventListener("click", () => startArtifact(s.session_id, "handoff", true));
   const items = [];

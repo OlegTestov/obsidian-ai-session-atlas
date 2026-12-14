@@ -14,21 +14,12 @@ atlas/card_routes.py	agents.OPENCODE	Response keys and default route identity ke
 atlas/card_routes.py	s [ "agent" ] == agents . OPENCODE	Response keys and default route identity kept for 2.23.x clients; see docs/compat.md.
 atlas/classify.py	import codex_exec	Classification retains the Codex executor contract.
 atlas/codex_tail.py	rl . get ( "limit_id" ) in ( None , "codex" )	Codex's upstream limit bucket name.
-atlas/convert.py	_target ( target ) == agents . CLAUDE	Claude's native conversion destination layout.
-atlas/convert.py	import agent_claude	The shared module depends on this native implementation.
-atlas/convert.py	import agent_codex	The shared module depends on this native implementation.
 atlas/convert.py	import codex_procs	The shared module depends on this native implementation.
-atlas/convert.py	import codex_rollouts	The shared module depends on this native implementation.
 atlas/convert.py	row [ "agent" ] == agents . CODEX	Codex's selected rollout may differ from the indexed path.
-atlas/convert.py	target == agents . CLAUDE	Claude titles are appended to new transcripts.
-atlas/convert.py	target == agents . CLAUDE	Claude titles are appended to new transcripts.
-atlas/convert.py	target == agents . CODEX	Codex sets titles through its app server.
 atlas/convert_read.py	'claude'	Conversion keeps its existing native transcript readers.
 atlas/convert_read.py	'codex'	Conversion keeps its existing native transcript readers.
 atlas/convert_read.py	import codex_parse	Conversation conversion still uses native transcript metadata.
 atlas/convert_read.py	import codex_rollouts	Conversation conversion still uses native transcript metadata.
-atlas/convert_write.py	'claude'	Conversion keeps its existing native transcript destinations.
-atlas/convert_write.py	'codex'	Conversion keeps its existing native transcript destinations.
 atlas/db.py	SQL 'claude'	Stored schema compatibility for old session rows and old writers.
 atlas/enrich.py	import codex_exec	Artifact execution retains the Codex fallback contract.
 atlas/feed.py	import claude_tail	Conversation projection still uses native transcript records.

@@ -168,7 +168,8 @@ function openCodeActionBar(bar, s) {
   const archive = makeButton(s.actions?.archived ? "opencode.unarchive" : "opencode.archive",
     null, button => openCodeArchive(s, button));
   const remove = makeButton("delete.menu", "danger", () => openCodeDelete(s));
-  bar.append(resume, fork, archive, remove);
+  const [withBtn, withMenu] = resumeWithButton(s, resume);
+  bar.append(resume, withBtn, fork, archive, remove, withMenu);
   if (facets.llm_enabled === true && facets.opencode_artifacts_enabled === true) {
     bar.append(...cardActionMenu([
       { label: i18n("card.handoffOnly"), run: () => startArtifact(s.session_id, "handoff", false) },

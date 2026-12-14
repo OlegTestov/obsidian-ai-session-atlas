@@ -101,7 +101,10 @@ def _index_new(path: str, agent: str) -> None:
     try:
         conn = db.connect()
         try:
-            index.index_one(conn, path, agent)
+            if agents.supports(agent, "index_one"):
+                index.index_one(conn, path, agent)
+            else:
+                index.index_all(conn, agent=agent)
         finally:
             conn.close()
     except Exception as exc:  # the next pass picks the file up anyway
@@ -774,7 +777,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": str(exc)})
 
     def _resume_with(self, conn, body) -> None:
-        """Writes a new session of the other agent: only after the dialog that says so."""
+        """Writes a new session of the other agent: only after explicit selection of a destination."""
         if body.get("confirmed") is not True:
             return self._json(400, {"error": msg("server.need_confirm")})
         try:

@@ -20,7 +20,7 @@ const L = {
         badge: a => `↪ из ${a}`, from: a => `Продолжение сессии ${a}`, to: "Продолжена в:",
         resume: "Продолжить сессию", note: "[Continued conversation]" },
 };
-const BOTH = { claude: true, codex: true };
+const ALL = { claude: true, codex: true, opencode: true };
 
 /** shlex.quote, as atlas/actions.py builds the command. */
 function quote(s) {
@@ -37,13 +37,15 @@ window.addEventListener("message", e => {
   const d = e.data;
   if (!d || d.source !== "session-atlas") return;
   window.sent.push(d);
+  if (d.launchRequest) e.source.postMessage({ source: "session-atlas-host", type: "launch-result",
+    request: d.launchRequest, ok: !window.refuseLaunch }, "*");
   if (d.type === "list-tabs") e.source.postMessage({ source: "session-atlas-host", type: "tabs", tabs: [],
                                                       health: { ok: true }, agents: ${JSON.stringify(agents)} }, "*");
 });
 </script></body></html>`;
 }
 
-async function openCard(page, lang, id, agents = BOTH) {
+async function openCard(page, lang, id, agents = ALL) {
   await page.route(HOST, route => route.fulfill({ contentType: "text/html; charset=utf-8",
                                                  body: hostPage(`/?lang=${lang}#s=${id}`, agents) }));
   await page.goto(HOST);
@@ -74,14 +76,12 @@ function findRollout(id) {
 
 const records = file => fs.readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l));
 
-/** Menu → the other agent → confirm. Returns the launch the host got. */
+/** Menu → the other agent opens directly. Returns the launch the host got. */
 async function resumeWith(page, frame, lang, agentName) {
   await frame.locator("#rw-button").click();
   await expect(frame.locator("#rw-menu")).toBeVisible();
-  await frame.locator("#rw-menu .rw-item", { hasText: agentName }).click();
-  await expect(frame.locator("#m-title")).toHaveText(L[lang].title(agentName));
   const before = (await sentOf(page, "resume")).length;
-  await frame.locator("#m-ok").click();
+  await frame.locator("#rw-menu .rw-item", { hasText: agentName }).click();
   await expect.poll(async () => (await sentOf(page, "resume")).length).toBe(before + 1);
   await expect(frame.locator("#modal")).toBeHidden();         // handed to Obsidian: nothing left to close
   return (await sentOf(page, "resume")).at(-1);
@@ -116,7 +116,8 @@ test("a Claude Code session continues in Codex as a new Codex thread", async ({ 
   const frame = await openCard(page, lang, ids.claudeMain);
   await frame.locator("#rw-button").click();
   const items = frame.locator("#rw-menu .rw-item");
-  await expect(items).toHaveCount(2);
+  await expect(items).toHaveCount(3);
+  await expect(items.nth(2)).toContainText("OpenCode" + L[lang].other);
   await expect(items.nth(0)).toContainText("Claude Code" + L[lang].own);
   await expect(items.nth(1)).toContainText("Codex" + L[lang].other);
   await frame.locator("#rw-button").click();                             // toggles closed
@@ -189,20 +190,59 @@ test("an agent the plugin has off is disabled with a hint; the own agent is the 
     await expect(codex).toContainText(L[lang].off);
     await expect(codex).toHaveAttribute("title", L[lang].off);
     await frame.locator('#rw-menu .rw-item[data-agent="claude"]').click();
-    await expect(frame.locator("#m-title")).toHaveText(L[lang].resume);
-    await expect(frame.locator("#m-body")).toHaveText(`cd ${run.corpus.cwds.demo} && claude --resume ${ids.claudeMain}`);
-    await frame.locator("#m-close").click();
-    expect(await sentOf(page, "resume")).toHaveLength(0);
+    await expect(frame.locator("#modal")).toBeHidden();
+    await expect.poll(() => sentOf(page, "resume")).toEqual([
+      expect.objectContaining({ session_id: ids.claudeMain, command: `cd ${run.corpus.cwds.demo} && claude --resume ${ids.claudeMain}` }),
+    ]);
   });
 
-test("Resume: the tab opens and the dialog closes by itself", async ({ page, lang }) => {
+test("Resume: the tab opens directly", async ({ page, lang }) => {
   const frame = await openCard(page, lang, ids.claudeMain);
   await frame.locator("#bar button.primary").first().click();
-  await expect(frame.locator("#m-title")).toHaveText(L[lang].resume);
-  await frame.locator("#m-ok").click();
+  await expect(frame.locator("#modal")).toBeHidden();
   await expect.poll(async () => (await sentOf(page, "resume")).length).toBe(1);
   expect((await sentOf(page, "resume"))[0].command).toBe(`cd ${run.corpus.cwds.demo} && claude --resume ${ids.claudeMain}`);
   await expect(frame.locator("#modal")).toBeHidden();
+});
+
+test("retry after a failed tab launch reuses the imported OpenCode session", async ({ page, lang }) => {
+  const frame = await openCard(page, lang, ids.claudeMain);
+  const sessionId = "ses_" + "f".repeat(26);
+  const cwd = run.corpus.cwds.demo;
+  const launch = { agent: "opencode", mode: "resume", cwd, sessionId };
+  const writes = [];
+  await page.route("**/api/resume-with**", route => {
+    writes.push([new URL(route.request().url()).pathname, route.request().postDataJSON()]);
+    return route.fulfill({ json: { session_id: sessionId, cwd, launch, command: "opencode --session " + sessionId } });
+  });
+  await page.evaluate(() => { window.refuseLaunch = true; });
+  await frame.locator("#rw-button").click();
+  await frame.locator('#rw-menu [data-agent="opencode"]').click();
+  await expect(frame.locator("#modal")).toBeVisible();
+  expect(await sentOf(page, "resume")).toHaveLength(1);
+  await page.evaluate(() => { window.refuseLaunch = false; });
+  await frame.locator("#m-ok").click();
+  await expect.poll(async () => (await sentOf(page, "resume")).length).toBe(2);
+  await expect(frame.locator("#modal")).toBeHidden();
+  for (const msg of await sentOf(page, "resume")) {
+    expect(msg).toMatchObject({ session_id: sessionId, launch, waitForReady: true });
+  }
+  expect(writes).toEqual([["/api/resume-with", {
+    session_id: ids.claudeMain, agent: "claude", target_agent: "opencode", confirmed: true,
+  }]]);
+});
+
+test("all three destinations fit a narrow pane in each catalog language", async ({ page, lang }) => {
+  await page.setViewportSize({ width: 420, height: 480 });
+  for (const locale of [lang, ...(lang === "en" ? ["es", "de", "fr"] : ["ja", "pt-BR", "zh-CN"])]) {
+    const frame = await openCard(page, locale, ids.claudeMain);
+    await frame.locator("#rw-button").click();
+    const menu = frame.locator("#rw-menu");
+    await expect(menu.locator(".rw-name")).toHaveText(["Claude Code", "Codex", "OpenCode"]);
+    await expect(menu).toBeInViewport({ ratio: 0.99 });
+    expect(await menu.evaluate(el => el.scrollWidth <= el.clientWidth + 1), locale).toBe(true);
+    await expect(menu.locator('[data-agent="opencode"]')).toBeInViewport({ ratio: 0.99 });
+  }
 });
 
 test("the menu works from the keyboard", async ({ page, lang }) => {
@@ -216,10 +256,12 @@ test("the menu works from the keyboard", async ({ page, lang }) => {
   await expect(item("claude")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(item("codex")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("opencode")).toBeFocused();
   await page.keyboard.press("ArrowDown");                                 // wraps around
   await expect(item("claude")).toBeFocused();
   await page.keyboard.press("End");
-  await expect(item("codex")).toBeFocused();
+  await expect(item("opencode")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(frame.locator("#rw-menu")).toBeHidden();
   await expect(btn).toBeFocused();
@@ -227,8 +269,8 @@ test("the menu works from the keyboard", async ({ page, lang }) => {
   await page.keyboard.press("Enter");                                     // Enter opens it on the first item
   await expect(item("claude")).toBeFocused();
   await page.keyboard.press("Enter");                                     // the own agent: ordinary resume
-  await expect(frame.locator("#m-title")).toHaveText(L[lang].resume);
-  await frame.locator("#m-close").click();
+  await expect.poll(async () => (await sentOf(page, "resume")).length).toBe(1);
+  await expect(frame.locator("#modal")).toBeHidden();
 
   // With Codex off the arrows skip it.
   const off = await openCard(page, lang, ids.claudeMain, { claude: true, codex: false });
@@ -274,10 +316,7 @@ test("a native naming warning still lets the user open the same copy", async ({ 
   try {
     await frame.locator("#rw-button").click();
     await frame.locator('#rw-menu .rw-item[data-agent="codex"]').click();
-    await frame.locator("#m-ok").click();
-    await expect(frame.locator("#m-note")).toContainText(warning);
-    expect(await sentOf(page, "resume")).toHaveLength(0);
-    await frame.locator("#m-ok").click();
+    await expect(frame.locator("#rw-status")).toContainText(warning);
     await expect(frame.locator("#modal")).toBeHidden();
     await expect.poll(() => sentOf(page, "resume")).toEqual([
       expect.objectContaining({ session_id: created.session_id, title: created.title }),
@@ -305,14 +344,13 @@ test("waiting for the catalog prevents duplicate requests and allows retry after
   });
   await frame.locator("#rw-button").click();
   await frame.locator('#rw-menu .rw-item[data-agent="codex"]').click();
-  await frame.locator("#m-ok").click();
   await expect.poll(() => calls).toBe(1);
-  await expect(frame.locator("#m-ok")).toBeDisabled();
-  await expect(frame.locator("#m-note")).toContainText(lang === "ru" ? "жду обновления каталога" : "waiting for catalog updates");
+  await expect(frame.locator("#rw-button")).toBeDisabled();
+  await expect(frame.locator("#modal")).toBeHidden();
   await page.keyboard.press("Enter");
   expect(calls).toBe(1);
   finish();
-  await expect(frame.locator("#m-ok")).toBeEnabled();
+  await expect(frame.locator("#rw-button")).toBeEnabled();
   await expect(frame.locator("#m-note")).toContainText(lang === "ru" ? "Каталог занят" : "catalog is busy");
   expect(await sentOf(page, "resume")).toHaveLength(0);
 });

@@ -262,8 +262,10 @@ def actions_for(conn: sqlite3.Connection, session_id: str, *, allow_live_job: bo
     if agents.supports(kind, "resume_service"):
         from . import opencode_service
 
-        result = {"agent": kind, "archived": bool(row["archived"]),
-                  "empty": not (row["human_turns"] or row["machine_turns"]),
+        # Imported history can be forked before the first new turn is counted.
+        empty = not (row["human_turns"] or row["machine_turns"]) and not conn.execute(
+            "SELECT 1 FROM conversions WHERE session_id=?", (session_id,)).fetchone()
+        result = {"agent": kind, "archived": bool(row["archived"]), "empty": empty,
                   "lineage": lineage(conn, session_id)}
         try:
             resumed = agents.operation(kind, "resume_service")(session_id)

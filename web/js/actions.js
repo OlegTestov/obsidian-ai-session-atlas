@@ -51,6 +51,7 @@ function showResume(s, fork) {
           }
         }
       };
+  if (EMBEDDED && !fork && a.can_open_terminal) return run();
   modal(i18n(fork ? "card.exactFork" : "actions.resumeSession"), note, command,
     i18n(EMBEDDED ? "actions.openInObsidian" : "actions.openInTerminal"), run);
   if (!a.can_open_terminal) $("#m-ok").disabled = true;

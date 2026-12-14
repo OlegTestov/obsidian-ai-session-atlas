@@ -300,6 +300,30 @@ def launch_argv(intent, executable, _defaults):
     return [executable, "--session-id", intent.sessionId or "", *prompt]
 
 
+def conversion(cwd):
+    import uuid
+
+    from . import convert_write as writer
+
+    try:
+        folder = writer.claude_folder(source_root(), cwd)
+    except writer.ConvertError:
+        raise writer.ConvertError(msg("convert.long_folder")) from None
+
+    def prepare(messages, at):
+        sid = str(uuid.uuid4())
+        path = os.path.join(folder, sid + ".jsonl")
+        text = writer.serialize(writer.claude_records(messages, sid, cwd, None, at))
+
+        def publish(title):
+            trailer = writer.serialize([writer.claude_title(sid, title)]) if title else ""
+            writer.write_new(path, text + trailer)
+
+        return writer.Draft(sid, path, publish)
+
+    return writer.Destination(folder, prepare)
+
+
 agents.register(
     agents.CLAUDE, sys.modules[__name__],
     catalog=CatalogPolicy(parser_revision=store.STATE_VERSION, legacy_revision_key="claude_parser_revision",
@@ -325,7 +349,7 @@ agents.register(
     touched_files=N("touched", "claude_files"),
     limits=lambda *, live: N("limits", "read_limits").resolve()(),
     reply_cost=N("costs", "message_cost"),
-    convert_reader=N("convert_read", "read_claude"), convert_writer=N("convert_write", "claude_records"),
+    convert_reader=N("convert_read", "read_claude"), convert_writer=conversion,
     parse_session=N("parse", "parse_file"),
     inferred_fork_parent=lambda facts: facts.copied_from,
 )

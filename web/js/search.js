@@ -297,6 +297,8 @@ $("#help-btn").addEventListener("click", () => {
 $("#help-close").addEventListener("click", () => $("#help").close());
 $("#rename-cancel").addEventListener("click", () => $("#rename").close());
 
+window.addEventListener("resize", () => closeResumeWith());
+
 // A click outside closes the menu. One listener for the whole app: the card redraws
 // often, and adding a listener on every open leaks.
 document.addEventListener("click", e => {

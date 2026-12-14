@@ -29,7 +29,7 @@ Full-size screenshots: [Active](https://github.com/OlegTestov/obsidian-ai-sessio
 | | |
 |---|---|
 | **1 · Active** | Live cards for running sessions ([per agent](#agent-support)). In an Atlas tab, from the card: reply, allow or deny a request, answer a question, approve a Claude Code plan or stop the agent. Workspaces 1 × 1 to 5 × 5. |
-| **2 · Search** | Searches your prompts across agents — optionally replies, commands and edited files too. A card shows where you left off and the changed files. **Resume** it in a terminal tab, or hand a Claude Code session to Codex and back with **Resume with…**. |
+| **2 · Search** | Searches your prompts across agents — optionally replies, commands and edited files too. A card shows where you left off and the changed files. **Resume** opens a tab immediately. Use **Resume with…** to continue in Claude Code, Codex or OpenCode. Choosing a different agent creates a copy. |
 | **3–4 · Statistics** | Tokens, active time, cache hits and estimated cost (API prices for Claude Code and Codex, OpenCode's own figure; not your bill) by agent, model, topic and more; your weekly rhythm. The header shows Codex limits, and Claude Code limits after you install the Atlas status line. |
 | **5 · Agent tabs** | Agents in Obsidian terminal tabs that come back after a restart. Colour groups; agents write to each other with **Agent Mail**. |
 
@@ -89,11 +89,11 @@ Search, Statistics, tabs and Agent Mail work with all three agents. The differen
 | | Claude Code | Codex | OpenCode 2 |
 |---|---|---|---|
 | Live cards for | running sessions | interactive terminal sessions (not the Codex app) | sessions on its service or in Atlas tabs |
-| **Resume with…** the other agent | ✅ | ✅ | — |
+| **Resume with…** another agent | ✅ | ✅ | ✅ |
 | Card actions and Agent Mail | ✅ | ✅ | ✅ |
 | Usage limits | in the header, via the status line (not if you already have your own) | in the header | provider limits on the card |
 
-OpenCode needs exactly 2.3.2 for live cards from its service, card actions, Agent Mail, AI through its model and tracking session switches in a tab.
+OpenCode needs exactly 2.3.2 for importing a conversation from another agent, live cards from its service, card actions, Agent Mail, AI through its model and tracking session switches in a tab.
 
 **Move** brings a running session from another terminal into an Atlas tab. Checked with Claude Code 2.1.289, codex-cli 0.167 and 0.172, OpenCode 2.3.2 ·
 [Codex details](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/docs/guide.md#codex-support) ·

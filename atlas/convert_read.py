@@ -75,6 +75,11 @@ class Conversation:
         self.items: list[dict] = []
 
 
+def _require_file(path: str) -> None:
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+
+
 # --- Claude Code ---------------------------------------------------------------------------
 
 def _claude_items(rec: dict, calls: dict) -> tuple[list[dict], str | None]:
@@ -113,6 +118,7 @@ def _claude_items(rec: dict, calls: dict) -> tuple[list[dict], str | None]:
 def read_claude(path: str, session_id: str) -> Conversation:
     """The main chain from the last message back to the compaction boundary (parentUuid null).
     A transcript without parentUuid fields is read in file order from its last compaction summary."""
+    _require_file(path)
     conv = Conversation("claude", session_id)
     links: dict[str, str | None] = {}
     records: dict[str, dict] = {}
@@ -159,6 +165,7 @@ def _keep_codex_record(raw: bytes) -> bytes | None:
 def read_codex(path: str, session_id: str) -> Conversation:
     """Prompts and replies come as events and, in newer versions, as completed items too: a pair
     across the two channels is one message. A `compacted` record starts the conversation over."""
+    _require_file(path)
     conv = Conversation("codex", session_id)
     calls: dict = {}
     pending: dict = {}
@@ -220,7 +227,4 @@ def read_codex(path: str, session_id: str) -> Conversation:
 def read(path: str, session_id: str, agent: str) -> Conversation:
     from . import agents
 
-    reader = agents.operation(agent, "convert_reader")
-    if not os.path.isfile(path):
-        raise FileNotFoundError(path)
-    return reader(path, session_id)
+    return agents.operation(agent, "convert_reader")(path, session_id)

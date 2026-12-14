@@ -242,6 +242,20 @@ def feed_records(fh, lines, start, with_events, first_prompt):
 
 
 
+def conversion(cwd):
+    from . import convert_write as writer
+
+    home = source_root()
+
+    def prepare(messages, at):
+        sid = writer.uuid7()
+        path = writer.codex_path(home, sid, at)
+        text = writer.serialize(writer.codex_records(messages, sid, cwd, at, writer.codex_provider(home)))
+        return writer.Draft(sid, path, lambda title: writer.write_new(path, text), write_title)
+
+    return writer.Destination(os.path.join(home, "sessions"), prepare)
+
+
 agents.register(
     agents.CODEX, sys.modules[__name__],
     # Grouping needs both inventories to find a subagent's parent and a thread's segments.
@@ -270,6 +284,6 @@ agents.register(
     reply_cost=N("openai_costs", "reply_cost"),
     activity_price=N("openai_costs", "activity_cost"),
     ai_model=N("codex_exec", "model_for"),
-    convert_reader=N("convert_read", "read_codex"), convert_writer=N("convert_write", "codex_records"),
+    convert_reader=N("convert_read", "read_codex"), convert_writer=conversion,
     parse_session=N("codex_parse", "parse_lineage"),
 )

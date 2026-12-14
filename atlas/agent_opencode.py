@@ -336,6 +336,8 @@ agents.register(
     modes={"commands": "service", "liveSource": "service", "cost": "reported"},
     catalog_status=status, local_state=local_state, load_prompts=load_prompts,
     ai_model=N("runner", "_provider_model"),
+    convert_writer=N("opencode_convert", "destination"),
+    convert_reader=N("opencode_convert_read", "read"),
     rename=N("opencode_actions", "rename"), delete=N("opencode_actions", "catalog_delete"),
     fork=N("opencode_actions", "fork"), archive=archive,
     service_action=N("opencode_live_actions", "run"),

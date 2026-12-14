@@ -14,14 +14,13 @@ runs a small Python server on `127.0.0.1`. Atlas's optional AI features send dat
 
 ## Features
 
-- **Search.** Full-text search over every Claude Code and Codex session: your prompts, the answers,
+- **Search.** Full-text search across Claude Code, Codex and OpenCode sessions, including your prompts, the answers,
   shell commands and edited files. Filters by agent, project, category, topic and date. A session card
   shows the cost, edited files and an expandable **Session feed** with your prompts and the agent's
   replies, in the same format as Active. The latest 20 prompts load first; scroll up for earlier ones.
   As in Active, long messages use the feed's preview limits. The card has buttons to:
-  - **Resume** the session in an Obsidian terminal tab (`claude --resume` or `codex resume`);
-  - continue it in the other agent with **Resume with…**: a Claude Code session in Codex, a Codex
-    session in Claude Code (see below);
+  - **Resume** the session directly in an Obsidian terminal tab
+  - choose Claude Code, Codex or OpenCode with **Resume with…** (see below)
   - rename it (for Claude Code the name is also saved where `claude --resume` shows it);
   - delete it from the computer for good, after a confirmation that lists every file.
 
@@ -214,28 +213,25 @@ AI summaries and notes through an OpenCode model need exactly 2.3.2; with anothe
 
 ### Resume with another agent
 
-**Resume with…** on a Search card lists Claude Code and Codex. The session's own agent is the ordinary
-resume. The other agent gets a new session of its own, made from this conversation, and it opens in a
-terminal tab with that agent's ordinary resume. Checked with Claude Code 2.1.289 and codex-cli 0.167.0 and 0.172.0.
+**Resume** opens a terminal tab immediately. **Resume with…** lists Claude Code, Codex and
+OpenCode. Selecting the original agent has the same effect as **Resume**. Selecting a different
+agent creates a new session and opens it immediately. **The source stays unchanged.** An agent
+disabled in Settings is unavailable as a destination for new sessions.
 
-- **What is copied:** the conversation since its last context compaction, with the compaction
-  summary: your prompts and the agent's replies word for word, and tool calls as short text lines
-  (the command or the file, and the first 800 characters of the result). Thinking, reasoning and encrypted content
-  are never copied.
-- **Title:** the new session gets the source's title. If Codex cannot save it, Atlas shows a warning
-  and lets you open the copy.
-- **Size:** at most about 100,000 tokens, half of a 200,000-token context window. If the conversation
-  is longer, the earliest messages are left out and the new session starts with a note saying so.
-- **The first message** says that the conversation continues a Claude Code or Codex session, with its
-  id and folder, and that the tool calls in it were made by the other agent.
-- **The source session is not changed.** The new session has its own id and its own file:
-  `~/.claude/projects/<folder>/<id>.jsonl` for Claude Code, `~/.codex/sessions/YYYY/MM/DD/rollout-…jsonl`
-  for Codex. A Codex session names the model provider set in `~/.codex/config.toml` (`openai` if none).
-- **In the catalog** the new session is marked "from Claude Code" or "from Codex", and both cards link
-  to each other. Its copied messages are not indexed or counted again: search and Statistics see them
-  once, in the source session.
-- An agent turned off in **Settings → AI Session Atlas → Agents** is shown disabled in the menu.
-  Outside Obsidian (in a browser) the menu creates the session and shows the command to run.
+- **Launch arguments** come from the selected agent's settings in Obsidian. Switching to an
+  existing tab or attaching to a running Claude Code job starts no new agent process.
+- **History** includes the latest compaction summary and the conversation since then. Tool calls
+  appear as text with selected details and up to 800 characters of output. Atlas leaves out
+  reasoning, encrypted content and attachments. It never submits a prompt during import.
+- **Size** is limited to about 100,000 tokens. The first message identifies the source agent,
+  session and folder. It tells you if Atlas dropped earlier messages to fit.
+- **The new session** gets its own ID and a numbered title. If Codex cannot save the title,
+  Atlas shows a warning. A Codex copy uses the provider from `~/.codex/config.toml` or defaults
+  to `openai`. An OpenCode copy requires its local 2.3.2 service and a matching data folder.
+- **In the catalog**, each card links to the other. The source keeps the original messages
+  in Search and Statistics. Only new activity counts toward the copy.
+- **In a browser**, review the destination before creating a copy. The command you can copy
+  uses your terminal's own configuration and omits the plugin's extra launch arguments.
 
 ### Session groups
 
@@ -414,8 +410,9 @@ never started.
 | `~/.agent-mail/` (or `$AGENT_MAIL_HOME`, or the Agent Mail folder set in settings) | read, write | Agent Mail: letters between agents as JSON files (`<name>/inbox/`, `<name>/read/`), which tab a mailbox belongs to, and the watch that wakes an agent when mail arrives |
 | `~/.claude/settings.json` (default profile) | write when you confirm installation or removal | Configures the AI Session Atlas status line (see below) |
 | A session's transcript in `~/.claude/projects/` | append, only when you rename a session | Saves the new name where Claude Code reads it |
-| A new file in `~/.claude/projects/<folder>/` | create, only when you use **Resume with… → Claude Code** | A new Claude Code session made from a Codex session |
-| A new file in `~/.codex/sessions/YYYY/MM/DD/` | create, only when you use **Resume with… → Codex** | A new Codex session made from a Claude Code session |
+| A new file in `~/.claude/projects/<folder>/` | create, only when you use **Resume with… → Claude Code** | A new Claude Code session made from a Codex or OpenCode session |
+| A new file in `~/.codex/sessions/YYYY/MM/DD/` | create, only when you use **Resume with… → Codex** | A new Codex session made from a Claude Code or OpenCode session |
+| OpenCode local service | import when you use **Resume with… → OpenCode** | A new OpenCode session made from a Claude Code or Codex session |
 | A session's files in `~/.claude/` and its lines in `~/.claude/history.jsonl` | delete, only when you delete a session | See "Deleting a session" below |
 | A Codex session's files in `~/.codex/sessions/` and `~/.codex/archived_sessions/`, its lines in `~/.codex/history.jsonl` | delete, only when you delete a Codex session | See "Deleting a session" below |
 | `~/Library/Application Support/session-atlas/codex-waits/` | write, by the Codex hook, only while it is on | One small file per Codex session: when it started waiting for an approval |
@@ -431,12 +428,10 @@ Codex records its trust of the hook in `config.toml` itself, when you allow it i
 `/hooks`. The plugin creates a new session file only when you use **Resume with…** and deletes files
 only when you delete a session.
 
-**Resume with…** (Search card) creates a new session file of the other agent: in `~/.claude/projects/`
-for Claude Code or in `~/.codex/sessions/` for Codex. It happens only after a dialog that names the
-folder; the file is created once and never overwritten, and the source session is only read. The new
-file holds a copy of the conversation since its last context compaction (see "Resume with another
-agent").
-Delete the new session like any other if you no longer need it.
+When you choose a different agent in **Resume with…**, Atlas creates a new session in
+`~/.claude/projects/` for Claude Code or `~/.codex/sessions/` for Codex, or asks the local OpenCode
+service to import it into the selected profile. The source is read only. You can delete the copy
+like any other session. See [Resume with another agent](#resume-with-another-agent).
 
 **Processes.**
 - `python3 -m atlas.cli serve --port 8787` from the data folder: the catalog server. It stops when the

@@ -10,17 +10,13 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
-import uuid
 from datetime import datetime, timezone
 from itertools import count
 
 from . import (
     actions,
-    agent_claude,
-    agent_codex,
     agents,
     codex_procs,
-    codex_rollouts,
     convert_read,
     convert_write,
     forks,
@@ -77,16 +73,11 @@ def plan(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     messages, omitted = _messages(src, session_id, target)
     return {"agent": target, "same_agent": False, "cwd": src["cwd"], "messages": len(messages),
             "chars": sum(len(text) for _, text, _ in messages), "omitted": omitted,
-            "folder": _target_dir(target, os.path.realpath(src["cwd"]))}
+            "folder": _destination(target, os.path.realpath(src["cwd"])).folder}
 
 
-def _target_dir(target: str, cwd: str) -> str:
-    if _target(target) == agents.CLAUDE:
-        try:
-            return convert_write.claude_folder(agent_claude.source_root(), cwd)
-        except ConvertError:
-            raise ConvertError(msg("convert.long_folder")) from None
-    return os.path.join(codex_rollouts.codex_home(), "sessions")
+def _destination(target, cwd):
+    return agents.operation(target, "convert_writer")(cwd)
 
 
 def _free_title(conn: sqlite3.Connection, title: str | None) -> str | None:
@@ -117,16 +108,8 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     cwd = os.path.realpath(src["cwd"])
     at = datetime.now(timezone.utc)
     stamp = convert_write.iso(at)
-    if target == agents.CLAUDE:
-        new_id = str(uuid.uuid4())
-        path = os.path.join(_target_dir(target, cwd), new_id + ".jsonl")
-        records = agents.operation(target, "convert_writer")(messages, new_id, cwd, None, at)
-    else:
-        new_id = convert_write.uuid7()
-        path = convert_write.codex_path(codex_rollouts.codex_home(), new_id, at)
-        records = agents.operation(target, "convert_writer")(messages, new_id, cwd, at,
-                                                           convert_write.codex_provider(codex_rollouts.codex_home()))
-    text = convert_write.serialize(records)
+    draft = _destination(target, cwd).prepare(messages, at)
+    new_id, path = draft.session_id, draft.path
     # Share the indexer lock: a large indexing transaction can exceed SQLite's busy timeout.
     # Prepare history above, then publish the link before the discoverable transcript.
     with index.writer_lock():
@@ -134,8 +117,6 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
         if agents.collision(conn, new_id, target):
             raise ConvertError(msg("session_id.collision"))
         title = _free_title(conn, src["title"])
-        trailer = (convert_write.serialize([convert_write.claude_title(new_id, title)])
-                   if target == agents.CLAUDE and title else "")
         # The link goes first: an index pass between the two writes must already skip the copies.
         with conn:
             conn.execute("INSERT INTO conversions (session_id, source_session_id, source_agent, agent, path, at) "
@@ -143,8 +124,8 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
             if title:
                 conn.execute("INSERT INTO conversion_titles (session_id, title) VALUES (?,?)", (new_id, title))
         try:
-            convert_write.write_new(path, text + trailer)
-        except OSError:
+            draft.publish(title)
+        except (OSError, ConvertError):
             try:
                 with conn:
                     conn.execute("DELETE FROM conversions WHERE session_id=?", (new_id,))
@@ -154,9 +135,9 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     result = {"agent": target, "session_id": new_id, "cwd": cwd, "converted": True, "path": path,
               "source_session_id": session_id, "omitted": omitted, "messages": len(messages),
               "title": title, **launch_response(actions.resume_launch(cwd, new_id, agent=target))}
-    if target == agents.CODEX and title:
+    if draft.rename and title:
         # Codex finds the new rollout by its id. Run the native rename outside the indexer's lock.
-        _, warning = agent_codex.write_title(path, new_id, title)
+        _, warning = draft.rename(path, new_id, title)
         if warning:
             result["title_warning"] = warning
     return result

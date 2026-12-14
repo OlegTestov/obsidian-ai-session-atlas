@@ -29,11 +29,13 @@ class AgentMethods {
   addAgentButtons() {
     registerAgentIcons();
     this.agentRibbons = {};
+    this.agentCommandNames = {};
     // A disabled agent has no button and no palette command; enabling applies at once, without a restart.
     for (const kind of agentKinds) {
       if (!supportsTerminal(kind)) continue;
       const { icon, paletteId } = terminalAgent(kind);
       const name = this.t("agent.newSession", { agent: getAgent(kind).label });
+      this.agentCommandNames[kind] = name;
       this.agentRibbons[kind] = this.addRibbonIcon(icon, name, () => this.openAgent(kind));
       this.addCommand({ id: paletteId,
                         name,

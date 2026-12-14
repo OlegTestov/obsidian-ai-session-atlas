@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { captureStyle, until } from "./obsidian-checks.mjs";
+import { captureSettings as capturePane, settingsText } from "./settings-capture.mjs";
 
 const HEADINGS = {
-  en: ["Agents", "Catalog", "AI features", "Notifications", "Mail", "Diagnostics"],
-  ru: ["Агенты", "Каталог", "ИИ-функции", "Уведомления", "Почта", "Диагностика"],
+  en: ["Catalog", "General", "Terminal", "Agents", "AI features", "Notifications", "Agent Mail", "Diagnostics"],
+  ru: ["Каталог", "Общие", "Терминал", "Агенты", "ИИ-функции", "Уведомления", "Почта между агентами", "Диагностика"],
 };
-const CATALOG_READY = /^(?:Ready · (?:\d+ sessions|no sessions found yet)|Готов · (?:\d+ сессий|сессии пока не найдены))$/u;
+const CATALOG_READY = /^(?:Ready\. Open the local page to search and resume sessions, follow live activity and view usage\.|Готово\. На локальной странице ты можешь искать и возобновлять сессии, следить за работой агентов и смотреть статистику\.)$/u;
+const EMPTY = /^(?:No sessions found\. Check Data folder under each agent, then rescan\.(?: To start, choose “.+” in the command palette\.)?|Сессии не найдены\. Проверь папку данных каждого агента и нажми «Сканировать заново»\.(?: Для начала выбери в палитре команд «.+»\.)?)$/u;
 const status = panel => panel.locator(".session-atlas-status");
 const settingsPanel = page => page.locator(".vertical-tab-content:not([data-atlas-settings-shot])");
 const SETTINGS_CLOSE_BUTTON = ".modal-close-button, :scope > .modal-header-button";
@@ -52,7 +54,7 @@ async function findSettingsPage(o) {
   return null;
 }
 
-async function waitForSettingsClose(o, page) {
+export async function waitForSettingsClose(o, page) {
   await until("Settings to close", async () =>
     (page === o.page || page.isClosed()) && await o.page.evaluate(() => {
       const settings = window.app.setting;
@@ -60,11 +62,27 @@ async function waitForSettingsClose(o, page) {
     }));
 }
 
+export async function openCatalogFromSettings(o, catalog, port) {
+  const settings = catalog.page();
+  const opened = () => o.page.frames().some(frame => frame.url().startsWith(`http://127.0.0.1:${port}`));
+  assert.equal(opened(), false, "The fixture must start without a catalog frame");
+  try {
+    await catalog.press("Enter");
+  } catch (error) {
+    // Successful activation closes the pop-out and can race the key-up acknowledgment.
+    if (settings === o.page || !settings.isClosed() || !error.message.includes("Target page, context or browser has been closed")) throw error;
+  }
+  await until("the Atlas view from settings", opened);
+  await waitForSettingsClose(o, settings);
+}
+
 export async function waitForCatalogReady(panel, timing = { timeout: 60000 }) {
   const description = status(panel).locator(":scope > .setting-item .setting-item-description").filter({ visible: true });
   await until("the Catalog row to report Ready", async () => {
     const texts = await description.allInnerTexts();
-    return texts.length === 1 && CATALOG_READY.test(texts[0].trim());
+    const counts = await status(panel).locator(".session-atlas-count").allInnerTexts();
+    if (texts.length !== 1 || counts.length !== 1) return false;
+    return counts[0] === "0" ? EMPTY.test(texts[0].trim()) : /^[1-9]\d*$/.test(counts[0]) && CATALOG_READY.test(texts[0].trim());
   }, timing);
 }
 
@@ -73,6 +91,23 @@ export const row = (panel, label) => panel.getByText(label, { exact: true })
   .locator("xpath=ancestor::div[contains(concat(' ',normalize-space(@class),' '),' setting-item ')][1]");
 
 export const pageRow = (panel, label) => row(panel, label).and(panel.locator(".setting-item.mod-navigable"));
+
+async function hoverAgent(snapshot) {
+  // Hover the expanded clone itself. cloneNode does not preserve :hover from the live pane.
+  const agent = pageRow(snapshot, "Claude Code");
+  const idle = await agent.evaluate(el => getComputedStyle(el).backgroundColor);
+  await agent.hover();
+  await until("the whole Claude Code row to highlight", () => agent.evaluate((el, before) => {
+    const css = getComputedStyle(el);
+    return css.cursor === "pointer" && css.backgroundColor !== before;
+  }, idle), { timeout: 3000, every: 100 });
+}
+
+export async function captureTourPage(panel, base, hover = false) {
+  const text = await captureSettings(panel, base + ".png", { text: settingsText, hover: hover ? hoverAgent : undefined });
+  assert.ok(text.trim(), `Empty settings capture: ${base}`);
+  fs.writeFileSync(base + ".txt", text);
+}
 
 export async function typeText(input, value) {
   await input.focus();
@@ -86,38 +121,13 @@ export async function backToSettings(panel) {
   await status(overview).waitFor();
 }
 
-// The settings pane scrolls independently of the page. Expand a snapshot of the actual rendered
-// pane, including live form values, so the screenshot shows every row at its normal width.
-export async function captureSettings(panel, file) {
-  const height = await panel.evaluate(el => {
-    const snapshot = el.cloneNode(true);
-    const original = el.querySelectorAll("input, textarea, select");
-    snapshot.querySelectorAll("input, textarea, select").forEach((field, i) => { field.value = original[i].value; });
-    snapshot.dataset.atlasSettingsShot = "";
-    Object.assign(snapshot.style, {
-      position: "absolute", top: "0", left: "0", zIndex: "99999", height: "auto",
-      width: `${el.getBoundingClientRect().width}px`, maxHeight: "none", overflow: "visible",
-      background: "var(--background-primary)",
-    });
-    el.ownerDocument.body.append(snapshot);
-    return snapshot.scrollHeight;
-  });
-  const page = panel.page();
-  const snapshot = page.locator("[data-atlas-settings-shot]");
-  let cdp;
+// CDP captures bypass Playwright's screenshot style option. Hide the overlay before measuring the pane.
+export async function captureSettings(panel, file, options) {
+  const style = await panel.page().addStyleTag({ content: captureStyle });
   try {
-    cdp = await page.context().newCDPSession(page);
-    const width = await page.evaluate(() => window.innerWidth);
-    await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: height + 2, deviceScaleFactor: 1, mobile: false });
-    const png = await snapshot.screenshot({ path: file, scale: "css", animations: "disabled", style: captureStyle });
-    assert.ok(png.readUInt32BE(20) >= height, `settings screenshot clipped: ${file}`);
+    return await capturePane(panel, file, options);
   } finally {
-    try {
-      if (cdp) await cdp.send("Emulation.clearDeviceMetricsOverride");
-    } finally {
-      await cdp?.detach().catch(() => {});
-      await snapshot.evaluate(el => el.remove()).catch(() => {});
-    }
+    await style.evaluate(el => el.remove());
   }
 }
 
@@ -176,7 +186,12 @@ export async function openSettings(o, lang, theme) {
   await panel.locator(".session-atlas-status").waitFor();
   await until(`the settings ${themeClass}`, () => page.locator(`body.${themeClass}`).count());
   const names = await panel.locator(".setting-item-heading .setting-item-name, .setting-group-heading").allTextContents();
-  assert.deepEqual(names.map(name => name.trim()), HEADINGS[lang]);
+  const expected = HEADINGS[lang] ?? await o.page.evaluate(() => {
+    const plugin = app.plugins.plugins["session-atlas"];
+    return ["cfg.heading", "settings.general", "settings.terminal", "settings.agentsHeading",
+      "ai.heading", "settings.notificationsHeading", "adv.mail", "adv.diagnostics"].map(key => plugin.t(key));
+  });
+  assert.deepEqual(names.map(name => name.trim()), expected);
   return panel;
 }
 
@@ -212,10 +227,15 @@ async function runSettingsLayout(o, port, shots) {
     await o.page.evaluate(() => app.setting.close());
     await waitForSettingsClose(o, panel.page());
   };
-  const checkDiagnostics = async (panel, label = "Catalog address") => {
+  const checkDiagnostics = async (panel, label = "Local catalog address") => {
     const address = row(panel, label);
-    await address.getByText(`http://127.0.0.1:${port}`, { exact: true }).waitFor();
-    assert.equal(await address.getByRole("button").count(), 2, "Diagnostics should have one Restart and one Rescan button");
+    await address.getByText(`http://127.0.0.1:${port}`, { exact: false }).waitFor();
+    const ru = label.startsWith("Адрес");
+    const restart = ru ? "Перезапустить каталог" : "Restart catalog";
+    const rescan = ru ? "Сканировать заново" : "Rescan sessions";
+    assert.deepEqual(await address.getByRole("button").allInnerTexts(), [restart]);
+    assert.deepEqual(await status(panel).getByRole("button").allInnerTexts(), [ru ? "Открыть каталог" : "Open catalog", rescan]);
+    for (const name of [restart, rescan]) assert.equal(await panel.getByRole("button", { name, exact: true }).count(), 1);
   };
 
   await until("the isolated catalog to respond", () => o.page.evaluate(async () => {
@@ -276,7 +296,7 @@ async function runSettingsLayout(o, port, shots) {
   agent = await agentSettingsPanel(en.page(), "Claude Code");
   assert.equal(await launchArgs(agent).inputValue(), originalArgs);
   await backToSettings(agent);
-  const notify = row(en, "Notify when a reply is ready or a decision is needed").locator(".checkbox-container");
+  const notify = row(en, "Show notifications in Obsidian").locator(".checkbox-container");
   const hold = row(en, "Obsidian notification duration").locator("select:not(.is-measuring)");
   const time = await hold.inputValue();
   await notify.click();
@@ -290,12 +310,12 @@ async function runSettingsLayout(o, port, shots) {
   await captureSettings(en, path.join(shots, "settings-en-light.png"));
 
   const catalog = status(en).getByRole("button", { name: "Open catalog", exact: true });
-  await catalog.click();
-  await until("the Atlas view from settings", () => o.page.frames().some(frame => frame.url().startsWith(`http://127.0.0.1:${port}`)));
-  await waitForSettingsClose(o, en.page());
+  await en.getByRole("link", { name: "Open the catalog", exact: true }).click();
+  assert.ok(await catalog.evaluate(el => el === el.ownerDocument.activeElement));
+  await openCatalogFromSettings(o, catalog, port);
   const ru = await openSettings(o, "ru", "obsidian");
   await waitForCatalogReady(ru);
-  await checkDiagnostics(ru, "Адрес каталога");
+  await checkDiagnostics(ru, "Адрес локального каталога");
   await captureSettings(ru, path.join(shots, "settings-ru-dark.png"));
   await closeSettings(ru);
 
@@ -309,13 +329,20 @@ async function runSettingsLayout(o, port, shots) {
   await until("the isolated catalog to stop", () => o.page.evaluate(async () =>
     !(await app.plugins.plugins["session-atlas"].healthInfo())));
   const stopped = await openSettings(o, "en", "moonstone");
-  await status(stopped).getByText("Catalog unavailable", { exact: true }).waitFor();
+  await status(stopped).getByText(/^Atlas can’t reach the local catalog\./).waitFor();
   assert.ok(await status(stopped).getByRole("button", { name: "Open catalog", exact: true }).isDisabled());
-  assert.ok(await status(stopped).getByRole("button", { name: "Rescan", exact: true }).isDisabled());
-  const restart = status(stopped).getByRole("button", { name: "Restart catalog", exact: true });
+  assert.ok(await status(stopped).getByRole("button", { name: "Rescan sessions", exact: true }).isDisabled());
+  const restart = row(stopped, "Local catalog address").getByRole("button", { name: "Restart catalog", exact: true });
   assert.ok(await restart.isEnabled());
   await checkDiagnostics(stopped);
   await captureSettings(stopped, path.join(shots, "settings-server-stopped.png"));
+  const recovery = status(stopped).getByRole("link", { name: "Go to Diagnostics → Restart catalog" });
+  await recovery.focus();
+  // Stay focused through two 2.5s health checks, even if the outage reason changes.
+  await new Promise(resolve => setTimeout(resolve, 5300));
+  assert.ok(await recovery.evaluate(el => el === el.ownerDocument.activeElement));
+  await recovery.press("Enter");
+  assert.ok(await restart.evaluate(el => el === el.ownerDocument.activeElement));
   await restart.click();
   try {
     await waitForCatalogReady(stopped);

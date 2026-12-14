@@ -715,3 +715,15 @@ button.stop{color:var(--warn);border-color:var(--warn)}
 .oc-custom{box-sizing:border-box;max-width:100%;margin-top:4px}
 .oc-custom-row{display:flex;align-items:baseline;gap:5px}
 .oc-custom-row .oc-custom{min-width:0}
+
+html:lang(zh-CN) body { font-family: system-ui, "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+html:lang(ja) body { font-family: system-ui, "Hiragino Sans", "Noto Sans CJK JP", sans-serif; }
+html:is(:lang(ja), :lang(zh-CN)) body { line-break: strict; word-break: normal; }
+/* Session titles can begin with an unbroken path copied from a handoff. */
+html:is(:lang(de), :lang(fr), :lang(es), :lang(pt-BR), :lang(ja), :lang(zh-CN)) #list .row {
+  overflow-wrap: anywhere;
+}
+html:is(:lang(de), :lang(fr), :lang(es), :lang(pt-BR)) :is(#filter-body, dialog, .meta, .seg button) {
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}

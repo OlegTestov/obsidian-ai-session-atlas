@@ -1,3 +1,4 @@
+import { checkDictionary, languages } from "./helpers/locales.mjs";
 // The Obsidian plugin bridge without Obsidian.
 //
 // The key property: commands run only on messages from the catalog. The catalog page shows text from
@@ -2023,11 +2024,31 @@ describe("languages", () => {
   });
   it("translation: substitution and the English fallback", () => {
     assert.equal(i18n.translate("ru", "terminal.opened", { label: "X" }), "Открыто: X");
-    assert.equal(i18n.translate("de", "close.keep"), "Keep open");
+    assert.equal(i18n.translate("xx", "close.keep"), "Keep open");
     assert.equal(i18n.translate("ru", "no.such.key"), "no.such.key");
   });
-  it("Russian and English have the same keys", () => {
-    assert.deepEqual(Object.keys(i18n.STRINGS.ru).sort(), Object.keys(i18n.STRINGS.en).sort());
+  it("localized tab counts use the language of the actual translation", () => {
+    assert.match(i18n.translate("de", "group.chip.open", { name: "G", n: 1 }), /1 Tab\./);
+    assert.match(i18n.translate("de", "group.chip.open", { name: "G", n: 2 }), /2 Tabs\./);
+    const table = i18n.STRINGS.ja;
+    const saved = table["group.close.text"];
+    try {
+      delete table["group.close.text"];
+      assert.equal(i18n.translate("ja", "group.close.text", { n: 2 }), "All 2 tabs of the group will close.");
+    } finally {
+      table["group.close.text"] = saved;
+    }
+  });
+  it("every pin has the same keys and placeholders and wins over Auto", () => {
+    assert.deepEqual([...i18n.LANGUAGES].sort(), [...languages].sort());
+    for (const lang of languages) {
+      assert.equal(i18n.resolveLanguage(lang, "ru"), lang);
+      assert.equal(i18n.resolveLanguage("auto", lang), lang === "ru" ? "ru" : "en");
+      checkDictionary(i18n.STRINGS[lang], lang, i18n.STRINGS.en);
+      const strings = i18n.STRINGS[lang];
+      assert.ok(strings["updates.setting"].includes(strings["updates.title"]), lang);
+      assert.ok(strings["close.atlas.text"].includes(strings["atlas.open"]), lang);
+    }
   });
 });
 

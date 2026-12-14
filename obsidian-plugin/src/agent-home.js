@@ -12,6 +12,11 @@ export function withLegacyHomes(settings, config) {
   return next;
 }
 
+export function shortPath(value) {
+  const home = os.homedir();
+  return value === home || value?.startsWith(home + "/") ? "~" + value.slice(home.length) : value;
+}
+
 export function absoluteAgentHome(value) {
   const dir = String(value || "").trim();
   if (dir.startsWith("~/")) return path.join(os.homedir(), dir.slice(2));

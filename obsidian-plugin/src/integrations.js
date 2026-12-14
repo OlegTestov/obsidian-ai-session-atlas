@@ -171,7 +171,9 @@ export async function applyIntegration(plugin, adapter, plan) {
   }
   if (!plan.unlink) adapter.setDisabled?.(plugin, plan.file, plan.entry, plan.inert);
   if (remember(plugin, adapter, plan.file, plan.install || plan.inert ? plan.entry : null, plan.created)) {
-    await plugin.saveData?.(plugin.settings);
+    // The file and backup have already changed. Only the Atlas record can be retried.
+    try { await plugin.saveData?.(plugin.settings); }
+    catch { return { backup: plan.backup, inert: plan.inert, recordFailed: true }; }
   }
   return { backup: plan.backup, inert: plan.inert };
 }

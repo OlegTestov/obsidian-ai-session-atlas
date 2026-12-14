@@ -30,26 +30,73 @@ const saveImage = (view, image) => saveClipboardImage(view.plugin.dataDir(), ima
 
 const CODEX_ERROR = /^■\s+You['’]ve hit your (?:usage|rate) limit\b/i;
 
-// Only an explicit "always" is evidence. Profiles and ambiguous TOML don't tell us
-// which buffer to use for a tab launched by the previous plugin.
+// Never decode a possibly escaped TOML key to infer a terminal mode.
+const escapedRoot = /^\s*["'][^"']*\\/;
+const quotedTui = name => /^["']tui["']/.test(name) || escapedRoot.test(name);
+const ambiguousField = name => /^alternate_screen\b/.test(name) || /["'\\]/.test(name);
+function ambiguousRoot(name) {
+  const dotted = /^tui\s*\.\s*(.*)$/.exec(name);
+  return quotedTui(name) || name === "tui" || (dotted && ambiguousField(dotted[1]));
+}
+
+// Inside a collection even a line starting with "[" is a value, not a header.
+function scanCollections(line, closers) {
+  let quote = "";
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (quote === '"' && ch === "\\") i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === "#") break;
+    else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "[") closers.push("]");
+    else if (ch === "{") closers.push("}");
+    else if ((ch === "]" || ch === "}") && closers.pop() !== ch) return false;
+  }
+  return !quote;
+}
+
+// A truncated pre-tracker tail has lost its startup switches. Codex uses the
+// alternate screen by default, but don't infer it from ambiguous profiles.
 function configuredAltScreen(home) {
   if (!home || !path.isAbsolute(home)) return false;
+  const file = path.join(home, "config.toml");
   try {
-    const file = path.join(home, "config.toml");
-    const stat = fs.statSync(file);
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (!stat) return true;
     if (!stat.isFile() || stat.size > 1024 * 1024) return false;
-    let table = "", value;
+    let table = "", seen = false, tuiTable = false;
+    const closers = [];
     for (const raw of fs.readFileSync(file, "utf8").split("\n")) {
       const line = raw.trim();
-      if (line.startsWith("#")) continue;
-      if (/"""|'''/.test(line)) return false; // a multiline string could contain a fake [tui]
-      if (line.startsWith("[")) table = /^\[\s*tui\s*\]\s*(?:#.*)?$/.test(line) ? "tui" : "other";
-      const key = table === "tui" ? /^alternate_screen\s*=/ : /^tui\s*\.\s*alternate_screen\s*=/;
-      if (table === "other" || !key.test(line)) continue;
-      if (value !== undefined) return false;
-      value = line.replace(key, "").trim();
+      if (!line || line.startsWith("#")) continue;
+      if (/"""|'''/.test(line)) return false;
+      const continuation = closers.length > 0;
+      if (!continuation && line.startsWith("[")) {
+        const header = /^\[\s*(.+?)\s*\]\s*(?:#.*)?$/.exec(line);
+        if (!header || quotedTui(header[1])) return false;
+        table = header[1];
+        if (table.startsWith("[") && ambiguousRoot(table.slice(1, -1).trim())) return false;
+        if (/^tui\s*\./.test(table) && ambiguousRoot(table)) return false;
+        if (table === "tui") {
+          if (tuiTable || seen) return false;
+          tuiTable = true;
+        }
+        continue;
+      }
+      if (!scanCollections(line, closers)) return false;
+      if (continuation) continue;
+      if (table && table !== "tui") continue;
+      const key = table ? /^alternate_screen\s*=/ : /^tui\s*\.\s*alternate_screen\s*=/;
+      if (!key.test(line)) {
+        const name = line.split("=", 1)[0].trim();
+        if (table ? ambiguousField(name) : ambiguousRoot(name)) return false;
+        continue;
+      }
+      if (seen || !/^(["'])(?:always|auto)\1\s*(?:#.*)?$/.test(line.replace(key, "").trim())) return false;
+      seen = true;
     }
-    return /^(["'])always\1\s*(?:#.*)?$/.test(value || "");
+    return closers.length === 0;
   } catch { return false; }
 }
 
@@ -62,14 +109,14 @@ function legacyModes(settings = {}, home) {
     const option = /^(?:-q*c=?|--config(?:=|$))/.exec(args[i]);
     if (!option) continue;
     const entry = args[i].slice(option[0].length) || args[++i];
-    if (!entry || /^\s*(?:tui|"tui"|'tui')\s*(?:[.=]|$)/.test(entry)) return "";
+    if (!entry || escapedRoot.test(entry) || /^\s*(?:tui|"tui"|'tui')\s*(?:[.=]|$)/.test(entry)) return "";
   }
   return configuredAltScreen(home) ? LEGACY_TUI_MODES : "";
 }
 
 registerAgentAdapter("codex", {
   settings: {
-    fields: terminalSettings, integrations: [codexHook], hideIntegrationInstallWhenOff: true,
+    fields: terminalSettings, argsExample: "--profile demo", integrations: [codexHook], hideIntegrationInstallWhenOff: true,
     limits: { key: "codex_usage_enabled", label: "setup.codexLimits", toggle: true, default: true },
   },
   paletteId: "open-codex-terminal", icon: AGENT_ICONS.codex, parse: codexLaunch, saveImage,

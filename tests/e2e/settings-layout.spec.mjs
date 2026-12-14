@@ -13,10 +13,10 @@ const pane = `
         <div class="session-atlas-status">
           <div class="setting-item">
             <div class="setting-item-info">
-              <div class="setting-item-name">Catalog</div>
+              <div class="setting-item-name">Sessions</div>
               <div class="setting-item-description">Checking…</div>
             </div>
-            <div class="setting-item-control"><button>Open catalog</button></div>
+            <div class="setting-item-control"><span class="session-atlas-count">3</span><button>Open catalog</button></div>
           </div>
         </div>
       </div>
@@ -33,7 +33,7 @@ test("the Catalog controls and label align with native sibling rows", async ({ p
     .setting-item { display: flex; justify-content: space-between; }
     .setting-group .setting-item:not(.setting-item-heading) { padding: 18px 20px; }
   ` });
-  await page.addStyleTag({ content: fs.readFileSync(new URL("../../obsidian-plugin/styles.css", import.meta.url), "utf8") });
+  await page.addStyleTag({ content: fs.readFileSync(new URL("../../obsidian-plugin/settings.css", import.meta.url), "utf8") });
   const [catalog, sibling] = await page.locator(".setting-item-name").all();
   const [open, other] = await page.getByRole("button").all();
   expect((await catalog.boundingBox()).x).toBe((await sibling.boundingBox()).x);
@@ -54,7 +54,9 @@ test("the Catalog wait reads a replacement row and requires a complete Ready sta
   }, text);
   await describe("Ready · 3 pending checks");
   await assert.rejects(waitForCatalogReady(panel, { timeout: 100, every: 10 }), /timed out/);
-  await describe("Готов · сессии пока не найдены");
+  await describe("Сессии не найдены. Проверь папку данных каждого агента и нажми «Сканировать заново».");
+  await assert.rejects(waitForCatalogReady(panel, { timeout: 100, every: 10 }), /timed out/);
+  await panel.locator(".session-atlas-count").evaluate(el => { el.textContent = "0"; });
   await waitForCatalogReady(panel, { timeout: 1000, every: 10 });
   await describe("Catalog unavailable");
   const ready = waitForCatalogReady(panel, { timeout: 2000, every: 10 });
@@ -62,7 +64,8 @@ test("the Catalog wait reads a replacement row and requires a complete Ready sta
     const row = box.firstElementChild.cloneNode(true);
     box.replaceChildren();
     await new Promise(resolve => window.setTimeout(resolve, 50));
-    row.querySelector(".setting-item-description").textContent = "Ready · 3 sessions";
+    row.querySelector(".setting-item-description").textContent = "Ready. Open the local page to search and resume sessions, follow live activity and view usage.";
+    row.querySelector(".session-atlas-count").textContent = "3";
     box.append(row);
   });
   await ready;
@@ -118,11 +121,11 @@ test("the integration review closes while settings still shows the same path", a
   await page.setContent(`
     <div class="modal mod-settings">
       <div class="setting-item"><div class="setting-item-name"></div></div>
-      <div class="setting-item"><div class="setting-item-name">Install</div></div>
+      <div class="setting-item"><div class="setting-item-name">Claude Code status line</div><button>Install…</button></div>
     </div>
     <div class="modal mod-confirmation" hidden>
-      <p class="file"></p><pre>statusLine</pre><p class="backup"></p>
-      <button>Cancel</button><button>Install</button>
+      <p class="file"></p><details><summary>Review file changes</summary><pre>statusLine</pre></details><p class="backup"></p>
+      <button>Cancel</button><button>Install status line</button>
     </div>`);
   await page.exposeFunction("installIntegration", () => {
     fs.copyFileSync(file, file + ".session-atlas.bak");
@@ -134,8 +137,8 @@ test("the integration review closes while settings still shows the same path", a
     const review = document.querySelector(".mod-confirmation");
     settings.querySelector(".setting-item-name").textContent = file;
     review.querySelector(".file").textContent = file;
-    review.querySelector(".backup").textContent = `Atlas replaces the private backup at ${file}.session-atlas.bak.`;
-    settings.lastElementChild.onclick = () => { review.hidden = false; };
+    review.querySelector(".backup").textContent = `Atlas saves ${file.split("/").at(-1)}.session-atlas.bak alongside the file and replaces any older backup. Removal won’t restore it.`;
+    settings.lastElementChild.onclick = () => { review.querySelector("details").open = false; review.hidden = false; };
     const [cancel, install] = review.querySelectorAll("button");
     cancel.onclick = () => { review.hidden = true; };
     install.onclick = async () => { await window.installIntegration(); review.hidden = true; };
@@ -194,7 +197,7 @@ for (const [name, run, error] of [
     const directory = fs.readdirSync(testInfo.outputDir).find(entry => entry.startsWith("atlas-settings-results-"));
     assert.ok(explicitResults || directory, "the default results folder should be outside the fixture world");
     const results = explicitResults ?? testInfo.outputPath(directory);
-    expect(fs.readFileSync(path.join(results, name + "-failure.txt"), "utf8")).toContain("Catalog\nChecking…");
+    expect(fs.readFileSync(path.join(results, name + "-failure.txt"), "utf8")).toContain("Sessions\nChecking…");
     expect(fs.readFileSync(path.join(results, name + "-failure.txt"), "utf8")).not.toContain("Outgoing settings pane");
     const png = fs.readFileSync(path.join(results, name + "-failure.png"));
     expect(png.readUInt32BE(20)).toBeGreaterThanOrEqual(1200);

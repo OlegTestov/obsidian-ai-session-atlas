@@ -1,11 +1,26 @@
-// Plugin strings in two languages. The default follows Obsidian's interface language
-// (getLanguage()); the settings can pin one.
+// Auto keeps the original Russian/English split. Other languages are explicit pins.
 import { getLanguage } from "obsidian";
 import { agentKinds, getAgent } from "./agent-registry";
-import settingsRu from "./settings-lang-ru";
-import settingsEn from "./settings-lang-en";
+import { SETTINGS } from "./settings-languages";
+import pluginEs from "./plugin-lang-es";
+import pluginZh from "./plugin-lang-zh-CN";
+import pluginDe from "./plugin-lang-de";
+import pluginFr from "./plugin-lang-fr";
+import pluginJa from "./plugin-lang-ja";
+import pluginPt from "./plugin-lang-pt-BR";
+
+const { en: settingsEn, ru: settingsRu } = SETTINGS;
+
+// Russian group labels give the count separately and use one wording for all integers.
+const fixedCount = text => [text, text, text];
 
 const STRINGS = {
+  "es": { ...SETTINGS["es"], ...pluginEs },
+  "zh-CN": { ...SETTINGS["zh-CN"], ...pluginZh },
+  "de": { ...SETTINGS["de"], ...pluginDe },
+  "fr": { ...SETTINGS["fr"], ...pluginFr },
+  "ja": { ...SETTINGS["ja"], ...pluginJa },
+  "pt-BR": { ...SETTINGS["pt-BR"], ...pluginPt },
   ru: {
     "terminal.promptUncertain": "Первый запрос мог не отправиться. Проверь терминал.",
     "group.chip.moveHint": "Перетащить группу · Alt+←/→ — сдвинуть с клавиатуры",
@@ -23,6 +38,12 @@ const STRINGS = {
     "updates.workspaces.desc": "Собери нужные сессии в именованные воркспейсы. Карточки остаются на месте, пока агенты работают.",
     "updates.cardGrid.title": "Сетки до 5 × 5",
     "updates.cardGrid.desc": "Выбирай от 1 до 5 строк и колонок в компактном и подробном видах.",
+    "updates.languages.title": "Ещё шесть языков",
+    "updates.languages.desc": "Выбери язык в разделе «Общие → Язык». На нём же будут новые сводки и заметки по сессиям.",
+    "updates.clickable.title": "Подсветка в настройках",
+    "updates.clickable.desc": "Строки, которые открывают страницу или выполняют действие, подсвечиваются при наведении. Нажимай в любом месте строки.",
+    "updates.saveCheck.title": "Проверка при сохранении",
+    "updates.saveCheck.desc": "Если в команде или аргументах ошибка, Atlas сохранит прежние рабочие настройки.",
     "updates.agentPages.title": "У каждого агента своя страница",
     "updates.agentPages.desc": "В разделе «Агенты» можно проверить путь к программе и её версию, выбрать папку данных и управлять интеграциями.",
     "updates.launchPreview.title": "Предпросмотр команды",
@@ -163,8 +184,8 @@ const STRINGS = {
     "group.menu.move": "Перенести в группу",
     "group.menu.remove": "Убрать из группы",
     "group.menu.workspace": "Создать воркспейс…",
-    "group.chip.open": "Группа «{name}», вкладок: {n}. Нажми — свернуть, правый клик — изменить",
-    "group.chip.folded": "Группа «{name}» свёрнута, вкладок: {n}. Нажми — развернуть, правый клик — изменить",
+    "group.chip.open": fixedCount("Группа «{name}», вкладок: {n}. Нажми — свернуть, правый клик — изменить"),
+    "group.chip.folded": fixedCount("Группа «{name}» свёрнута, вкладок: {n}. Нажми — развернуть, правый клик — изменить"),
     "group.editor.label": "Группа вкладок",
     "group.editor.name": "Название группы",
     "group.editor.namePlaceholder": "Название группы",
@@ -175,10 +196,10 @@ const STRINGS = {
     "group.editor.ungroup": "Разгруппировать",
     "group.editor.close": "Закрыть группу",
     "group.close.title": "Закрыть группу «{name}»?",
-    "group.close.text": "Закроются все вкладки группы: {n}.",
-    "group.close.textAgents": "Закроются все вкладки группы: {n}. Сессии агентов в них ({agents}) завершатся.",
+    "group.close.text": fixedCount("Закроются все вкладки группы: {n}."),
+    "group.close.textAgents": fixedCount("Закроются все вкладки группы: {n}. Сессии агентов в них ({agents}) завершатся."),
     "group.close.confirm": "Закрыть группу",
-    "group.close.textOnlyBackground": "Закроются все вкладки группы: {n}. Фоновые сессии Claude Code ({background}) продолжат работать: чтобы остановить, закрывайте их вкладки по одной.",
+    "group.close.textOnlyBackground": fixedCount("Закроются все вкладки группы: {n}. Фоновые сессии Claude Code ({background}) продолжат работать: чтобы остановить, закрывайте их вкладки по одной."),
     "group.close.textBackground": "Закроются все вкладки группы: {n}. Сессий агентов завершится: {ended}. Фоновые сессии Claude Code ({background}) продолжат работать: чтобы остановить, закрывайте их вкладки по одной.",
     "group.color.blue": "синяя",
     "group.color.red": "красная",
@@ -207,6 +228,12 @@ const STRINGS = {
     "updates.workspaces.desc": "Arrange sessions in named workspaces. Cards stay in their chosen positions while agents work.",
     "updates.cardGrid.title": "Grids up to 5 × 5",
     "updates.cardGrid.desc": "Choose up to five rows and columns in both compact and detailed views.",
+    "updates.languages.title": "Six more languages",
+    "updates.languages.desc": "Choose your language under General → Language. New summaries and session notes use it too.",
+    "updates.clickable.title": "Clickable settings",
+    "updates.clickable.desc": "Rows that open a page or run an action now highlight under the pointer. Click anywhere on the row.",
+    "updates.saveCheck.title": "Safer edits",
+    "updates.saveCheck.desc": "If a command or its arguments are invalid, Atlas keeps the last working settings.",
     "updates.agentPages.title": "A page for each agent",
     "updates.agentPages.desc": "Open Agents to check the executable and version, choose the data folder and manage integrations.",
     "updates.launchPreview.title": "Preview the launch command",
@@ -346,8 +373,10 @@ const STRINGS = {
     "group.menu.move": "Move to group",
     "group.menu.remove": "Remove from group",
     "group.menu.workspace": "Create workspace…",
-    "group.chip.open": "Group \u201c{name}\u201d, {n} tabs. Click to collapse, right-click to edit",
-    "group.chip.folded": "Group \u201c{name}\u201d is collapsed, {n} tabs. Click to expand, right-click to edit",
+    "group.chip.open": ["Group \u201c{name}\u201d, {n} tab. Click to collapse, right-click to edit",
+      "Group \u201c{name}\u201d, {n} tabs. Click to collapse, right-click to edit"],
+    "group.chip.folded": ["Group \u201c{name}\u201d is collapsed, {n} tab. Click to expand, right-click to edit",
+      "Group \u201c{name}\u201d is collapsed, {n} tabs. Click to expand, right-click to edit"],
     "group.editor.label": "Tab group",
     "group.editor.name": "Group name",
     "group.editor.namePlaceholder": "Name this group",
@@ -358,10 +387,13 @@ const STRINGS = {
     "group.editor.ungroup": "Ungroup",
     "group.editor.close": "Close group",
     "group.close.title": "Close group \u201c{name}\u201d?",
-    "group.close.text": "All {n} tabs of the group will close.",
-    "group.close.textAgents": "All {n} tabs of the group will close, ending the agent sessions in them ({agents}).",
+    "group.close.text": ["{n} tab will close.",
+      "All {n} tabs of the group will close."],
+    "group.close.textAgents": ["{n} tab will close, ending its agent session ({agents}).",
+      "All {n} tabs of the group will close, ending the agent sessions in them ({agents})."],
     "group.close.confirm": "Close group",
-    "group.close.textOnlyBackground": "All {n} tabs of the group will close. Claude Code background sessions ({background}) will keep running: close their tabs one by one to stop them.",
+    "group.close.textOnlyBackground": ["{n} tab will close. Its Claude Code background session ({background}) will keep running. Close the tab individually to stop it.",
+      "All {n} tabs of the group will close. Claude Code background sessions ({background}) will keep running: close their tabs one by one to stop them."],
     "group.close.textBackground": "All {n} tabs of the group will close. Agent sessions that end: {ended}. Claude Code background sessions ({background}) will keep running: close their tabs one by one to stop them.",
     "group.color.blue": "blue",
     "group.color.red": "red",
@@ -374,7 +406,7 @@ const STRINGS = {
     "group.color.grey": "grey",
   },
 };
-const LANGUAGES = ["ru", "en"];
+const LANGUAGES = Object.keys(SETTINGS);
 
 /** Language: the settings choice, else Obsidian's language; anything but Russian means English. */
 function resolveLanguage(setting, obsidianLanguage) {
@@ -392,9 +424,14 @@ function obsidianLanguage() {
 
 /** t(lang, key, {vars}): the string with {name} filled in; no translation → English; none at all → the key. */
 function translate(lang, key, vars) {
-  const table = STRINGS[lang] || STRINGS.en;
+  const table = Object.hasOwn(STRINGS, lang) ? STRINGS[lang] : STRINGS.en;
   const kind = /^(?:agent|ai\.agent|settings\.agent)\.([a-z][a-z0-9-]*)(?:\.command)?$/.exec(key)?.[1];
-  const text = table[key] ?? STRINGS.en[key] ?? (agentKinds.includes(kind) ? getAgent(kind).label : key);
+  let text = table[key] ?? STRINGS.en[key] ?? (agentKinds.includes(kind) ? getAgent(kind).label : key);
+  if (Array.isArray(text)) {
+    const source = table[key] && table !== STRINGS.en ? lang : "en";
+    const category = new Intl.PluralRules(source).select(vars?.n);
+    text = text[category === "one" ? 0 : category === "few" ? 1 : text.length - 1];
+  }
   return text.replace(/\{(\w+)\}/g, (m, name) => (vars && name in vars ? String(vars[name]) : m));
 }
 

@@ -8,30 +8,39 @@ function channel(plugin) {
   const owner = plugin.app || plugin;
   if (!owner[WRITES]) owner[WRITES] = new Map();
   const key = plugin.manifest ? plugin.manifest.id : "session-atlas";
-  if (!owner[WRITES].has(key)) owner[WRITES].set(key, { tail: null, failed: null, revision: 0, owner: null });
+  if (!owner[WRITES].has(key)) owner[WRITES].set(key, { tail: null, failed: null, owner: null });
   const state = owner[WRITES].get(key);
   if (!plugin.dataLease || plugin.dataLease.channel !== state) {
     if (state.owner) state.owner.retired = true;
-    plugin.dataLease = { channel: state, retired: false };
+    plugin.dataLease = { channel: state, retired: false, queued: new Set() };
     state.owner = plugin.dataLease;
   }
   return state;
 }
 
 class PluginData extends Plugin {
-  saveData(data) {
+  saveData(data, edit) {
     const state = channel(this);
     if (this.dataLease.retired) return Promise.resolve();
     let snapshot;
     try { snapshot = data == null ? data : JSON.parse(JSON.stringify(data)); } catch (error) { return Promise.reject(error); }
-    const revision = ++state.revision;
-    const saving = (state.tail ? state.tail.catch(() => {}) : Promise.resolve()).then(() => super.saveData(snapshot));
+    // Queued snapshots predate any in-flight Settings edits. Carry forward only
+    // successful edits, with this write's own field taking precedence.
+    const { queued } = this.dataLease;
+    if (snapshot != null) queued.add(snapshot);
+    const saving = (state.tail ? state.tail.catch(() => {}) : Promise.resolve()).then(() => {
+      queued.delete(snapshot);
+      edit?.(snapshot);
+      return super.saveData(snapshot);
+    });
     state.tail = saving;
     saving.then(() => {
-      if (revision === state.revision) state.failed = null;
+      if (edit) for (const later of queued) edit(later);
+      state.failed = null;
       if (state.tail === saving) state.tail = null;
     }, () => {
-      if (revision === state.revision) state.failed = { snapshot };
+      // Settings rejects the edit. Retrying it on reload would silently undo that decision.
+      if (!edit) state.failed = { snapshot };
       if (state.tail === saving) state.tail = null;
     });
     return saving;

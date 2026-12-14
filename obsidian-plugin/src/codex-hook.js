@@ -44,6 +44,15 @@ function offFlag(plugin, file, entry) {
 export const codexHook = {
   id: "codex-approvals", title: "codexHook", desc: "codexHook.desc", installed: "codexHook.approve", key: "hooks.PermissionRequest",
   agent: "codex", file: "hooks.json", installationId, aliases: ["Codex", "hooks", "notifications", "waiting", "хуки", "уведомления"],
+  review(plan, t) {
+    const { entry, edit, install } = plan;
+    const before = groups(plan.data);
+    const group = install ? { hooks: [entry] } : before.at(-1);
+    const operation = !edit ? "unchanged" : install ? "append" : before.length === 1 ? "removeKey" : "remove";
+    const note = [t("codexHook.details"), !legacyEntry(entry) && t("codexHook.id"),
+      entry.timeout != null && t("codexHook.timeout", { timeout: entry.timeout })].filter(Boolean).join(" ");
+    return { operation: t((plan.manual ? "codexHook.manual." : "codexHook.") + operation), value: edit ? group : null, note };
+  },
   read(data, known) {
     const owned = groups(data).flatMap(handlers).filter(entry => entry?.type === "command" && isOurCodexHook(entry.command));
     return owned.length === 1 && (!known || sameEntry(owned[0], known)) ? owned[0] : null;

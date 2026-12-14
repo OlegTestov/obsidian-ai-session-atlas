@@ -1,14 +1,14 @@
-// The page's two languages: en and ru. Strings live in the lang-*.js dictionaries (by area); this file holds the mechanics.
-// Language: ?lang= in the address (the plugin sets it from Obsidian's language or the settings), otherwise
-// the browser language. Classic script; tests load it into a node:vm context the same way.
+// Dictionaries register by area before the rest of the classic scripts run.
 (function (root) {
   const dicts = { en: {}, ru: {} };
-  let lang = "en";
+  const rules = new Map();
+  let lang = "en", separator = ".";
 
   /** Add a part of the dictionary: {en: {key: text}, ru: {key: text}}. Area keys do not overlap. */
   function add(part) {
     for (const [lg, entries] of Object.entries(part || {})) {
       dicts[lg] = dicts[lg] || {};
+      if (wanted && lg.toLowerCase() === wanted.toLowerCase()) setLang(lg);
       for (const [key, value] of Object.entries(entries)) {
         if (key in dicts[lg] && dicts[lg][key] !== value) throw new Error(`i18n: key ${key} already exists (${lg})`);
         dicts[lg][key] = value;
@@ -17,7 +17,9 @@
   }
 
   function setLang(value) {
-    lang = String(value || "").toLowerCase().startsWith("ru") ? "ru" : "en";
+    const tag = String(value || "").toLowerCase();
+    lang = Object.keys(dicts).find(key => key.toLowerCase() === tag) || (tag.startsWith("ru") ? "ru" : "en");
+    separator = (1.1).toLocaleString(locale())[1];
     if (root.document && root.document.documentElement) root.document.documentElement.lang = lang;
     return lang;
   }
@@ -37,20 +39,20 @@
     return fill(lookup(key), vars);
   }
 
-  /** Plural form: the dictionary holds [one, few, many] for ru and [one, other] for en; {n} is the number. */
+  /** Integer forms: [one, few, many] in Russian, [other] in Japanese/Chinese, [one, other] elsewhere. */
   function i18nN(key, n, vars) {
     const forms = lookup(key);
     if (!Array.isArray(forms)) return fill(forms, Object.assign({ n }, vars));
-    return fill(forms[pluralIndex(lang, n)] || forms[forms.length - 1], Object.assign({ n }, vars));
+    const source = key in dicts[lang] ? lang : "en";
+    return fill(forms[pluralIndex(source, n)], Object.assign({ n }, vars));
   }
 
   function pluralIndex(lg, n) {
-    const a = Math.abs(Number(n)) || 0;
-    if (lg !== "ru") return a === 1 ? 0 : 1;
-    const m10 = a % 10, m100 = a % 100;
-    if (m10 === 1 && m100 !== 11) return 0;
-    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return 1;
-    return 2;
+    if (!rules.has(lg)) rules.set(lg, new Intl.PluralRules(lg));
+    const category = rules.get(lg).select(n);
+    if (category === "one" || lg === "zh-CN" || lg === "ja") return 0;
+    // In es, fr and pt-BR, even multiples of a million use the ordinary plural here.
+    return lg === "ru" && category !== "few" ? 2 : 1;
   }
 
   /** A data value (status, sensitivity, source) in words; a value with no words shows as is. */
@@ -61,7 +63,11 @@
 
   /** Locale for dates and numbers. */
   function locale() {
-    return lang === "ru" ? "ru-RU" : "en-GB";
+    return lang === "ru" ? "ru-RU" : lang === "en" ? "en-GB" : lang;
+  }
+
+  function decimal(text) {
+    return String(text).replace(".", separator);
   }
 
   /** Markup: data-i18n is the text, data-i18n-title / -placeholder / -aria-label are attributes. */
@@ -74,14 +80,16 @@
     }
   }
 
-  const api = { add, setLang, lang: () => lang, i18n, i18nN, i18nValue, locale, dicts, pluralIndex, applyDom };
+  const api = { add, setLang, lang: () => lang, i18n, i18nN, i18nValue, locale, decimal, dicts, pluralIndex, applyDom };
   root.I18N = api;
   root.i18n = i18n;
   root.i18nN = i18nN;
   root.i18nValue = i18nValue;
   let wanted = null;
   try { wanted = new URLSearchParams(root.location.search).get("lang"); } catch { /* no address */ }
-  setLang(wanted || (root.navigator && root.navigator.language) || "en");
+  // Browser defaults stay unchanged. Only a query parameter opts into another language.
+  const browser = String(root.navigator?.language || "").toLowerCase();
+  setLang(wanted || (browser.startsWith("ru") ? "ru" : "en"));
   // Page scripts sit at the end of body: the markup exists and the dictionaries load before this call.
   root.addEventListener("DOMContentLoaded", () => applyDom(root.document));
 })(window);

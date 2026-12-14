@@ -59,7 +59,7 @@ function stepsTurn(t, last, busy, session, filter) {
     box.appendChild(prompt);
   }
   const ev = t.events || { events: [], earlier: 0 };
-  if (ev.earlier) box.appendChild(el("div", "fwho", i18n("feed.earlier", { n: ev.earlier })));
+  if (ev.earlier) box.appendChild(el("div", "fwho", i18nN("feed.earlier", ev.earlier)));
   const shown = ev.events.filter(e => AtlasLogic.stepPasses(e, filter));
   const tail = ev.events[ev.events.length - 1];
   shown.forEach(e => box.appendChild(stepRow(e, last && busy && e === tail && e.status === "run")));
@@ -79,7 +79,7 @@ function renderSteps(turns, s, filter, changeFilter, hasMore) {
   // With a filter, only turns that have matching steps: otherwise "none" rows bury the matches.
   const keep = turns.map((t, i) => [t, i]).filter(([t]) => filter === "all" || t.gap_before
     || ((t.events && t.events.events) || []).some(e => AtlasLogic.stepPasses(e, filter)));
-  if (!keep.length) return [stepFilterBar(turns, filter, changeFilter), el("p", "empty", i18n("feed.noMatchInTurns", { n: turns.length }))];
+  if (!keep.length) return [stepFilterBar(turns, filter, changeFilter), el("p", "empty", i18nN("feed.noMatchInTurns", turns.length))];
   return [stepFilterBar(turns, filter, changeFilter), ...keep.map(([t, i]) => stepsTurn(t, i === turns.length - 1, busy, s, filter))];
 }
 

@@ -49,7 +49,7 @@ def set_enabled(conn: sqlite3.Connection, on: bool) -> dict:
     return status(conn)
 
 
-def _agent(conn: sqlite3.Connection) -> tuple[str | None, str | None]:
+def _agent(conn: sqlite3.Connection, change: dict | None = None) -> tuple[str | None, str | None]:
     """(the agent it runs with, why it is paused or None). Turned on for one agent, it pauses when the
     settings would now send the sessions to another one (Claude Code no longer found, a changed choice)
     instead of sending them there unasked. An entry from before the agent was recorded is recorded now."""
@@ -63,8 +63,10 @@ def _agent(conn: sqlite3.Connection) -> tuple[str | None, str | None]:
             _set_meta(conn, KEY_BACKEND, current)
         return current, None
     if recorded != current:
-        return recorded, messages.msg("auto.paused", was=runner.agent_name(recorded),
-                                      now=runner.agent_name(current))
+        names = {"was": runner.agent_name(recorded), "now": runner.agent_name(current)}
+        if change is not None:
+            change.update(names)
+        return recorded, messages.msg("auto.paused", **names)
     return recorded, None
 
 
@@ -72,8 +74,10 @@ def status(conn: sqlite3.Connection, now: float | None = None) -> dict:
     last = _meta(conn, KEY_LAST)
     last_at = float(last) if last else None
     on = enabled(conn)
-    backend, paused = _agent(conn)
+    change = {}
+    backend, paused = _agent(conn, change)
     return {
+        **({"agent_change": change} if on and change else {}),
         "enabled": on,
         "agent": runner.agent_name(backend) if backend is not None else None,
         "paused": paused if on else None,

@@ -88,7 +88,7 @@ runs a small Python server on `127.0.0.1`. Atlas's optional AI features send dat
   the work in a new session. Hourly auto-classification is a separate switch, off by default.
 - **File explorer clicks** (off by default): left click opens a file in a new tab, middle click in
   the current one, and a file that is already open is focused instead of opened twice.
-- English and Russian interface.
+- Eight interface languages. Choose one under **General → Language**.
 
 ### Codex support
 
@@ -154,11 +154,10 @@ Checked with codex-cli 0.167.0 and 0.172.0. Differences from Claude Code:
 - **Limits.** The header on every view shows Codex's 5-hour and weekly limits when available. While
   the catalog is open, the server runs `codex app-server` to read account usage (`account/rateLimits/read`)
   as `/status` does, at most once every five minutes per Codex home. It skips the live read if the
-  executable or Codex home is missing. To turn off these checks, switch off **Ask OpenAI for Codex
-  usage limits** under **Settings → AI Session Atlas → Advanced: integrations**. The switch is on
+  executable or Codex home is missing. To turn off these checks, switch off **Check subscription limits** under **Settings → AI Session Atlas → Agents → Codex → Integrations**. The switch is on
   by default and applies without a restart. With it off, the header uses only limits recorded in local
   Codex session files, when available. Atlas shows the age of recorded limits ("3 h ago") and the reset
-  time for a window at 100%. Claude Code limits need the **Show Claude Code usage limits in the header** switch.
+  time for a window at 100%. Claude Code limits need the **Claude Code status line** integration.
 - **Cost.** Codex writes tokens but no cost. Statistics and live cards price Codex replies at OpenAI
   API prices from a table built into the plugin; a model the table does not know shows no cost.
   Prices can be fixed or added in `config.json` (see Usage).
@@ -172,12 +171,12 @@ Checked with codex-cli 0.167.0 and 0.172.0. Differences from Claude Code:
 
 Search, Active, Statistics and terminal tabs support OpenCode 2. Atlas was checked with **OpenCode 2.3.2**.
 Live cards from its service, actions from live cards (reply, permission, question, stop), Agent Mail and
-AI summaries and notes through an OpenCode model need exactly 2.3.2; with another version **Status → OpenCode** shows a version warning and Atlas refuses those actions.
+AI summaries and notes through an OpenCode model need exactly 2.3.2; with another version **Agents → OpenCode** shows a version warning and Atlas refuses those actions.
 
 - **Sessions.** Atlas opens `opencode.db` read-only and never writes to it directly. The default
   location is `~/.local/share/opencode/opencode.db` or `$XDG_DATA_HOME/opencode/opencode.db` when set.
-  To use a different folder, set **Settings → AI Session Atlas → Advanced: integrations → OpenCode data folder**.
-  OpenCode 1 databases yield no new sessions in Search or Statistics. **Status → OpenCode** shows
+  To use a different folder, set **Settings → AI Session Atlas → Agents → OpenCode → Data folder**.
+  OpenCode 1 databases yield no new sessions in Search or Statistics. **Agents → OpenCode** shows
   “OpenCode 1 is unsupported — upgrade to OpenCode 2”.
 - **Search and Statistics.** Atlas indexes session titles, prompt and reply text, tool names, shell
   commands and paths passed to OpenCode's read, edit and write tools. Reasoning text, tool output,
@@ -266,10 +265,9 @@ terminal tab with that agent's ordinary resume. Checked with Claude Code 2.1.289
 | Python | `python3` 3.8 or newer whose SQLite supports FTS5 with the trigram tokenizer. The system `python3` comes with Xcode Command Line Tools |
 | Agents | At least one of Claude Code, Codex or OpenCode 2. AI topics need Claude Code or Codex, installed and signed in; summaries and session notes can also use an OpenCode model. Checked with Claude Code 2.1.289, codex-cli 0.167.0 and 0.172.0, OpenCode 2.3.2. |
 
-The plugin looks for `python3` in this order: the path set in **Settings → AI Session Atlas → Advanced: diagnostics → Custom
-python3**, `/usr/bin/python3` (only when Command Line Tools are installed, so the plugin never runs
+The plugin looks for `python3` in this order: the path set in **Settings → AI Session Atlas → Diagnostics → Python for the catalog**, `/usr/bin/python3` (only when Command Line Tools are installed, so the plugin never runs
 the stub that opens the installer), `/opt/homebrew/bin/python3`, `/usr/local/bin/python3`. If none
-fits, a notice says so, and **Settings → AI Session Atlas → Status** shows the Python check and an
+fits, a notice says so, and **Settings → AI Session Atlas → Diagnostics** shows the Python check and an
 **Install Command Line Tools** button (it runs `xcode-select --install`).
 
 Atlas looks for `claude`, `codex` and `opencode` on the `PATH` of your login shell. For OpenCode it
@@ -316,20 +314,19 @@ many sessions the first index can take a few minutes.
 
   Command names follow the plugin language. The renamed commands keep their IDs and saved hotkeys.
 - **Settings:**
-  - *Status:* agent availability, OpenCode service status, and catalog status with a **Rescan** button.
-    Details for macOS, Python and executable paths are under **Advanced: diagnostics**.
-  - *Language:* English, Russian or as in Obsidian (the default). Topics, summaries and session notes are
-    written in the same language.
-  - *Agents:* show or hide the Claude Code, Codex and OpenCode buttons. By default the plugin shows
-    buttons for the agents it finds at start-up. Settings also include extra launch arguments for
-    each agent, the Codex "waiting for you" hook (off by default) and the terminal font size.
-  - *Catalog:* note folders, project roots, categories, note areas mapped to categories, sensitive areas
-    and projects, ticket prefixes. These live in `config.json` in the data folder.
-  - *AI features:* on/off, model and effort for each task, 1M-token window, which agent runs them
-    (Auto, Claude Code, Codex) and the Codex model.
-  - *Other:* notices and how long they stay, macOS notifications, file explorer clicks.
-  - *Advanced:* custom `python3` path, terminal shell, usage limits switches for Claude Code and Codex under
-    **Advanced: integrations**, and the OpenCode data folder.
+  - *Catalog.* Open the catalog, check the session count or choose **Rescan sessions**. Set vaults,
+    project folders, categories, rules and task ID prefixes here.
+  - *General → Language.* Choose English, Russian, Spanish, Simplified Chinese, German, French, Japanese
+    or Brazilian Portuguese. By default, Atlas uses Russian when Obsidian is in Russian and English
+    otherwise. New topics, summaries and session notes use the selected language. Existing text stays
+    as written. Refresh an open catalog to see the change. Command names update the next time Atlas loads.
+  - *Terminal.* Set the shell and font size for new tabs.
+  - *Agents.* Click the Claude Code, Codex or OpenCode row to configure launch options, arguments,
+    environment variables, the data folder and integrations for that agent.
+  - *AI features.* Choose agents and models for classification, summaries and session notes.
+  - *Notifications.* Set the duration of Obsidian notices and enable macOS notifications.
+  - *Agent Mail.* Choose which agents can exchange messages.
+  - *Diagnostics.* Check Python and the catalog address or restart the catalog.
 - **Codex prices.** `openai_prices` in `config.json` fixes or adds the price of a Codex model, in US
   dollars per 1 million tokens:
   `{"openai_prices": {"<model>": {"input": 2, "cached_input": 0.2, "output": 10}}}`.
@@ -376,8 +373,8 @@ developer policies.
 - While the catalog is open, the server may run your `codex app-server` at most once every five minutes
   per Codex home to show account usage in the header. Codex asks OpenAI using its own login, as `/status`
   does. No model is called, no session data is sent, and the plugin never reads Codex's login. To stop
-  these requests, turn off **Ask OpenAI for Codex usage limits** under **Settings → AI Session Atlas →
-  Advanced: integrations**. OpenAI prices come from a table inside the plugin.
+  these requests, turn off **Check subscription limits** under **Settings → AI Session Atlas →
+  Agents → Codex → Integrations**. OpenAI prices come from a table inside the plugin.
 - When you rename or delete a Codex session, the server runs your `codex` (`codex app-server` for the
   name, `codex delete` for deletion). Codex does that locally; no model is called.
 
@@ -415,7 +412,7 @@ never started.
 | `~/Library/Application Support/session-atlas/` | read, write | The plugin's data folder: unpacked server, index, settings, logs (see "Privacy & data location") |
 | `~/.local/state/obsidian-agent-terminals/` (or `$XDG_STATE_HOME/obsidian-agent-terminals/`) | read, write | Which session each terminal tab holds, so the tab can resume it |
 | `~/.agent-mail/` (or `$AGENT_MAIL_HOME`, or the Agent Mail folder set in settings) | read, write | Agent Mail: letters between agents as JSON files (`<name>/inbox/`, `<name>/read/`), which tab a mailbox belongs to, and the watch that wakes an agent when mail arrives |
-| `~/.claude/settings.json` | write, on first install when it has no status line, or when you turn on **Show Claude Code usage limits in the header** | Adds the AI Session Atlas status line (see below) |
+| `~/.claude/settings.json` (default profile) | write when you confirm installation or removal | Configures the AI Session Atlas status line (see below) |
 | A session's transcript in `~/.claude/projects/` | append, only when you rename a session | Saves the new name where Claude Code reads it |
 | A new file in `~/.claude/projects/<folder>/` | create, only when you use **Resume with… → Claude Code** | A new Claude Code session made from a Codex session |
 | A new file in `~/.codex/sessions/YYYY/MM/DD/` | create, only when you use **Resume with… → Codex** | A new Codex session made from a Claude Code session |
@@ -458,8 +455,8 @@ Delete the new session like any other if you no longer need it.
 - `sw_vers` and `xcode-select -p` for the installation check; `xcode-select --install` only when you
   press the install button.
 - `claude -p` or `codex exec`, only when AI features are on (see below).
-- `codex app-server` checks account usage while the catalog is open and **Ask OpenAI for Codex usage limits**
-  is on in **Advanced: integrations**. It also sets the new name when you rename a Codex session.
+- `codex app-server` checks account usage while the catalog is open and **Check subscription limits**
+  is on in **Agents → Codex → Integrations**. It also sets the new name when you rename a Codex session.
   `codex delete --force <id>` runs when you delete a Codex session.
 - With the Codex hook on, Codex runs `python3 …/atlas/codex_hook.py` before it shows an approval
   prompt; the script writes the wait time to the data folder and prints nothing.
@@ -503,16 +500,16 @@ a model.
   catalog skips.
 
 **Subscription limits.** Claude Code reports 5-hour and weekly limits only to a status line script.
-The **Show Claude Code usage limits in the header** switch adds a AI Session Atlas status line to `~/.claude/settings.json`.
-On first install it is turned on by itself when the file has no status line yet, and a notice says so.
-Before its first edit the plugin saves a copy as `settings.json.session-atlas.bak` next to it. If you
-already have a status line, or the file is not valid JSON, the switch is disabled and the file is
-left alone. While enabled, the status line runs for every Claude Code session on the computer and
+Under **Agents → Claude Code → Integrations → Claude Code status line**, choose **Install…** and review
+the proposed changes to the selected profile’s `settings.json`. Atlas leaves other status lines and
+invalid JSON files alone. Before editing an existing file, Atlas saves a copy next to it as
+`settings.json.session-atlas.bak`. Restart Claude Code to apply the change.
+While enabled, the status line runs for every Claude Code session on the computer and
 writes the limits to `rate-limits.json` in the data folder. It also shows the context window: used
 tokens, the auto-compact point and the window size (e.g. `context 227k · compact at ~467k · window 1M`;
 `compact off` when auto-compact is switched off). The point is estimated from Claude Code's settings
 and environment, as the window minus its 33k buffer; the `--autocompact` launch flag and
-`CLAUDE_CODE_MAX_OUTPUT_TOKENS` are not visible to the status line. Turning the switch off removes the
+`CLAUDE_CODE_MAX_OUTPUT_TOKENS` are not visible to the status line. Choosing **Remove…** removes the Atlas
 `statusLine` entry.
 
 **Deleting a session** (Search card → Delete session) removes, after a confirmation that lists every
@@ -559,8 +556,8 @@ can retry it after a reload.
 
 ## Uninstall
 
-1. If you turned on **Show Claude Code usage limits in the header**, turn it off first: this removes the status line from
-   `~/.claude/settings.json`. Alternatively, restore `~/.claude/settings.json.session-atlas.bak`.
+1. If you installed the Atlas status line, choose **Remove…** under **Agents → Claude Code →
+   Integrations → Claude Code status line**. Check the file path and confirm removal.
 2. Disable and remove the plugin in **Settings → Community plugins**, or delete
    `<vault>/.obsidian/plugins/session-atlas/`. The server stops when the plugin is disabled.
 3. Delete the data folder: `~/Library/Application Support/session-atlas/`.
@@ -582,18 +579,18 @@ service, stop it using OpenCode after closing its clients.
 
 | Symptom | Fix |
 |---|---|
-| Notice "Xcode Command Line Tools (python3) are needed" | Run `xcode-select --install` or press **Install Command Line Tools** in **Settings → AI Session Atlas → Status**. Then press **Retry** on the AI Session Atlas tab. If you use another Python, set its path in **Settings → AI Session Atlas → Advanced: diagnostics → Custom python3**. |
+| Notice "Xcode Command Line Tools (python3) are needed" | Run `xcode-select --install` or press **Install Command Line Tools** in **Settings → AI Session Atlas → Diagnostics**. Then press **Retry** on the AI Session Atlas tab. If you use another Python, set its path in **Settings → AI Session Atlas → Diagnostics → Python for the catalog**. |
 | "no python3 fits (...)" | The listed interpreters are older than 3.8 or their SQLite lacks FTS5 with the trigram tokenizer. Update Command Line Tools in Software Update or set a custom `python3`. |
 | "the port is used by another program" | Another program listens on `127.0.0.1:8787`. The port is fixed; stop that program and press **Retry**. A server left over from an older AI Session Atlas version is stopped and replaced automatically. |
-| "the server did not start, see ..." | Read `~/Library/Application Support/session-atlas/server.log`. Press **Restart catalog** in **Settings → AI Session Atlas → Status** after fixing the cause. |
-| Claude Code shows as not found, or a tab cannot start `claude` | Tabs run your login shell (`-l -i`). Make sure your shell profile puts `claude` on the `PATH`, or set another shell in **Settings → AI Session Atlas → Advanced → Terminal shell**. |
-| Search shows old results | Press **Rescan** next to **Catalog** in **Settings → AI Session Atlas → Status**. |
+| "the server did not start, see ..." | Read `~/Library/Application Support/session-atlas/server.log`. Press **Restart catalog** in **Settings → AI Session Atlas → Diagnostics** after fixing the cause. |
+| Claude Code shows as not found, or a tab cannot start `claude` | Tabs run your login shell (`-l -i`). Make sure your shell profile puts `claude` on the `PATH`, or set another shell in **Settings → AI Session Atlas → Terminal → Shell for agent tabs**. |
+| Search shows old results | Press **Rescan sessions** in **Settings → AI Session Atlas → Catalog**. |
 | Codex shows as not found, or a Codex tab cannot start `codex` | Codex is optional. Make sure your shell profile puts `codex` on the `PATH`, as for `claude`, then turn Codex on in **Settings → AI Session Atlas → Agents**. |
-| Codex sessions are missing from Search | The catalog reads `$CODEX_HOME` or `~/.codex`. If you moved the Codex home with `CODEX_HOME`, Obsidian must have the variable in its environment too (for example `launchctl setenv CODEX_HOME /path/to/codex-home`, then restart Obsidian and press **Rescan**). Or set **Codex folder** in **Advanced: integrations** and reload Atlas. Check that Codex is ticked in the **Agent** filter. |
+| Codex sessions are missing from Search | The catalog reads `$CODEX_HOME` or `~/.codex`. If you moved the Codex home with `CODEX_HOME`, Obsidian must have the variable in its environment too (for example `launchctl setenv CODEX_HOME /path/to/codex-home`, then restart Obsidian and press **Rescan sessions**). Or set **Data folder** under **Agents → Codex** and reload Atlas. Check that Codex is ticked in the **Agent** filter. |
 | A Codex tab starts a new session after a restart instead of the old one | The tab script looks for the session in `~/.codex/sessions/` only. With a moved Codex home, resume the session from Search. |
 | A Codex card never shows that it waits for you | Codex permission prompts are read from the screen of the plugin's own tab. Move the session into a tab with **Move**. |
 | A running Codex session is missing from Active | Only interactive terminal clients are shown. Plugin tabs use `--no-daemon` when available. For external clients using a shared server, only an explicit `codex resume <id>` can be matched; switching threads inside that external client cannot be tracked reliably. Restart that client with `codex --no-daemon resume <id>` for full tracking. The shared server is never stopped by Move. |
-| OpenCode sessions are missing from Search or Statistics | Check **Settings → AI Session Atlas → Status → OpenCode**. OpenCode 1 databases are unsupported. Upgrade to OpenCode 2 or point **OpenCode data folder** at the folder containing your OpenCode 2 `opencode.db`, then press **Rescan** and check the **Agent** filter. |
+| OpenCode sessions are missing from Search or Statistics | Check **Settings → AI Session Atlas → Agents → OpenCode**. OpenCode 1 databases are unsupported. Upgrade to OpenCode 2 or point **OpenCode data folder** at the folder containing your OpenCode 2 `opencode.db`, then press **Rescan sessions** and check the **Agent** filter. |
 | OpenCode or its service cannot be found or verified | Put `opencode` (or `opencode2`) and `lsof` on the login shell `PATH`. Check that the OpenCode 2 managed service runs locally with the same data folder as Atlas. If it is stopped, opening a tab or choosing a native session action can start it. |
 | An OpenCode terminal still shows a permission after **Stop** | OpenCode 2.3.2 can leave a stale permission dialog visible after the run has stopped. Reconnect the terminal client to refresh its screen. |
 
@@ -605,7 +602,7 @@ Requirements: Node.js 20.19 or newer and `python3` 3.8 or newer.
 npm ci                    # install build and lint tools
 npm run build             # main.js and styles.css in the repository root, next to manifest.json
 npm run lint              # ESLint with eslint-plugin-obsidianmd
-npm test                  # Node tests, including the check that every page string has English and Russian
+npm test                  # Node tests, including the check that every page string is available in all eight languages
 npm run e2e               # browser tests
 python3 -m pip install pytest
 python3 -m pytest -q      # Python tests

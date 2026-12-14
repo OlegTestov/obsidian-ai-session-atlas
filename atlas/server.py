@@ -334,6 +334,8 @@ class Handler(BaseHTTPRequestHandler):
                 if url.path == "/api/index-status":           # the checks screen in settings
                     count = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
                     status = {"sessions": count, "indexing": catchup.catch_up()}
+                    if conn.execute("SELECT 1 FROM jobs WHERE state IN ('queued','running') LIMIT 1").fetchone():
+                        status["ai_busy"] = True
                     status["search_index"] = search_health.status(conn)
                     status["opencode"] = agent_opencode.status(conn)
                     found = opencode_service.discover()
@@ -725,7 +727,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, result)
 
     def _export(self, conn, body) -> None:
-        # The label may carry the language of a previous render: accept labels in both languages.
+        # The label may carry the language of a previous render: accept labels in every language.
         destinations = {}
         for lang in messages.LANGS:
             destinations.update(export_destinations(lang))

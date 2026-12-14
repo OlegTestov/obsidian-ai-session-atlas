@@ -187,8 +187,8 @@ FREQUENT = ("goal", "effort", "model", "compact", "context", "loop", "rewind", "
 
 
 def all_commands(home: str | None = None) -> list[dict]:
-    english = messages.request_lang() != "ru"
-    builtin = [{"name": n, "description": BUILTIN_EN.get(n, d) if english else d, "kind": "builtin"}
+    builtin = [{"name": n, "kind": "builtin",
+                "description": messages.command_description("commands", n, BUILTIN_EN.get(n, d), d)}
                for n, d in BUILTIN]
     seen, pool = set(), []
     for c in builtin + user_commands(home) + plugin_commands(home):

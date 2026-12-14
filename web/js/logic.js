@@ -1,14 +1,10 @@
 // Pure logic of the Active tab: no DOM or network, tested in node (tests/js/page.test.mjs).
 (function (root) {
   const I18 = root.I18N;
-  const decimal = text => (I18.lang() === "ru" ? text.replace(".", ",") : text);
+  const decimal = text => I18.decimal(text);
 
-  // Russian plural; page strings use i18nN, this one stays for compatibility.
   function pluralRu(n, one, few, many) {
-    const m10 = n % 10, m100 = n % 100;
-    if (m10 === 1 && m100 !== 11) return one;
-    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-    return many;
+    return [one, few, many][I18.pluralIndex("ru", n)];
   }
 
   // The ranges do not overlap, so several period checkboxes make sense too.
@@ -52,6 +48,8 @@
 
   // List values with counts under the other filters; a selected value stays even at 0.
   function filterOptions(sessions, filters, key, now) {
+    // Preserve the established sort order in both original interfaces.
+    const order = I18.lang() === "en" ? "ru" : I18.locale();
     const counts = new Map();
     sessions.filter(s => passes(s, filters, key, now))
       .forEach(s => valuesOf(s, key, now).forEach(v => counts.set(v, (counts.get(v) || 0) + 1)));
@@ -63,9 +61,9 @@
       const labels = new Map(sessions.filter(s => s.tab_group).map(s => [s.tab_group.id, s.tab_group_label || s.tab_group.name || s.tab_group.id]));
       return [...new Set([...counts.keys(), ...filters[key]])]
         .map(value => ({ value, label: labels.get(value) || value, count: counts.get(value) || 0 }))
-        .sort((a, b) => a.label.localeCompare(b.label, "ru") || a.value.localeCompare(b.value));
+        .sort((a, b) => a.label.localeCompare(b.label, order) || a.value.localeCompare(b.value));
     }
-    return [...new Set([...counts.keys(), ...filters[key]])].sort((a, b) => a.localeCompare(b, "ru"))
+    return [...new Set([...counts.keys(), ...filters[key]])].sort((a, b) => a.localeCompare(b, order))
       .map(v => ({ value: v, label: v, count: counts.get(v) || 0 }));
   }
 

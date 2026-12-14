@@ -9,8 +9,9 @@
       "rw.other": "a new session from this conversation",
       "rw.off": "{agent} is turned off in the plugin settings (Settings → Agents)",
       "rw.title": "Resume in {agent}",
+      "rw.messages": ["{n} message", "{n} messages"],
       "rw.note": "A new {agent} session will be created from this {from} conversation since its last "
-        + "compaction: {n} messages, about {k}k tokens. Tool calls go in as text. The source session "
+        + "compaction: {messages}, about {k}k tokens. Tool calls go in as text. The source session "
         + "stays as it is.",
       "rw.omitted": " The earliest part does not fit and is left out; the new session starts with a note about it.",
       "rw.folder": "Will be saved to {folder}",
@@ -37,7 +38,8 @@
       "rw.other": "новая сессия из этого разговора",
       "rw.off": "{agent} выключен в настройках плагина (Настройки → Агенты)",
       "rw.title": "Продолжить в {agent}",
-      "rw.note": "Из этого разговора {from} (начиная с последнего сжатия контекста) будет создана новая сессия {agent}: сообщений — {n}, примерно {k}k токенов. Вызовы инструментов попадут текстом. Исходная сессия не меняется.",
+      "rw.messages": ["сообщений — {n}", "сообщений — {n}", "сообщений — {n}"],
+      "rw.note": "Из этого разговора {from} (начиная с последнего сжатия контекста) будет создана новая сессия {agent}: {messages}, примерно {k}k токенов. Вызовы инструментов попадут текстом. Исходная сессия не меняется.",
       "rw.omitted": " Самое раннее не помещается и будет опущено; новая сессия начнётся с пометки об этом.",
       "rw.folder": "Сохранится в {folder}",
       "rw.createOpen": "Создать и открыть в Obsidian",

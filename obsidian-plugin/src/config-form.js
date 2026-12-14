@@ -37,7 +37,7 @@ function rulesToText(rules) { return (rules || []).map(([a, d]) => `${a} → ${d
 function textToRules(text) {
   const out = [];
   for (const line of lines(text)) {
-    const m = SEP.exec(line);
+    const m = /(?:->|→)\s+/.exec(line) ?? SEP.exec(line);
     if (m) out.push([line.slice(0, m.index).trim(), line.slice(m.index + m[0].length).trim()]);
   }
   return out.filter(([a, d]) => a && d);

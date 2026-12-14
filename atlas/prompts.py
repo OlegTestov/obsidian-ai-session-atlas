@@ -1,4 +1,4 @@
-"""Model prompt texts in two languages. The reply language comes from settings (`language`).
+"""Model prompts. The reply language comes from settings (`language`).
 
 Nothing here is about a specific person: the model learns who they are and what they do from
 their context.md, and the domains from their settings.
@@ -6,13 +6,11 @@ their context.md, and the domains from their settings.
 from __future__ import annotations
 
 from . import config
-
-LANGS = ("en", "ru")
+from .messages import OUTPUT_LANGUAGES, TRANSLATIONS, normalize
 
 
 def lang() -> str:
-    value = config.get("language")
-    return value if value in LANGS else "en"
+    return normalize(config.get("language"))
 
 
 # Archived text is data, not instructions. Without this frame an old prompt from a transcript
@@ -45,7 +43,7 @@ _SUMMARY = {
   "open": "what is left open, or null",
   "work_outcome": "done | blocked | in_progress | unknown"}
 
-Write in English, concretely: file names, tickets, numbers. No filler, no restating the obvious.
+Write in {output_language}, concretely: file names, tickets, numbers. No filler, no restating the obvious.
 If the excerpt does not show the result, set work_outcome to unknown — do not invent it.
 
 === EXCERPT ===
@@ -60,6 +58,22 @@ HANDOFF_SECTIONS = {
     "en": ("## Goal", "## Current state", "## Decisions made", "## Files changed",
            "## Checks and their results", "## Unfinished", "## Risks and gotchas",
            "## Next concrete step"),
+    "es": ("## Objetivo", "## Estado actual", "## Decisiones tomadas", "## Archivos modificados",
+           "## Comprobaciones y resultados", "## Tareas pendientes", "## Riesgos y advertencias",
+           "## Próximo paso concreto"),
+    "zh-CN": ("## 目标", "## 当前状态", "## 已做的决定", "## 已修改的文件",
+              "## 检查及结果", "## 未完成的工作", "## 风险与注意事项", "## 下一步具体操作"),
+    "de": ("## Ziel", "## Aktueller Stand", "## Entscheidungen", "## Geänderte Dateien",
+           "## Prüfungen und Ergebnisse", "## Offene Aufgaben", "## Risiken und Fallstricke",
+           "## Nächster konkreter Schritt"),
+    "fr": ("## Objectif", "## État actuel", "## Décisions prises", "## Fichiers modifiés",
+           "## Vérifications et résultats", "## Travail restant", "## Risques et pièges",
+           "## Prochaine étape concrète"),
+    "ja": ("## 目標", "## 現状", "## 決定事項", "## 変更したファイル",
+           "## 確認事項と結果", "## 未完了の作業", "## リスクと注意点", "## 次の具体的な手順"),
+    "pt-BR": ("## Objetivo", "## Estado atual", "## Decisões tomadas", "## Arquivos alterados",
+              "## Verificações e resultados", "## Pendências", "## Riscos e cuidados",
+              "## Próximo passo concreto"),
 }
 # Without these a handoff is useless: the goal, where work stopped, what to do next.
 HANDOFF_REQUIRED = {lg: (s[0], s[1], s[-1]) for lg, s in HANDOFF_SECTIONS.items()}
@@ -77,7 +91,7 @@ _HANDOFF = {
 {payload}
 === КОНЕЦ ВЫДЕРЖКИ ===""",
     "en": """Write a handoff: a document another agent will use to continue this work WITHOUT re-reading
-the original transcript. Markdown, in English, with exactly these second-level headings:
+the original transcript. Markdown, in {output_language}, with exactly these second-level headings:
 
 {sections}
 
@@ -117,24 +131,24 @@ NO_REPLY = {"ru": "(В исходной сессии ответа на это с
 
 
 def continued(agent: str, session_id: str, cwd: str, omitted: bool, lg: str | None = None) -> str:
-    lg = lg or lang()
+    lg = normalize(lg) if lg else lang()
     note = CONTINUED[lg].format(agent=agent, id=session_id, cwd=cwd)
     return (OMITTED[lg].format(id=session_id) + "\n\n" + note) if omitted else note
 
 
 def summary(lg: str | None = None) -> str:
-    lg = lg or lang()
+    lg = normalize(lg) if lg else lang()
     return UNTRUSTED[lg] + "\n\n" + _SUMMARY[lg]
 
 
 def handoff(lg: str | None = None) -> str:
-    lg = lg or lang()
+    lg = normalize(lg) if lg else lang()
     # {payload} stays a field: enrich.fill inserts the excerpt by replace, not .format().
     return UNTRUSTED[lg] + "\n\n" + _HANDOFF[lg].replace("{sections}", "\n".join(HANDOFF_SECTIONS[lg]))
 
 
 def resume(path: str, lg: str | None = None) -> str:
-    return RESUME[lg or lang()].format(path=path)
+    return RESUME[normalize(lg) if lg else lang()].format(path=path)
 
 
 # --- classification --------------------------------------------------------------------
@@ -197,7 +211,7 @@ object per session, in the same order, with the same field n:
 
 {domain_notes}
 
-**topic** — the line of work: in English, a noun phrase of 1–4 words, no verbs, no word "session".
+**topic** — the line of work: in {output_language}, a noun phrase of 1–4 words, no verbs, no word "session".
 Keep product, repository and ticket names as they are ("Payments API", "web-app").
 
 TOPIC RULES, in order:
@@ -207,7 +221,7 @@ TOPIC RULES, in order:
 3. `"misc"` — only when the data really does not show what was done, and only with confidence
    below 0.5. If the title and messages make it clear, the topic must be meaningful.
 
-**summary** — ONE sentence in English, up to 110 characters: what was done in this session, so a
+**summary** — ONE sentence in {output_language}, up to 110 characters: what was done in this session, so a
 person gets it at a glance. Concretely: what and with what. Not "worked on the project" but
 "found why the order list is not restored after a retry". No "session", no "user", no preamble.
 
@@ -224,7 +238,7 @@ MISC_TOPIC = {"ru": "разное", "en": "misc"}
 
 def classify(lg: str | None = None) -> str:
     """Template with context, registry, signal fields; domains are already filled from settings."""
-    lg = lg or lang()
+    lg = normalize(lg) if lg else lang()
     domains = [d for d in config.get("domains") or [] if isinstance(d, dict) and d.get("id")]
     ids = " | ".join(d["id"] for d in domains)
     notes = "\n".join(f"- **{d['id']}** — {d.get('description') or ''}".rstrip(" —") for d in domains)
@@ -270,11 +284,27 @@ Do NOT merge different work that merely shares words: "News Pipeline" and "News 
 different, "Dashboard SSO" and "Dashboard charts" are different.
 
 Canonical name: keep product, repository and ticket names as they are ("Payments API", "web-app");
-everything else — in English, a noun phrase of 1–4 words.
+everything else — in {output_language}, a noun phrase of 1–4 words.
 
 {registry}""",
 }
 
 
+# Share the instruction templates so new languages keep the same schema and data boundaries.
+# Resolve language slots before inserting any user text or formatting JSON examples.
+for _template in (_SUMMARY, _HANDOFF, _CLASSIFY, _MERGE):
+    _base = _template["en"]
+    for _code, _name in {"en": "English", **OUTPUT_LANGUAGES}.items():
+        _template[_code] = _base.replace("{output_language}", _name)
+
+for _code, _translation in TRANSLATIONS.items():
+    UNTRUSTED[_code] = UNTRUSTED["en"]
+    MISC_TOPIC[_code] = MISC_TOPIC["en"]
+    _model = _translation["model"]
+    for _key, _table in (("CONTINUED", CONTINUED), ("RESUME", RESUME), ("NO_REPLY", NO_REPLY),
+                         ("SUMMARY_HEAD", SUMMARY_HEAD), ("OMITTED", OMITTED)):
+        _table[_code] = _model.get(_key, _table["en"])
+
+
 def merge(lg: str | None = None) -> str:
-    return _MERGE[lg or lang()]
+    return _MERGE[normalize(lg) if lg else lang()]

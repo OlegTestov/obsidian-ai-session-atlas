@@ -1,11 +1,14 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { context, controls, notices, settled, translate } from "./helpers/settings.mjs";
+import { context, controls, definitionFor, notices, Row, settled, translate } from "./helpers/settings.mjs";
+import { loadSrc } from "./helpers/load-src.mjs";
+
+const { statusDefinitions } = loadSrc("settings-status");
 
 const row = (tab, name) => tab.containerEl.children.find(item => item.name === name);
 const status = tab => row(tab, "setup.index").children[0].children[0];
 const button = (item, name) => item.buttons.find(control => control.text === name);
-const diagnostics = tab => row(tab, "setup.address");
+
 
 function pending() {
   let resolve;
@@ -16,12 +19,58 @@ function pending() {
 it("keeps a fluent Setting return out of the host's render cleanup", () => {
   const { tab } = context();
   tab.generalDefinitions = () => [{ name: "Fixture", render: setting => setting.setDesc("Fixture description") }];
-  const row = controls(tab.getSettingDefinitions()[0]);
+  const row = controls(tab.getSettingDefinitions().find(def => def.name === "Fixture"));
   assert.equal(row.desc, "Fixture description");
   assert.equal(row.cleanup, undefined);
 });
 
-it("Diagnostics Rescan refreshes the tab and preserves a failed edit for retry", async () => {
+// Obsidian's Setting.then(cb) calls cb(this). Break the cycle so a regression fails before setImmediate.
+function diagnosticRow(tab) {
+  const setting = new Row(tab.containerEl);
+  setting.thenCalls = 0;
+  setting.then = callback => {
+    callback(++setting.thenCalls < 4 ? setting : undefined);
+    return setting;
+  };
+  return setting;
+}
+
+it("the macOS diagnostic updates its description without resolving a promise with the Setting", async () => {
+  const { tab } = context();
+  const setting = diagnosticRow(tab);
+  const cleanup = definitionFor(tab, "setup.macos").render(setting);
+  assert.equal(setting.handlers.desc, "setup.checking");
+  await settled();
+  assert.equal(setting.handlers.desc, "15.0");
+  assert.equal(setting.thenCalls, 0);
+  cleanup?.();
+});
+
+it("a late macOS probe cannot overwrite a reused diagnostic row", async () => {
+  const { tab, plugin } = context();
+  const probe = pending();
+  plugin.macosVersion = () => probe.promise;
+  const setting = diagnosticRow(tab);
+  const cleanup = definitionFor(tab, "setup.macos").render(setting);
+  cleanup?.();
+  setting.setDesc("New visit");
+  probe.resolve("14.0");
+  await settled();
+  assert.equal(setting.handlers.desc, "New visit");
+});
+
+it("an offline index listener can return a fluent Setting without blocking the renderer", async () => {
+  const { tab, plugin } = context();
+  plugin.healthInfo = async () => null;
+  const setting = diagnosticRow(tab);
+  const stop = statusDefinitions(tab).watchIndex(info => setting.setDesc(info ? "up" : "down"));
+  await settled();
+  assert.equal(setting.handlers.desc, "down");
+  assert.equal(setting.thenCalls, 0);
+  stop();
+});
+
+it("Catalog Rescan followed by a refresh redraws the tab and preserves a failed edit for retry", async () => {
   const { tab, open, plugin, saved } = context({ rendering: true });
   const scan = pending();
   const request = plugin.atlasRequest;
@@ -30,7 +79,7 @@ it("Diagnostics Rescan refreshes the tab and preserves a failed edit for retry",
   open();
   try {
     await settled();
-    const rescan = button(diagnostics(tab), "setup.reindex");
+    const rescan = button(status(tab), "setup.reindex");
     const click = rescan.click();
     assert.equal(rescan.disabled, true);
     const args = row(tab, "adv.shell").field;
@@ -38,8 +87,9 @@ it("Diagnostics Rescan refreshes the tab and preserves a failed edit for retry",
     await args.type("/bin/bash");
     scan.resolve({ status: 200 });
     await click;
+    await tab.refresh();
     await settled();
-    assert.equal(button(diagnostics(tab), "setup.reindex").disabled, false);
+    assert.equal(button(status(tab), "setup.reindex").disabled, false);
     assert.equal(notices.at(-1), "settings.saveFailed");
     const restored = row(tab, "adv.shell").field;
     assert.equal(restored.value(), "/bin/bash");
@@ -101,8 +151,10 @@ it("the Codex folder save can finish after native hide without reopening the tab
   const folder = row(tab, "agentSettings.home");
   folder.field.focus();
   await folder.field.type("/tmp/codex");
+  const apply = button(folder, "settings.apply").click();
   const hide = tab.hide();
   save.resolve();
+  await apply;
   await hide;
   await settled();
   assert.equal(plugin.settings.agentSettings.codex.home, "/tmp/codex");
@@ -175,7 +227,7 @@ it("a null status poll keeps Rescan disabled while the catalog goes down", async
     health.resolve(null);
     await poll;
     assert.equal(rescan.disabled, true);
-    assert.equal(catalog.desc, "setup.serverDown · port busy");
+    assert.match(catalog.children[1].textContent, / · port busy/);
   } finally { await tab.hide(); }
 });
 
@@ -195,7 +247,7 @@ it("polls only health while the catalog is down and refreshes the checks on reco
     await ticks[0]();
     plugin.serverProblemShort = "Catalog process exited";
     await ticks[1]();
-    assert.equal(status(tab).desc, "setup.serverDown · Catalog process exited");
+    assert.match(status(tab).children[1].textContent, / · Catalog process exited/);
     assert.equal(probes, checked);
     assert.equal(health, checkedHealth + 2);
     up = true;
@@ -216,30 +268,25 @@ for (const unavailable of [false, true]) {
     open();
     try {
       await settled();
-      const checks = row(tab, "Catalog").children[0].children[1].children;
+      const checks = row(tab, "Sessions").children[0].children[1].children;
       assert.equal(checks.some(item => item.name ===
         "No agents found. Install one of the supported agents: Claude Code, Codex, OpenCode."), !unavailable);
     } finally { await tab.hide(); }
   });
 }
 
-for (const fromStatus of [false, true]) {
-  it(`catches restart errors from ${fromStatus ? "Status" : "Diagnostics"} and re-enables Restart`, async () => {
-    const { tab, open, plugin } = context({ rendering: true });
-    plugin.t = (key, vars) => translate("en", key, vars);
-    plugin.stopServer = () => {};
-    plugin.ensureServer = async () => { throw new Error("process failed"); };
-    plugin.healthInfo = async () => null;
-    const restart = () => fromStatus
-      ? button(row(tab, "Catalog").children[0].children[0], "Restart catalog")
-      : button(row(tab, "Catalog address"), "Restart");
-    open();
-    try {
-      await settled();
-      await assert.doesNotReject(() => restart().click());
-      await settled();
-      assert.equal(restart().disabled, false);
-      assert.equal(notices.at(-1), "Could not restart the catalog: process failed");
-    } finally { await tab.hide(); }
-  });
-}
+it("catches restart errors from Diagnostics and re-enables Restart", async () => {
+  const { tab, open, plugin } = context({ rendering: true });
+  plugin.t = (key, vars) => translate("en", key, vars);
+  plugin.ensureServer = async () => { throw new Error("process failed"); };
+  plugin.healthInfo = async () => null;
+  const restart = () => button(row(tab, "Local catalog address"), "Restart catalog");
+  open();
+  try {
+    await settled();
+    await assert.doesNotReject(() => restart().click());
+    await settled();
+    assert.equal(restart().disabled, false);
+    assert.equal(notices.at(-1), "Could not restart the catalog: process failed");
+  } finally { await tab.hide(); }
+});

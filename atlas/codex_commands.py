@@ -89,8 +89,9 @@ def skills(home: str | None = None) -> list[dict]:
 
 
 def all_commands(home: str | None = None) -> list[dict]:
-    english = messages.request_lang() != "ru"
-    builtin = [{"name": n, "description": en if english else ru, "kind": "builtin"} for n, en, ru in BUILTIN]
+    builtin = [{"name": n, "kind": "builtin",
+                "description": messages.command_description("codex_commands", n, en, ru)}
+               for n, en, ru in BUILTIN]
     rest = sorted(builtin[FREQUENT:], key=lambda c: c["name"])
     return builtin[:FREQUENT] + rest + skills(home)
 

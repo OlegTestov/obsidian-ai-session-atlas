@@ -20,7 +20,7 @@ from pathlib import Path
 from . import agents
 
 DEFAULTS = {
-    "language": "en",                 # topics, descriptions and handoffs: en | ru; the plugin writes its own
+    "language": "en",                 # topics, descriptions and handoffs: the plugin writes its resolved language
     # Note folders (Obsidian vault): the folder itself is a project, its first level is an area.
     "vaults": [],                     # [{"path": "~/…", "id": "vault"}]
     # Roots whose first level is a standalone project; in containers the project is one level deeper.

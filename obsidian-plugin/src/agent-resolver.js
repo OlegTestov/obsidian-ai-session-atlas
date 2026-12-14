@@ -1,8 +1,7 @@
+import { SETTINGS } from "./settings-languages";
 import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import settingsEn from "./settings-lang-en";
-import settingsRu from "./settings-lang-ru";
 import { withLegacyHomes } from "./agent-home";
 import envRule from "../../atlas/launch_env.json";
 import { agentKinds, getAgent } from "./agent-registry";
@@ -61,8 +60,9 @@ export function resolverProblem(t, problem) {
 
 export function interactiveEnv(rows = [], getSecret = () => null, lang = "en") {
   const values = Object.create(null);
-  const strings = lang === "ru" ? settingsRu : settingsEn;
-  const fail = (key, name = "") => { throw new Error(strings[key].replace("{name}", name)); };
+  const fail = (key, name = "") => {
+    throw new Error((SETTINGS[lang]?.[key] ?? SETTINGS.en[key]).replace("{name}", name));
+  };
   for (const { name, secretId, value } of rows) {
     if (!validEnvName(name)) fail("env.nameInvalid");
     if (Object.hasOwn(values, name)) fail("env.duplicateNamed", name);

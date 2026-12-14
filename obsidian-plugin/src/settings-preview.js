@@ -1,6 +1,7 @@
+import { shortPath } from "./agent-home";
 import { execFile } from "child_process";
 import * as path from "path";
-import { agentTabEnv } from "./launch-request";
+import { agentTabEnv, terminalAgent } from "./launch-request";
 import { shellQuote } from "./shell-words";
 import { resolvedLaunchEnv } from "./agent-resolver";
 
@@ -31,9 +32,9 @@ export async function previewAgentLaunch(plugin, kind, args, detected, cwd = "")
       { env, timeout: 5000, encoding: "utf8" }, (error, stdout, stderr) => {
         if (error?.code === 65 || error?.code === 67) {
           const option = stderr.trim().replace(/^Reserved or invalid extra launch option: /, "");
-          return resolve({ ...(error.code === 65 && { reserved: true }), error: plugin.t("agentSettings.previewReserved", { option }) });
+          return resolve({ invalid: true, error: plugin.t("agentSettings.previewReserved", { option }) });
         }
-        if (error?.code === 66) return resolve({ error: plugin.t("agentSettings.previewQuoting") });
+        if (error?.code === 66) return resolve({ invalid: true, error: plugin.t("agentSettings.previewQuoting") });
         if (error || cwd && !stdout) return resolve({ error: plugin.t("agentSettings.previewFailed") });
         if (!cwd) return resolve({});
         const [start, count, ...entries] = stdout.split("\0").slice(0, -1);
@@ -43,13 +44,20 @@ export async function previewAgentLaunch(plugin, kind, args, detected, cwd = "")
             || userEnd > entries.length / 2) {
           return resolve({ error: plugin.t("agentSettings.previewFailed") });
         }
-        const parts = [{ text: `cd ${shellQuote(cwd)} && `, atlas: true }];
+        const parts = [{ text: `cd ${shellQuote(cwd)} && `, display: `cd ${shellQuote(shortPath(cwd))} && `, atlas: false }];
+        const positionalCwd = terminalAgent(kind).settings?.positionalCwd;
+        const firstArgument = 1 + Number(!!detected?.launch?.execInterpreter);
         for (let i = 0; i < entries.length; i += 2) {
           const label = entries[i];
           const word = entries[i + 1];
           const space = i ? " " : "";
-          const atlas = i / 2 < userStart || i / 2 >= userEnd;
-          const part = { text: space + shellQuote(word), atlas };
+          const position = i / 2;
+          const atlas = position >= firstArgument && (position < userStart || position >= userEnd);
+          const mail = atlas && (/^--(?:mcp-config|allowedTools)=|^mcp_servers\.agent-mail\./.test(word)
+            || word === "-c" && entries[i + 3]?.startsWith("mcp_servers.agent-mail."));
+          const part = { text: space + shellQuote(word), atlas, mail, label };
+          if (positionalCwd && position === firstArgument) part.projectFolder = true;
+          if (position < firstArgument || part.projectFolder) part.display = space + shellQuote(shortPath(word));
           const compact = atlas ? compactArgument(plugin, word, label) : null;
           if (compact) part.display = space + compact;
           parts.push(part);

@@ -1,4 +1,4 @@
-"""Texts the server sends to the page, in two languages.
+"""Texts the server sends to the page, in the selected language.
 
 The language comes from each request's `X-Atlas-Lang` header: server.py puts it in a thread-local,
 deeper modules read `request_lang()`. Background threads (jobs, auto-classification) get the
@@ -9,16 +9,27 @@ Data identifiers (topics, domains, status codes) do not belong here.
 """
 from __future__ import annotations
 
+import json
 import threading
 from contextlib import contextmanager
+from pathlib import Path
 
-LANGS = ("en", "ru")
+OUTPUT_LANGUAGES = {
+    "es": "Spanish", "zh-CN": "Simplified Chinese", "de": "German",
+    "fr": "French", "ja": "Japanese", "pt-BR": "Brazilian Portuguese",
+}
+LANGS = ("en", "ru", *OUTPUT_LANGUAGES)
+_CANONICAL = {lang.lower(): lang for lang in LANGS}
+TRANSLATIONS = {
+    lang: json.loads(Path(__file__).with_name(f"lang-{lang}.json").read_text(encoding="utf-8"))
+    for lang in OUTPUT_LANGUAGES
+}
 DEFAULT = "en"
 
 _local = threading.local()
 _last = {"lang": DEFAULT}          # language of the page's last request, for the background scheduler
 
-# Plurals are lists: en [one, other], ru [one, few, many]; {n} is the number itself.
+# Plurals are lists: [one, other], ru [one, few, many], ja/zh-CN [other]; {n} is the number itself.
 MESSAGES: dict[str, dict] = {
     "workspace.reload": {"en": "Atlas was updated — reload", "ru": "Atlas обновился — перезагрузи страницу"},
     "workspace.conflict": {"en": "Workspaces changed in another window. Review the new layout.",
@@ -434,10 +445,15 @@ MESSAGES: dict[str, dict] = {
 }
 
 
+for _lang, _translation in TRANSLATIONS.items():
+    for _key, _text in _translation["messages"].items():
+        MESSAGES[_key][_lang] = _text
+
+
 def normalize(value) -> str:
-    """Any header value → en | ru; unknown or empty gives the default language."""
+    """Return the canonical language tag; unknown or empty gives the default language."""
     value = str(value or "").strip().lower()
-    return value if value in LANGS else DEFAULT
+    return _CANONICAL.get(value, DEFAULT)
 
 
 def set_lang(value, remember: bool = True) -> str:
@@ -451,6 +467,13 @@ def set_lang(value, remember: bool = True) -> str:
 
 def request_lang() -> str:
     return getattr(_local, "lang", None) or DEFAULT
+
+
+def command_description(group: str, name: str, en: str, ru: str) -> str:
+    lang = request_lang()
+    if lang == "ru":
+        return ru
+    return TRANSLATIONS.get(lang, {}).get(group, {}).get(name, en)
 
 
 def last_lang() -> str:
@@ -481,8 +504,13 @@ def msg(key: str, lang: str | None = None, **values) -> str:
 
 
 def plural_index(n: int, lang: str) -> int:
+    # Integer counts only. French and Brazilian Portuguese include zero in "one".
+    n = abs(n)
+    if lang in ("ja", "zh-CN"):
+        return 0
+    if lang in ("pt-BR", "fr"):
+        return 0 if n <= 1 else 1
     if lang == "ru":
-        n = abs(n)
         if n % 10 == 1 and n % 100 != 11:
             return 0
         if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
@@ -492,7 +520,9 @@ def plural_index(n: int, lang: str) -> int:
 
 
 def plural(key: str, n: int, lang: str | None = None, **values) -> str:
-    """Form by number: en [one, other], ru [one, few, many]."""
+    """Select the form using the language of the actual message."""
     lang = normalize(lang) if lang else request_lang()
-    forms = MESSAGES[key].get(lang) or MESSAGES[key][DEFAULT]
+    if lang not in MESSAGES[key]:
+        lang = DEFAULT
+    forms = MESSAGES[key][lang]
     return forms[plural_index(n, lang)].format(n=n, **values)

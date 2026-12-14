@@ -4,6 +4,7 @@
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import Module from "node:module";
 import os from "node:os";
@@ -87,9 +88,11 @@ describe("attach: the plugin's check before input", () => {
     fs.mkdirSync(sessions, { recursive: true });
     // An attach client as ps shows it: "claude attach <job>".
     const client = childProcess.spawn(process.execPath,
-                                      ["-e", `process.title = "claude attach ${JOB}"; setTimeout(() => {}, 30000)`]);
+                                      ["-e", `process.title = "claude attach ${JOB}"; process.stdout.write("1"); setTimeout(() => {}, 30000)`]);
     after(() => client.kill());
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // A busy machine can take longer than 300 ms to start the child and publish its title.
+    const [ready] = await once(client.stdout, "data", { signal: AbortSignal.timeout(10000) });
+    assert.equal(ready.toString(), "1");
     const self = { readSessionState: (pid) => TerminalMethods.prototype.readSessionState.call(self, pid),
                    processName: () => "claude" };
     const read = () => TerminalMethods.prototype.readAgentState.call(self, client.pid, null);

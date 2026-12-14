@@ -2,13 +2,38 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { context, controls, definitionFor, flat, settled, notices, Element, translate } from "./helpers/settings.mjs";
+import { applyHome, context, controls, definitionFor, flat, settled, notices, Element, Row, translate } from "./helpers/settings.mjs";
 
 const field = (tab, key, kind) => controls(definitionFor(tab, key, kind));
 const edit = async (control, value) => {
   control.focus?.();
   await control.type(value);
 };
+
+it("the main tab and every declared sub-page mark only whole-row actions when rendered", async () => {
+  const { tab } = context();
+  const visit = async definitions => {
+    const items = definitions.flatMap(def => def.type === "page" ? [def] : def.items ?? def);
+    const rows = items.map(def => {
+      const classes = new Set();
+      return {
+        classes, onclick: def.type === "page" ? () => {} : def.action,
+        matches: () => false, hasAttribute: () => true,
+        classList: { toggle(name, on) { if (on) classes.add(name); } },
+      };
+    });
+    const pane = { classList: new Set(), querySelectorAll: selector => selector === ".setting-item" ? rows : [] };
+    const field = new Row(tab.containerEl);
+    field.settingEl.closest = selector => selector === ".vertical-tab-content" && pane;
+    const cleanup = items.find(def => def.render).render(field);
+    await settled();
+    cleanup?.();
+    assert.ok(pane.classList.has("session-atlas-settings"));
+    rows.forEach((row, i) => assert.equal(row.classes.has("session-atlas-clickable"), !!row.onclick, items[i].name));
+    for (const page of items.filter(def => def.type === "page")) await visit(page.items);
+  };
+  await visit(tab.getSettingDefinitions());
+});
 
 it("C1 closes with the focused edit saved exactly once", async () => {
   const { tab, plugin, saved, effects } = context();
@@ -32,13 +57,13 @@ it("C2 flushes the focused edit before rendering new settings", async () => {
   assert.deepEqual(rendered, [["--chrome", 1]]);
 });
 
-it("C2 waits for a blur already saving and the Codex folder can refresh after saving", async () => {
+it("C2 waits for Apply already saving and the Codex folder can refresh after saving", async () => {
   const { tab, plugin, effects } = context();
   let release;
   plugin.saveData = () => new Promise(resolve => { release = resolve; });
   const folder = field(tab, "agentSettings.home", "codex");
   await edit(folder, "/tmp/codex");
-  const blur = folder.blur();
+  const blur = applyHome(folder);
   const refresh = tab.refresh();
   await settled();
   assert.deepEqual(effects, []);
@@ -77,7 +102,7 @@ async function renderStatus(tab, view) {
   return { rows: el.children[0].children, cleanup };
 }
 
-it("C4 and R5 keep the short failure reason and restart in the unavailable Catalog row", async () => {
+it("C4 and R5 keep the short failure reason and reserve Restart for Diagnostics", async () => {
   const { tab, plugin } = context();
   plugin.serverProblem = "port busy\nfull diagnostics";
   plugin.healthInfo = async () => null;
@@ -85,21 +110,22 @@ it("C4 and R5 keep the short failure reason and restart in the unavailable Catal
   plugin.ensureServer = async () => { plugin.healthInfo = async () => ({ app: "session-atlas" }); };
   plugin.t = (key, vars) => translate("en", key, vars);
   const el = new Element();
-  const cleanup = definitionFor(tab, "Catalog").render({ settingEl: el });
+  const cleanup = definitionFor(tab, "Sessions").render({ settingEl: el });
   try {
     await settled();
     const [catalog, checks] = el.children[0].children;
-    assert.equal(catalog.desc, "Catalog unavailable · port busy");
+    assert.equal(catalog.desc, plugin.t("setup.serverDown"));
+    assert.match(catalog.children[1].textContent, / · port busy/);
     assert.equal(checks.children.some(row => row.name === "Catalog server"), false);
-    for (const name of ["Open catalog", "Rescan"]) {
-      assert.ok(catalog.buttons.filter(button => button.text === name).every(button => button.disabled));
+    for (const name of ["Open catalog", "Rescan sessions"]) {
+      assert.equal(catalog.buttons.find(button => button.text === name).disabled, true);
     }
-    const restart = catalog.buttons.find(button => button.text === "Restart catalog");
-    assert.ok(restart);
-    assert.equal(restart.disabled, false);
-    await restart.click();
-    assert.equal(catalog.desc, "Ready · 3 sessions");
-    assert.equal(restart.buttonEl.hidden, true);
+    assert.equal(catalog.buttons.length, 2);
+    const address = field(tab, "Local catalog address");
+    assert.deepEqual(address.buttons.map(b => b.text), ["Restart catalog"]);
+    assert.equal(address.buttons[0].disabled, false);
+    await address.buttons[0].click();
+    assert.equal((await plugin.healthInfo()).app, "session-atlas");
   } finally { cleanup(); }
 });
 
@@ -107,9 +133,9 @@ it("C4 says when a different Claude Code status line is installed", () => {
   const { tab, plugin, claude } = context();
   fs.writeFileSync(path.join(claude,"settings.json"),JSON.stringify({statusLine:{type:"command",command:"/bin/foreign"}}));
   plugin.t = (key, vars) => translate("en", key, vars);
-  const limits = definitionFor(tab, fs.realpathSync(path.join(claude,"settings.json")), "claude");
-  assert.match(limits.desc, /managed outside Atlas\.$/);
-  assert.equal(definitionFor(tab, "Install", "claude").disabled, true);
+  const limits = field(tab, "Claude Code status line", "claude");
+  assert.match(limits.details.textContent, /managed outside Atlas\./);
+  assert.equal(limits.buttons[0].disabled, true);
 });
 
 it("C5 polls at 30 seconds when idle and 1.5 seconds while indexing", async () => {
@@ -141,16 +167,16 @@ it("C6 displays server auto values without writing them or saving the same selec
   const picker = field(tab, "ai.agent");
   await picker[0]("codex");
   await picker[0]("codex");
-  assert.deepEqual(effects, [{ ai_agent: "codex" }]);
+  assert.deepEqual(effects, [{ ai_agent: "codex" }, "refresh"]);
 });
 
-it("R3 shows canonical saved text, and restores invalid model efforts and paths with inline errors", async () => {
+it("R3 shows canonical saved text, and keeps invalid model efforts and paths with inline errors", async () => {
   const { tab, plugin, saved, config, effects } = context();
   plugin.t = (key, vars) => translate("en", key, vars);
-  const model = field(tab, "Topics and categories", "claude");
+  const model = field(tab, "Classification", "claude");
   await model.type("  opus   HIGH  ");
   await model.blur();
-  assert.equal(model.value(), "");
+  assert.equal(model.value(), "  opus   HIGH  ");
   assert.equal(model.error, "Reasoning effort: low, medium, high, xhigh, max.");
   assert.deepEqual(effects, []);
   await model.type("  opus   high  ");
@@ -163,17 +189,17 @@ it("R3 shows canonical saved text, and restores invalid model efforts and paths 
   assert.equal(model.value(), "sonnet low");
   await model.type("sonnet turbo");
   await model.blur();
-  assert.equal(model.value(), "sonnet low");
+  assert.equal(model.value(), "sonnet turbo");
   assert.equal(effects.length, 2);
 
   const folder = field(tab, "Data folder", "codex");
   await folder.type("  /tmp/codex  ");
-  await folder.blur();
+  await applyHome(folder);
   assert.equal(folder.value(), "/tmp/codex");
   assert.equal(saved[0].agentSettings.codex.home, "/tmp/codex");
   await folder.type("relative");
-  await folder.blur();
-  assert.equal(folder.value(), "/tmp/codex");
+  await applyHome(folder);
+  assert.equal(folder.value(), "relative");
   assert.equal(folder.error, "Enter an absolute path or a path starting with ~/.");
   assert.equal(saved.length, 1);
 });
@@ -181,17 +207,18 @@ it("R3 shows canonical saved text, and restores invalid model efforts and paths 
 it("R1 shows the current automatic-classification state, with a fallback when unknown", async () => {
   const { tab, plugin, config } = context();
   for (const [auto, ai, expected] of [
-    [null, true, "ai.classification.desc"],
+    [null, true, "ai.classification.unavailable"],
     [{ enabled: false }, true, "ai.classification.off"],
-    [{ enabled: true }, true, "ai.classification.on"],
-    [{ enabled: true, paused: "provider changed" }, true, "ai.classification.paused"],
-    [{ enabled: true }, false, "ai.classification.paused"],
+    [{ enabled: true }, true, "ai.classification.on.Atlas"],
+    [{ enabled: true, paused: "provider changed" }, true, "provider"],
+    [{ enabled: true }, false, "ai.classification.disabled"],
   ]) {
     config.llm_enabled = ai;
     plugin.atlasRequest = async () => ({ status: 200, data: { auto_classify: auto } });
     const note = field(tab, "ai.classification");
     await settled();
-    assert.equal(note.desc, expected);
+    assert.equal(note.desc.split(" ")[0], expected);
+    if (auto?.paused) assert.match(note.desc, /provider changed/);
     note.cleanup?.();
   }
 });
@@ -207,10 +234,10 @@ it("a later status poll clears the classification note when that state is absent
   const note=controls(defs.find(def=>def.name==="ai.classification"));
   try {
     await settled();
-    assert.equal(note.desc,"ai.classification.on");
+    assert.equal(note.desc,"ai.classification.on.Atlas ai.hourly ai.classification.desc");
     info={sessions:3,indexing:false};
     await ticks[0]();
-    assert.equal(note.desc,"ai.classification.desc");
+    assert.equal(note.desc,"ai.classification.unavailable");
   } finally {
     note.cleanup();
     cleanup();
@@ -223,7 +250,9 @@ it("R4 keeps the Codex approval instruction visible while enabled", () => {
   fs.writeFileSync(file,JSON.stringify({hooks:{PermissionRequest:[{hooks:[
     {type:"command",command:"python /tmp/session-atlas/atlas/codex_hook.py /tmp/session-atlas"},
   ]}]}}));
-  assert.equal(definitionFor(tab, fs.realpathSync(file), "codex").desc, "codexHook.approve");
+  const hook = field(tab, "codexHook", "codex");
+  assert.equal(hook.desc, "codexHook.desc");
+  assert.equal(hook.details.textContent, "integration.approve");
 });
 
 it("R5 distinguishes a ready and empty catalog from indexing", async () => {
@@ -237,7 +266,9 @@ it("R5 distinguishes a ready and empty catalog from indexing", async () => {
 
 it("R6 exposes Agent Mail and Codex search aliases", () => {
   const { tab } = context();
-  assert.deepEqual(definitionFor(tab, "mail.wake").aliases, ["почта", "почта между агентами", "Agent Mail", "mail"]);
+  const aliases = definitionFor(tab, "mail.wake").aliases;
+  assert.deepEqual(aliases, ["почта", "почта между агентами", "Agent Mail", "mail", "correo",
+    "邮件", "Nachrichten", "courrier", "メール", "correio"]);
   assert.ok(definitionFor(tab, "agentSettings.home", "codex").aliases.includes("Codex"));
   assert.ok(definitionFor(tab, "codexHook").aliases.includes("hooks"));
 });

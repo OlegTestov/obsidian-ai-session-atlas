@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.25.0] - 2026-12-14
+
+### Added
+
+- Choose Spanish, Simplified Chinese, German, French, Japanese or Brazilian Portuguese for Atlas and new AI summaries and session notes.
+
+### Changed
+
+- Click anywhere on a settings row that opens a page or runs an action. The row highlights on hover.
+- Shorter descriptions explain what each setting changes and when it takes effect.
+- Settings now wait for edits to save before closing and keep failed edits available to retry.
+
+### Fixed
+
+- Codex tabs opened in Atlas 2.24.0 keep mouse-wheel scrolling after an update when the alternate screen setting is omitted or set to `auto`.
+
 ## [2.24.1] - 2026-12-13
 
 ### Fixed
@@ -998,7 +1014,7 @@ Codex gets what Claude Code has in Atlas. Checked with codex-cli 0.167.0.
 - Setup checks in settings: macOS, `python3` (3.8+), Claude Code, Codex, server, index rebuild, and an
   opt-in switch for subscription limits in the status line.
 
-[Unreleased]: https://github.com/OlegTestov/obsidian-ai-session-atlas/compare/2.3.0...HEAD
+[Unreleased]: https://github.com/OlegTestov/obsidian-ai-session-atlas/compare/2.24.1...HEAD
 [2.3.0]: https://github.com/OlegTestov/obsidian-ai-session-atlas/compare/2.2.3...2.3.0
 [2.2.3]: https://github.com/OlegTestov/obsidian-ai-session-atlas/compare/2.2.2...2.2.3
 [2.2.2]: https://github.com/OlegTestov/obsidian-ai-session-atlas/compare/2.2.1...2.2.2

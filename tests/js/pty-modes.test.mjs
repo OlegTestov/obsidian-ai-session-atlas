@@ -303,10 +303,41 @@ for (const [name, raw, args, config] of [
   ["multiple tui overrides", full, "--config 'tui = {}' -c=tui.alternate_screen=always", always],
   ["quoted tui key", full, `-c'"tui" . notifications = false'`, always],
   ["inline profile", full, "", '[tui]\nalternate_screen = "never"'],
-  ["automatic profile", full, "", '[tui]\nalternate_screen = "auto"'],
-  ["missing config", full], ["unrelated group", full, "", '[profiles.other.tui]\nalternate_screen = "always"'],
-  ["commented setting", full, "", '[tui]\n# alternate_screen = "always"'],
+  ["opt-out after nested values", full, "", `[tui]
+items = [
+  ["[", '{'], # [
+]
+alternate_screen = "never"`],
+  ["multiline string in array", full, "", '[tui]\nitems = [\n  """text\nmore"""\n]'],
+  ["dotted never", full, "", "tui . alternate_screen = 'never' # inline"],
+  ["duplicate setting", full, "", always + "\nalternate_screen = 'auto'"],
+  ["unknown value", full, "", "tui.alternate_screen = 'sometimes'"],
+  ["unquoted value", full, "", "tui.alternate_screen = auto"],
+  ["trailing data", full, "", "tui.alternate_screen = 'auto' bad"],
+  ["malformed dotted key", full, "", 'tui.alternate_screen "never"'],
+  ["repeated table", full, "", '[tui]\n[tui]'],
+  ["inline conflict", full, "", 'tui = {alternate_screen="never"}\n[tui]\nalternate_screen="always"'],
+  ["quoted dotted key", full, "", '"tui"."alternate_screen"="never"'],
+  ["quoted table", full, "", '["tui"]\nalternate_screen="never"'],
+  ["quoted key", full, "", '[tui]\n"alternate_screen"="never"'],
+  ["escaped key", full, "", '[tui]\n"alternate\\u005fscreen" = "never"'],
+  ["quoted sibling key", full, "", always + "\n'notifications' = true"],
+  ["quoted nested key", full, "", '[tui]\nother."mode" = "auto"'],
+  ["quoted dotted leaf", full, "", 'tui . "alternate\\u005fscreen" = "never"'],
+  ["escaped dotted root", full, "", '"t\\u0075i".alternate_screen = "never"'],
+  ["escaped table", full, "", '["t\\u0075i"]\nalternate_screen = "never"'],
+  ["array of tui tables", full, "", '[[ tui ]] # ambiguous\nalternate_screen = "never"'],
+  ["escaped launch table", full, '-c \'"t\\u0075i".alternate_screen="never"\'', always],
+  ["inline table", full, "", 'tui = {alternate_screen="never"}'],
+  ["malformed table", full, "", '[tui\nalternate_screen="never"'],
+  ["unterminated args", full, "--profile 'broken"],
+  ["shell operator", full, "&& other"],
+  ["missing override", full, "--config"],
+  ["long option", full, "--config tui.theme=demo"],
+  ["short attached override", full, "-qctui.theme=demo"],
+  ["oversized config", full, "", "#".repeat(1024 * 1024 + 1)],
   ["multiline string", full, "", 'instructions = """\n[tui]\nalternate_screen = "always"\n"""'],
+  ["multiline literal at root", full, "", "instructions = '''\ntext\n'''"],
 ]) {
   test("2.24.0 Codex leaves " + name + " in the normal buffer", async t => {
     const { reclaim, pty } = fixture(t, raw, args);
@@ -318,3 +349,57 @@ for (const [name, raw, args, config] of [
     assert.equal(term._core.coreMouseService.activeEncoding, "DEFAULT");
   });
 }
+
+for (const [name, config] of [
+  ["missing config"], ["empty config", ""], ["unrelated options", 'model="test"\n[tui]\nnotifications = true'],
+  ["auto", '[tui]\nalternate_screen = "auto"'], ["dotted auto", "tui.alternate_screen = 'auto' # default"],
+  ["unrelated group", '[projects.demo.tui]\nalternate_screen = "never"'],
+  ["unrelated quoted project", '[projects."/demo"]\ntrust_level = "trusted"'],
+  ["quoted value and comment", '[tui]\ntheme = "dark" # "quoted"'],
+  ["multiline status values", '[tui]\nstatus_line = [\n  "model-name",\n  "context-remaining"\n]'],
+  ["grouped status values", `${always}
+status_line = [
+  "model-name", "context-remaining"
+]`],
+  ["nested arrays", `[tui]
+items = [
+  [
+    "a", "b"
+  ],
+  ["c", "d"],
+]
+alternate_screen = "always"`],
+  ["multiline inline table", String.raw`[tui]
+options = {
+  label = "escaped \" } #", # }
+  "alternate_screen" = "never"
+}
+alternate_screen = "always"`],
+  ["commented setting", '[tui]\n# alternate_screen = "never"'],
+]) test("2.24.0 restores Codex mouse and alternate screen for " + name, async t => {
+  const { pty, reclaim } = fixture(t, full);
+  pty.agentHome = codexHome(t, config);
+  checkAlt((await reclaim()).term);
+});
+
+for (const issue of ["relative home", "directory", "read error"]) test("Codex skips " + issue, async t => {
+  const { pty, reclaim } = fixture(t, full);
+  pty.agentHome = issue === "relative home" ? "relative" : codexHome(t);
+  const file = path.join(pty.agentHome, "config.toml");
+  if (issue === "directory") fs.mkdirSync(file);
+  if (issue === "read error") {
+    fs.writeFileSync(file, "");
+    t.mock.method(fs, "readFileSync", () => { throw Object.assign(new Error(), { code: "EACCES" }); });
+  }
+  assert.equal((await reclaim()).term.buffer.active.type, "normal");
+});
+
+test("an unknown Codex home or non-regular file is never probed for content", t => {
+  const { legacyModes } = loadSrc("agent-registry").getAgentAdapter("codex");
+  const stat = t.mock.method(fs, "statSync", () => ({ isFile: () => false, size: 0 }));
+  const read = t.mock.method(fs, "readFileSync", () => "");
+  for (const home of [undefined, "", "relative"]) assert.equal(legacyModes({}, home), "");
+  assert.equal(stat.mock.callCount(), 0);
+  assert.equal(legacyModes({}, "/fixture"), "");
+  assert.equal(read.mock.callCount(), 0);
+});

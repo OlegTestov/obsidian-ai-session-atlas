@@ -89,7 +89,8 @@ export async function build(outdir = OUT) {
     logLevel: "warning",
   });
   const xtermCss = fs.readFileSync(path.join(ROOT, "node_modules", "@xterm", "xterm", "css", "xterm.css"), "utf8");
-  const ownCss = fs.readFileSync(path.join(ROOT, "obsidian-plugin", "styles.css"), "utf8");
+  const ownCss = ["styles.css", "settings.css"].map(file =>
+    fs.readFileSync(path.join(ROOT, "obsidian-plugin", file), "utf8")).join("\n");
   fs.writeFileSync(path.join(outdir, "styles.css"), xtermCss.trimEnd() + "\n\n" + ownCss);
   if (path.resolve(outdir) !== ROOT) fs.copyFileSync(path.join(ROOT, "manifest.json"), path.join(outdir, "manifest.json"));
   return outdir;

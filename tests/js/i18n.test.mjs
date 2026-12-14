@@ -1,7 +1,4 @@
-// Page translations:
-//   1. page code (outside the dictionaries) has no Cyrillic in strings or in markup text;
-//   2. every key of i18n("…") / i18nN("…") / data-i18n="…" exists in both en and ru;
-//   3. en and ru have the same keys; plural forms: ru has 3, en has 2.
+import { checkDictionary, languages } from "./helpers/locales.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -71,7 +68,8 @@ function keysUsed(src) {
 }
 
 // The dictionaries, loaded the browser way: i18n.js first, then every lang-*.js.
-const { dicts } = loadPage(pageOrder().filter((f) => f === "i18n.js" || f.startsWith("lang-"))).I18N;
+const translations = loadPage(pageOrder().filter((f) => f === "i18n.js" || f.startsWith("lang-"))).I18N;
+const { dicts } = translations;
 
 const pageFiles = fs.readdirSync(JS).filter((f) => f.endsWith(".js") && f !== "i18n.js" && !f.startsWith("lang-"))
   .map((f) => path.join(JS, f)).concat([path.join(WEB, "index.html")]);
@@ -84,10 +82,10 @@ describe("page code", () => {
       const found = file.endsWith(".html") ? htmlProblems(src) : jsStrings(src).filter((s) => CYR.test(s.text));
       assert.deepEqual(found.map((f) => `${rel}:${f.line} ${JSON.stringify(f.text.slice(0, 80))}`), []);
     });
-    test(`${rel}: every i18n key exists in en and ru`, () => {
+    test(`${rel}: every i18n key exists in every locale`, () => {
       const missing = [];
       for (const key of keysUsed(src)) {
-        for (const lg of ["en", "ru"]) if (!(key in dicts[lg])) missing.push(`${key} (${lg})`);
+        for (const lg of languages) if (!Object.hasOwn(dicts[lg] ?? {}, key)) missing.push(`${key} (${lg})`);
       }
       assert.deepEqual(missing, []);
     });
@@ -95,17 +93,37 @@ describe("page code", () => {
 });
 
 describe("dictionaries", () => {
-  const en = Object.keys(dicts.en), ru = Object.keys(dicts.ru);
-  test("every en key exists in ru", () => assert.deepEqual(en.filter((k) => !(k in dicts.ru)), []));
-  test("every ru key exists in en", () => assert.deepEqual(ru.filter((k) => !(k in dicts.en)), []));
-  test("plural forms exist in both languages, en has 2 and ru has 3", () => {
-    const bad = [];
-    for (const k of en) {
-      const e = dicts.en[k], r = dicts.ru[k];
-      if (Array.isArray(e) !== Array.isArray(r)) bad.push(`${k}: plural form in one language only`);
-      else if (Array.isArray(e) && (e.length !== 2 || r.length !== 3)) bad.push(`${k}: needs en[2], ru[3]`);
+  test("resume and feed counts use singular forms for a single message or prompt", () => {
+    translations.setLang("en");
+    assert.equal(translations.i18nN("rw.messages", 1), "1 message");
+    assert.match(translations.i18nN("feed.noMatchInTurns", 1), /\(1 prompt\)/);
+    translations.setLang("fr");
+    assert.equal(translations.i18nN("rw.messages", 0), "0 message");
+    assert.equal(translations.i18nN("rw.messages", 2), "2 messages");
+  });
+
+  for (const lang of languages) test(lang + " keys, substitutions and count forms", () => {
+    checkDictionary(dicts[lang], lang, dicts.en);
+    assert.equal(translations.setLang(lang), lang);
+    const forms = dicts[lang]["search.sessions"];
+    for (const n of [0, 1, 2, 5, 11, 21, 22, 1000000]) {
+      const category = new Intl.PluralRules(lang).select(n);
+      const index = category === "one" ? 0 : category === "few" ? 1 : forms.length - 1;
+      assert.equal(translations.i18nN("search.sessions", n), forms[index].replace("{n}", n + ""));
     }
-    assert.deepEqual(bad, []);
+  });
+
+  test("explicit pins, legacy browser defaults and missing plural keys", () => {
+    const page = loadPage(pageOrder().filter(f => f === "i18n.js" || f.startsWith("lang-")), {
+      setup(ctx) { ctx.navigator.language = "de-DE"; },
+    });
+    const i = page.I18N;
+    assert.equal(i.lang(), "en");
+    assert.equal(i.setLang("zh-cn"), "zh-CN");
+    delete i.dicts["zh-CN"]["search.sessions"];
+    assert.equal(i.i18nN("search.sessions", 2), "2 sessions");
+    assert.equal(i.setLang("pt-br"), "pt-BR");
+    assert.equal(i.setLang("xx"), "en");
   });
 });
 

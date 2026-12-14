@@ -32,30 +32,49 @@ export function setAgentSetting(settings, kind, key, value) {
   settings.agentSettings = { ...settings.agentSettings, [kind]: { ...settings.agentSettings?.[kind], [key]: value } };
 }
 
+// Revert only this field. Another agent or field may have changed during the write.
+export function restoreAgentSetting(settings, kind, key, value, previous) {
+  const current = settings.agentSettings;
+  if (current?.[kind]?.[key] !== value) return false;
+  const restored = { ...current, [kind]: { ...current[kind] } };
+  if (Object.hasOwn(previous?.[kind] ?? {}, key)) restored[kind][key] = previous[kind][key];
+  else delete restored[kind][key];
+  if (!Object.keys(restored[kind]).length) delete restored[kind];
+  settings.agentSettings = Object.keys(restored).length ? restored : undefined;
+  return true;
+}
+
 export function parseEnvironment(text) {
-  return text.split(/\r?\n/).filter(line => line !== "").map(line => {
+  return text.split(/\r?\n/).flatMap((line, index) => {
+    if (!line) return [];
     const equal = line.indexOf("=");
-    if (equal < 1) throw new Error("env.format");
-    return { name: line.slice(0, equal), value: line.slice(equal + 1) };
+    if (equal < 1) throw Object.assign(new Error("env.format"), { line: index + 1 });
+    const row = { name: line.slice(0, equal), value: line.slice(equal + 1) };
+    return Object.defineProperty(row, "line", { value: index + 1 });
   });
 }
 
 export function validateEnvironment(kind, existing, incoming) {
   const names = new Set(existing.map(row => row.name));
-  for (const { name, value } of incoming) {
-    if (!validEnvName(name) || protectedLaunchKey(kind, name)) throw new Error("env.nameInvalid");
-    if (names.has(name)) throw new Error("env.duplicate");
-    if (typeof value !== "string" || value.includes("\0")) throw new Error("env.valueInvalid");
+  for (const { name, value, line } of incoming) {
+    const fail = key => { throw Object.assign(new Error(key), { line, variable: name }); };
+    if (!validEnvName(name) || protectedLaunchKey(kind, name)) fail("env.nameInvalid");
+    if (names.has(name)) fail("env.duplicate");
+    if (typeof value !== "string" || value.includes("\0")) fail("env.valueInvalid");
     names.add(name);
   }
 }
 
-export function addEnvironment(kind, rows, incoming, secretStorage) {
+export function addEnvironment(kind, rows, incoming, secretStorage, created = new Map()) {
   validateEnvironment(kind, rows, incoming);
   return [...rows, ...incoming.map(({ name, value, plain }) => {
     if (plain === true) return { name, value };
+    for (const [id, variable] of created) {
+      if (variable === name && secretStorage.getSecret(id) === value) return { name, secretId: id };
+    }
     const secretId = `atlas-${kind}-${randomUUID()}`;
     secretStorage.setSecret(secretId, value);
+    created.set(secretId, name);
     return { name, secretId };
   })];
 }

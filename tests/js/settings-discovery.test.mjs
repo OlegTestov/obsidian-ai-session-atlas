@@ -1,6 +1,8 @@
+import { checkDictionary, languages } from "./helpers/locales.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { context, flat, controls, definitionFor, modals, Element, STRINGS, translate, settled } from "./helpers/settings.mjs";
+import { loadSrc } from "./helpers/load-src.mjs";
+import { applyHome, integration, context, flat, controls, definitionFor, modals, Element, STRINGS, translate, settled } from "./helpers/settings.mjs";
 
 describe("settings discovery",()=>{
  it("cached server definitions read current values whenever settings reopen",async()=>{
@@ -31,7 +33,7 @@ describe("settings discovery",()=>{
  it("has one native settings model and no legacy renderer",()=>{
   const {tab}=context();
   assert.equal(Object.hasOwn(Object.getPrototypeOf(tab),"display"),false);
-  assert.equal(tab.getSettingDefinitions().filter(def=>def.type==="group").length,6);
+  assert.equal(tab.getSettingDefinitions().filter(def=>def.type==="group").length,8);
  });
  it("provides localized searchable definitions for plugin and server settings",()=>{
   const {tab}=context();const defs=flat(tab.getSettingDefinitions());
@@ -63,14 +65,14 @@ describe("settings discovery",()=>{
   const field=controls(definitionFor(tab,"agentSettings.home","opencode"));
   assert.equal(field.value(),"/tmp/fixture-ai");
   for(const rejected of ["relative","/tmp/Old Service"]){
-   await field.type(rejected);await field.blur();
+   await field.type(rejected);await applyHome(field);
    assert.equal(plugin.settings.agentSettings,undefined);
    assert.ok(field.error);
   }
-  await field.type("/tmp/OpenCode Data");await field.blur();
+  await field.type("/tmp/OpenCode Data");await applyHome(field);
   await settled();
   assert.equal(plugin.settings.agentSettings.opencode.home,"/tmp/OpenCode Data");
-  await field.type("");await field.blur();
+  await field.type("");await applyHome(field);
   assert.equal(plugin.settings.agentSettings.opencode.home,"");
   assert.equal(config.opencode_home,"/tmp/fixture-ai");
   await settled();
@@ -85,15 +87,17 @@ describe("settings discovery",()=>{
  });
  it("Codex integration asks for confirmation, and cancel leaves the file and settings untouched",async()=>{
   const {tab,saved}=context();
-  await definitionFor(tab,"integration.install","codex").action();
+  await integration(tab,"codex").click();
   const modal=modals.at(-1);
   assert.ok(modal.active);
   assert.match(modal.contentEl.children[0].textContent,/hooks\.json$/);
-  assert.match(modal.contentEl.children[1].textContent,/hooks\.PermissionRequest[\s\S]*codex_hook\.py/);
+  const [, operation, group] = modal.contentEl.children[1].children;
+  assert.equal(operation.textContent, "codexHook.append");
+  assert.match(JSON.parse(group.textContent).hooks[0].command, /codex_hook\.py/);
   modal.buttons[0].click();
   assert.equal(modal.active,false);
   assert.deepEqual(saved,[]);
-  assert.equal(definitionFor(tab,"integration.remove","codex"),undefined);
+  assert.equal(integration(tab,"codex").text,"integration.install");
  });
  it("changing the language refreshes native settings search definitions",async()=>{
   const {tab,plugin,effects}=context();
@@ -111,7 +115,7 @@ describe("settings discovery",()=>{
   for(const bad of ["relative/box","~/","/","~"]){
    await control.type(bad);await control.blur();
    assert.equal(control.error,"mail.root.invalid");
-   assert.equal(control.value(),"");
+   assert.equal(control.value(),bad);
   }
   assert.deepEqual(saved,[]);assert.equal(plugin.settings.agentMailRoot,"");
   await control.type("/Users/me/mailbox");await control.blur();
@@ -122,16 +126,16 @@ describe("settings discovery",()=>{
   const {tab,effects}=context();const defs=flat(tab.getSettingDefinitions());
   assert.equal(defs.some(d=>/^mail\.setup/.test(d.name)),false);   // no manual connect row
   await controls(defs.find(d=>d.name==="mail.wake"))[0](false);
-  assert.deepEqual(effects,["mail"]);
+  assert.deepEqual(effects,["mail","refresh"]);
   const change=async (key,value)=>{
    const field=controls(defs.find(d=>d.name===key));
    await field.type(value);await field.blur();
   };
-  await change("mail.root","/Users/me/mailbox");assert.deepEqual(effects,["mail","mail"]);
-  await change("adv.python","/opt/python3");
-  assert.deepEqual(effects,["mail","mail","mail"]);
+  await change("mail.root","/Users/me/mailbox");assert.deepEqual(effects,["mail","refresh","mail"]);
+  await change("adv.python","/opt/python3");await settled();
+  assert.deepEqual(effects,["mail","refresh","mail","mail","refresh"]);
   await change("adv.shell","/bin/zsh");
-  assert.deepEqual(effects,["mail","mail","mail"]);
+  assert.deepEqual(effects,["mail","refresh","mail","mail","refresh"]);
  });
 });
 
@@ -184,7 +188,7 @@ describe("settings regressions",()=>{
    const control=field(key);
    assert.equal(control.disabled,true);
    assert.equal(control.values[0],value);
-   assert.equal(control.desc,key+".desc");
+   assert.equal(control.desc,key==="settings.noticeHold"?undefined:key+".desc");
   }
   assert.equal(saved.at(-1).systemNotify,true);assert.equal(saved.at(-1).noticeHold,"sticky");
   await field("settings.notify")[0](true);
@@ -215,18 +219,20 @@ it("settings layout keeps section order and every shipped agent has its own fiel
  const {tab}=context();
  const defs=tab.getSettingDefinitions();
  assert.deepEqual(defs.map(def=>def.heading||def.name),[
-  "settings.language","updates.setting","settings.explorer","settings.loadAgentTabs","adv.shell","settings.fontSize",
-  "settings.agentsHeading","cfg.heading","ai.heading","settings.notificationsHeading","adv.mail","adv.diagnostics",
+  "cfg.heading","settings.general","settings.terminal",
+  "settings.agentsHeading","ai.heading","settings.notificationsHeading","adv.mail","adv.diagnostics",
  ]);
+ assert.deepEqual(defs[1].items.map(d=>d.name),["settings.language","updates.setting","settings.explorer","settings.loadAgentTabs"]);
+ assert.deepEqual(defs[2].items.map(d=>d.name),["adv.shell","settings.fontSize"]);
  const pages=defs.find(def=>def.heading==="settings.agentsHeading").items;
  assert.deepEqual(pages.map(page=>page.id),["agent-claude","agent-codex","agent-opencode"]);
  for(const page of pages){
    assert.deepEqual(page.items.filter(def=>def.visible?.()!==false).map(def=>def.name??def.heading),[
-    "agentSettings.status","agentSettings.enabled","agentSettings.command","agentSettings.args","env.title",
+    "agentSettings.enabled","agentSettings.status","agentSettings.command","agentSettings.args","env.title",
     "agentSettings.launchDetails", ...(page.id==="agent-opencode"?[]:["agentSettings.integrations"]),
-    "agentSettings.models",
+    ...(page.id==="agent-codex"?["agentSettings.subscription"]:[]), "agentSettings.models",
    ]);
-   assert.equal(page.items[1].control.type,"toggle");
+   assert.equal(page.items[0].control.type,"toggle");
    for(const name of ["agentSettings.command","agentSettings.args","agentSettings.home"])
     assert.deepEqual(controls(flat(page.items).find(def=>def.name===name)).types,["text"]);
  }
@@ -237,11 +243,11 @@ it("settings layout keeps section order and every shipped agent has its own fiel
  ]);
 });
 
-it("settings headings, rows, and state strings are bilingual and descriptions stay within 120 characters",()=>{
+it("settings headings, rows, and state strings are translated and each sentence fits a short description",()=>{
  const {tab,plugin}=context();
  plugin.settings.agentsFound={codex:true};
  const settingsKey=/^(?:setup|settings|mail|ai|cfg|adv|codexHook|agentSettings|env|integration)(?:\.|$)|^updates\.setting/;
- for(const lang of ["en","ru"]){
+ for(const lang of languages){
   plugin.t=(key,vars)=>{
    assert.ok(Object.hasOwn(STRINGS[lang],key),`${lang}: ${key}`);
    return translate(lang,key,vars);
@@ -249,12 +255,29 @@ it("settings headings, rows, and state strings are bilingual and descriptions st
   const defs=tab.getSettingDefinitions();
   for(const {name,desc,heading} of [...defs,...flat(defs)]){
    for(const text of [name,desc,heading].filter(Boolean)) assert.equal(text,text.trim());
-   assert.ok((desc?.length||0)<=120,`${lang}: ${name} (${desc?.length})`);
+   assert.ok((desc?.length||0)<=350,`${lang}: ${name} (${desc?.length})`);
   }
   for(const key of Object.keys(STRINGS.en).filter(key=>settingsKey.test(key))){
    const text=plugin.t(key);
    assert.equal(text,text.trim(),`${lang}: ${key}`);
-   if(key.endsWith(".desc")) assert.ok(text.length<=120,`${lang}: ${key} (${text.length})`);
+   // The OpenCode instruction quotes the complete path to the manual requests menu.
+   const limit = key === "ai.openCodeModel.desc" ? 151 : 120;
+   if(key.endsWith(".desc")) assert.ok(text.split(/(?<=[.!?]) |(?<=[。！？])/u).every(sentence=>sentence.length<=limit),`${lang}: ${key} (${text.length})`);
   }
  }
+});
+
+it("all settings dictionaries have the same substitutions and the picker shows native names", () => {
+  const en = loadSrc("settings-lang-en").default;
+  for (const lang of languages) {
+    const table = loadSrc("settings-lang-" + lang).default;
+    checkDictionary(table, lang, en);
+    assert.equal(table["ai.locale"], lang);
+  }
+  const { tab } = context();
+  const picker = flat(tab.getSettingDefinitions()).find(d => d.name === "settings.language");
+  assert.deepEqual(picker.control.options, {
+    auto: "settings.language.auto", ru: "Русский", en: "English", es: "Español",
+    "zh-CN": "简体中文", de: "Deutsch", fr: "Français", ja: "日本語", "pt-BR": "Português (Brasil)",
+  });
 });

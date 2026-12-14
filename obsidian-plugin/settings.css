@@ -1,0 +1,236 @@
+/* Keep multiline catalog lists wide enough for paths and rules. */
+.session-atlas-area { flex-wrap: wrap; }
+.session-atlas-area .setting-item-info { flex: 1 1 100%; }
+.session-atlas-area .setting-item-control { flex: 1 1 100%; margin-top: 8px; }
+.session-atlas-area textarea { width: 100%; resize: vertical; font-family: var(--font-monospace);
+  font-size: var(--font-ui-small); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.setting-item.session-atlas-status-section { display: block; border: none; padding: 0; }
+.setting-group .session-atlas-status > .setting-item:not(.setting-item-heading) { padding: 0; }
+.session-atlas-settings button[hidden] { display: none; }
+
+.extra-setting-button:is(.session-atlas-env-paste, .session-atlas-section-action, .session-atlas-remove) {
+  width: auto;
+  height: auto;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-normal);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  line-height: var(--line-height-tight);
+}
+
+.session-atlas-command-preview,
+.session-atlas-command-full {
+  display: block;
+  margin-top: 0.4em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-monospace);
+}
+
+.session-atlas-command-details {
+  margin-top: 0.4em;
+}
+
+/* Only the actual hit target gets feedback. A control does not make its parent row clickable. */
+.session-atlas-settings :is(.session-atlas-clickable, button, .clickable-icon, .checkbox-container, select,
+  input[type="range"], a[href], [role="button"]):not(:disabled, .is-disabled, [aria-disabled="true"], .is-disabled *) {
+  --cursor: pointer;
+  cursor: pointer;
+}
+
+.session-atlas-settings :is(.session-atlas-clickable, .clickable-icon, a[href],
+  [role="button"]):not(:disabled, .is-disabled, [aria-disabled="true"], .is-disabled *):hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.session-atlas-settings :is(button, select, input[type="range"],
+  .checkbox-container):not(:disabled, .is-disabled, [aria-disabled="true"], .is-disabled *, :focus-visible):hover {
+  outline: 2px solid var(--background-modifier-hover);
+}
+
+.session-atlas-settings :is(.session-atlas-clickable, button, .clickable-icon, .checkbox-container,
+  select, input[type="range"], a[href], [role="button"]):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+  border-radius: var(--radius-s);
+}
+
+.session-atlas-command-owned {
+  background: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+}
+
+.session-atlas-settings .mod-navigable:hover .setting-item-chevron { color: var(--text-normal); }
+.session-atlas-settings .setting-item-description,
+.session-atlas-settings .setting-item-error,
+.session-atlas-settings .modal-content { overflow-wrap: anywhere; }
+.session-atlas-settings .setting-item-error { white-space: pre-line; }
+.session-atlas-settings .setting-item-control { min-width: 0; flex-wrap: wrap; }
+.session-atlas-settings .setting-item-control input[type="text"] {
+  width: min(100%, 24ch);
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.session-atlas-settings .setting-item-control input::placeholder { text-overflow: ellipsis; }
+.session-atlas-settings .session-atlas-staged,
+.session-atlas-settings .session-atlas-path { flex-wrap: wrap; }
+.session-atlas-settings :is(.session-atlas-staged, .session-atlas-path) .setting-item-control {
+  flex: 1 1 100%;
+  margin-top: var(--size-4-2);
+  justify-content: flex-end;
+}
+.session-atlas-settings :is(.session-atlas-staged, .session-atlas-path) .setting-item-control input {
+  flex: 1 1 26ch;
+  width: 100%;
+}
+.session-atlas-settings .setting-item-info { min-width: 0; }
+.session-atlas-settings details { margin-top: var(--size-4-1); }
+.session-atlas-settings summary { width: fit-content; color: var(--text-muted); }
+.session-atlas-settings .session-atlas-path .setting-item-description,
+.session-atlas-settings :is(.session-atlas-details, .session-atlas-command-full, .session-atlas-command-preview) {
+  user-select: text;
+}
+.session-atlas-settings .session-atlas-command-preview:has(+ details[open]) { display: none; }
+.session-atlas-settings .session-atlas-command-full { font-size: var(--font-ui-small); }
+.session-atlas-settings .session-atlas-save { color: var(--text-muted); }
+.session-atlas-settings .session-atlas-badge {
+  width: fit-content;
+  margin-top: var(--size-4-1);
+  padding: var(--size-2-1) var(--size-4-2);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  border-radius: var(--radius-s);
+}
+.session-atlas-status .setting-item { flex-wrap: wrap; }
+.session-atlas-status .setting-item-info { flex: 1 1 16ch; }
+.session-atlas-status .setting-item-control { justify-content: flex-end; }
+.session-atlas-count { font-variant-numeric: tabular-nums; }
+
+.session-atlas-settings .setting-item-description { white-space: pre-line; }
+.session-atlas-settings .session-atlas-warning { color: var(--text-warning); }
+.session-atlas-settings :is(.session-atlas-selectable, .session-atlas-destination) {
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.session-atlas-settings .session-atlas-destination {
+  flex: 1 1 100%;
+  text-align: left;
+  font-size: var(--font-ui-small);
+}
+.session-atlas-settings .session-atlas-staged:not(:has(input:focus)) .session-atlas-destination,
+.session-atlas-settings .setting-item:not(:has(input:focus)) .session-atlas-focus-hint,
+.session-atlas-settings .setting-item:has(.session-atlas-warning:not([hidden])) .session-atlas-focus-hint { display: none; }
+
+.session-atlas-settings .session-atlas-command-full {
+  max-height: 35vh;
+  scrollbar-gutter: stable;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.session-atlas-settings .session-atlas-area .setting-item-control,
+.session-atlas-settings .session-atlas-area .setting-item-control > :has(textarea) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+}
+.session-atlas-settings .session-atlas-area :is(textarea, .setting-item-error) {
+  flex: none;
+  width: 100%;
+  text-align: left;
+}
+
+.session-atlas-settings :is(.session-atlas-recovery, .session-atlas-integration, .setting-item:has(> .setting-item-control select),
+  .session-atlas-environment .setting-item, .setting-item:has(.session-atlas-command-preview),
+  .setting-item:has(> .setting-item-control input:is([type="text"], [type="password"]))) {
+  flex-wrap: wrap;
+  column-gap: var(--size-4-3);
+  row-gap: var(--size-4-2);
+}
+.session-atlas-settings :is(.session-atlas-recovery, .session-atlas-integration, .setting-item:has(> .setting-item-control select),
+  .setting-item:has(.session-atlas-command-preview)) > .setting-item-info {
+  flex: 1 1 26ch;
+  margin-inline-end: 0;
+}
+.session-atlas-settings :is(.session-atlas-recovery, .session-atlas-integration, .setting-item:has(> .setting-item-control select),
+  .setting-item:has(.session-atlas-command-preview)) > .setting-item-control {
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.session-atlas-settings .setting-item-control select { max-width: 100%; }
+.session-atlas-settings .session-atlas-badge { max-width: 100%; white-space: normal; }
+.session-atlas-settings .setting-item:has(> .setting-item-control input:is([type="text"], [type="password"])) > .setting-item-info {
+  flex: 1 1 26ch;
+}
+.session-atlas-settings .setting-item-control:has(input:is([type="text"], [type="password"])) {
+  flex: 1 1 23ch;
+  max-width: 100%;
+}
+.session-atlas-settings .setting-item-control input:is([type="text"], [type="password"]) {
+  width: 100%;
+  min-width: 0;
+}
+.session-atlas-settings :is(.session-atlas-staged, .session-atlas-path) > .setting-item-control:has(input) {
+  flex-basis: 100%;
+  margin-top: 0;
+}
+
+.session-atlas-settings .session-atlas-environment .setting-item-info {
+  flex: 1 1 20ch;
+  overflow-wrap: anywhere;
+}
+.session-atlas-settings .session-atlas-environment .setting-item-control {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+.session-atlas-settings .session-atlas-environment .setting-item-heading .setting-item-control {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+}
+.session-atlas-settings .session-atlas-inherit { flex: 1 1 100%; font-weight: var(--font-normal); }
+.session-atlas-settings .session-atlas-remove { flex: none; white-space: nowrap; }
+.session-atlas-settings .session-atlas-section-action { overflow-wrap: anywhere; max-width: 100%; }
+
+.session-atlas-settings .session-atlas-switch {
+  flex: 1 1 100%;
+  text-align: left;
+  font-size: var(--font-ui-small);
+}
+.session-atlas-settings .session-atlas-scroll {
+  margin-top: var(--size-4-1);
+  color: var(--text-muted);
+}
+.session-atlas-settings .session-atlas-command-full::-webkit-scrollbar { width: 10px; }
+.session-atlas-settings .session-atlas-command-full::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  border-radius: var(--radius-s);
+}
+.theme-dark .session-atlas-settings :is(.session-atlas-staged, .session-atlas-integration) button:disabled {
+  background: var(--interactive-normal);
+  color: var(--text-muted);
+  opacity: 0.55;
+}
+
+.session-atlas-settings:is(:lang(de), :lang(fr), :lang(es), :lang(pt-BR)) :is(.setting-item-name, .setting-group-heading, summary) {
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+.session-atlas-settings:is(:lang(de), :lang(fr), :lang(es), :lang(pt-BR)) button:not(.clickable-icon) {
+  white-space: normal;
+  height: auto;
+  min-height: var(--input-height);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.session-atlas-settings:is(:lang(zh-CN), :lang(ja)) {
+  line-break: strict;
+  word-break: normal;
+}
+.session-atlas-settings:lang(zh-CN) { font-family: var(--font-interface), "PingFang SC", sans-serif; }
+.session-atlas-settings:lang(ja) { font-family: var(--font-interface), "Hiragino Sans", sans-serif; }

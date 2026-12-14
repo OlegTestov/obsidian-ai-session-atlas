@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import vm from "node:vm";
 import { build } from "../../esbuild.config.mjs";
 import { assertPromptDelivery, catalogBuildMatches, observeStaleLaunch } from "../../tools/live/upgrade-checks.mjs";
-import { observeFocusedSettingsClose } from "../../tools/live/settings-layout.mjs";
+import { observeFocusedSettingsClose, openCatalogFromSettings } from "../../tools/live/settings-layout.mjs";
 import { ROOT } from "./helpers/load-src.mjs";
 import { freePort, loadBundledPlugin } from "./helpers/runtime-suite.mjs";
 
@@ -72,6 +72,28 @@ test("the upgrade drill recognizes the candidate catalog by its real payload bui
   const expected = { manifestVersion: candidateVersion, payloadVersion: candidate.payloadVersion };
   assert.equal(catalogBuildMatches(old.health, expected), false);
   assert.equal(catalogBuildMatches(candidate.health, expected), true);
+});
+
+test("Enter may close the settings pop-out before Playwright acknowledges it", async () => {
+  const closed = new Error("locator.press: Target page, context or browser has been closed");
+  let pressed = false, checked = false;
+  const page = {
+    frames: () => pressed ? [{ url: () => "http://127.0.0.1:1234/" }] : [],
+    evaluate: async () => { checked = true; return true; },
+    isClosed: () => false,
+  };
+  const button = {
+    page: () => ({ isClosed: () => pressed }),
+    press: async key => { assert.equal(key, "Enter"); pressed = true; throw closed; },
+  };
+  await openCatalogFromSettings({ page }, button, 1234);
+  assert.ok(checked);
+  pressed = false;
+  await assert.rejects(openCatalogFromSettings({ page }, { ...button, page: () => page }, 1234), closed);
+  pressed = false;
+  await assert.rejects(openCatalogFromSettings({ page }, {
+    ...button, press: async () => { pressed = true; throw new Error("timeout"); },
+  }, 1234), /timeout/);
 });
 
 test("the settings drill checks focus in the Settings document at native close", () => {

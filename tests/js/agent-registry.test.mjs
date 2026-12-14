@@ -517,7 +517,7 @@ test("a fixture adapter gets a settings page through normal registration with on
   const pages = tab.getSettingDefinitions().find(def=>def.heading==="settings.agentsHeading").items;
   const page = pages.find(def=>def.id==="agent-"+fake.id);
   assert.equal(page.name, fake.label);
-  assert.deepEqual(page.items.filter(row=>row.visible?.()!==false).map(row=>row.name), ["agentSettings.status","agentSettings.enabled","agentSettings.command"]);
+  assert.deepEqual(page.items.filter(row=>row.visible?.()!==false).map(row=>row.name), ["agentSettings.enabled","agentSettings.status","agentSettings.command"]);
   assert.equal(page.status(),null);
 });
 

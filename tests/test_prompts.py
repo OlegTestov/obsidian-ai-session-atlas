@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import os
+import re
 
 import pytest
 
-from atlas import classify, db, enrich, index, prompts
+from atlas import classify, db, enrich, index, messages, prompts
 from tests.conftest import write_config
 
 
@@ -25,7 +26,7 @@ def test_no_domains_means_domain_is_left_empty():
 
 
 def test_handoff_sections_follow_the_language():
-    for lg in ("ru", "en"):
+    for lg in messages.LANGS:
         write_config(os.environ["ATLAS_HOME"], {"language": lg})
         text = "\n".join(f"{s}\nx" for s in prompts.HANDOFF_SECTIONS[lg])
         assert enrich._validate_handoff(text)
@@ -45,3 +46,31 @@ def test_changed_settings_rebuild_the_index(atlas_env, write_session):
     write_config(os.environ["ATLAS_HOME"], {"vault_domain_rules": [["Work", "personal"]]})
     assert index.ensure_indexed(conn, roots={"claude": str(atlas_env["projects"])}) is not None
     assert [r[0] for r in conn.execute("SELECT domain FROM session_domains")] == ["personal"]
+
+@pytest.mark.parametrize("lang", messages.LANGS)
+def test_output_language_and_first_run_context(lang):
+    write_config(os.environ["ATLAS_HOME"], {"language": lang})
+    assert prompts.lang() == lang
+    assert len(prompts.HANDOFF_SECTIONS[lang]) == 8
+    for template in (prompts.summary(), prompts.handoff()):
+        assert template.count("{payload}") == 1
+        assert template.startswith(prompts.UNTRUSTED[lang])
+    assert "work_outcome" in prompts.summary()
+    assert "/path.md" in prompts.resume("/path.md")
+    assert "session-id" in prompts.continued("Agent", "session-id", "/path", True)
+    classification = prompts.classify().format(context="C", registry="R", signal="S")
+    merge = prompts.merge().format(registry="R")
+    if lang not in ("en", "ru"):
+        name = prompts.OUTPUT_LANGUAGES[lang]
+        for template in (prompts.summary(), prompts.handoff(), classification, merge):
+            assert name in template and "in English" not in template
+        model = messages.TRANSLATIONS[lang]["model"]
+        assert set(model) == {"RESUME", "CONTINUED", "SUMMARY_HEAD", "NO_REPLY", "OMITTED"}
+        for key, text in model.items():
+            source = getattr(prompts, key)["en"]
+            assert text and text != source
+            assert sorted(re.findall(r"\{\w+\}", text)) == sorted(re.findall(r"\{\w+\}", source))
+    context = classify.owner_context()
+    assert context.strip()
+    write_config(os.environ["ATLAS_HOME"], {"language": "en"})
+    assert classify.owner_context() == context

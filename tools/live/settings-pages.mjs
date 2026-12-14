@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { VARIABLE, commandWords, launchAndCompare, renderedPreview } from "./settings-command.mjs";
 import { until } from "./obsidian-checks.mjs";
 import {
   agentSettingsPanel, backToSettings, captureSettings, openSettings, pageRow, row, typeText, withSettingsFailureCapture,
@@ -9,7 +10,6 @@ import {
 
 const AGENTS = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
 const IDS = ["019e0000-aaaa-7000-8000-00000000000a", "019e0000-bbbb-7000-8000-00000000000b"];
-const VARIABLE = "SETTINGS_FIXTURE_SECRET";
 const SECRET = "atlas-settings-live";
 const read = file => fs.readFileSync(file, "utf8");
 const hooks = file => JSON.parse(read(file)).hooks.PermissionRequest;
@@ -18,7 +18,7 @@ function config(o) {
   return o.page.evaluate(() => app.plugins.plugins["session-atlas"].readServerConfig());
 }
 
-async function edit(panel, label, value, outside = "Status") {
+async function edit(panel, label, value, outside = "Agent check") {
   const input = row(panel, label).locator("input");
   await typeText(input, value);
   await row(panel, outside).locator(".setting-item-name").click();
@@ -42,12 +42,17 @@ export async function searchAgentSettings(page, labels, name) {
 
 export async function confirmation(panel, action, file, entry) {
   const page = panel.page();
-  const button = row(panel, action);
+  const hook = file.endsWith("hooks.json");
+  const button = row(panel, hook ? "Atlas approval hook" : "Claude Code status line")
+    .getByRole("button", { name: action + "…", exact: true });
   const before = read(file);
   const review = async () => {
     await button.click();
     const modal = page.locator(".modal:not(.mod-settings)").filter({ has: page.getByText(file, { exact: true }) });
-    await modal.locator("pre").filter({ hasText: entry }).waitFor();
+    await modal.getByText("Review file changes", { exact: true }).click();
+    if (await modal.getByText(/Disabled in place/).count()) {
+      await modal.getByText("hooks.json stays unchanged.", { exact: true }).waitFor();
+    } else await modal.locator("pre").filter({ hasText: entry }).waitFor();
     return modal;
   };
   let modal = await review();
@@ -56,8 +61,9 @@ export async function confirmation(panel, action, file, entry) {
   assert.equal(read(file), before, `cancel changed ${file}`);
   modal = await review();
   const wasInPlace = await modal.getByText(/Disabled in place/).count();
-  if (!wasInPlace) await modal.getByText(`Atlas replaces the private backup at ${file}.session-atlas.bak.`, { exact: true }).waitFor();
-  await modal.getByRole("button", { name: action, exact: true }).click();
+  if (!wasInPlace) await modal.getByText(`Atlas saves ${path.basename(file)}.session-atlas.bak alongside the file and replaces any older backup. Removal won’t restore it.`, { exact: true }).waitFor();
+  const name = wasInPlace ? "Disable in place" : action + (hook ? " hook" : " status line");
+  await modal.getByRole("button", { name, exact: true }).click();
   await modal.waitFor({ state: "hidden" });
   if (!wasInPlace) {
     assert.equal(read(file + ".session-atlas.bak"), before);
@@ -90,55 +96,6 @@ async function usePicker(o, panel) {
   }, { variable: VARIABLE, secret: SECRET }));
 }
 
-async function renderedPreview(panel, label, kind, expected = "") {
-  const item = row(panel, label);
-  const preview = item.locator(".session-atlas-command-preview");
-  return until(`a rendered ${kind} preview`, async () => {
-    const [display] = await preview.allInnerTexts();
-    if (!display?.startsWith("cd ") || !display.includes(expected)) return false;
-    const [full] = await item.locator(".session-atlas-command-full").allTextContents();
-    return { display, command: full || display.split("\n")[0] };
-  });
-}
-
-function commandWords(world, command) {
-  const words = JSON.parse(execFileSync(world.python, ["-I", "-c",
-    "import json,shlex,sys; print(json.dumps(shlex.split(sys.argv[1])))", command], { encoding: "utf8" }));
-  assert.deepEqual(words.slice(0, 3), ["cd", world.vault, "&&"]);
-  return words.slice(3);
-}
-
-async function launchAndCompare(o, world, panel, kind) {
-  const { display, command } = await renderedPreview(panel, "Final command", kind, "fixture value");
-  const expected = commandWords(world, command);
-  assert.doesNotMatch(display + command, /fixture-only|initial-fixture/);
-  if (kind === "claude") {
-    assert.match(display, new RegExp(`Environment variables · ${VARIABLE}`));
-    const preview = row(panel, "Final command");
-    const expand = preview.getByText("Show full command", { exact: true });
-    await expand.click();
-    const full = preview.locator(".session-atlas-command-full");
-    await full.waitFor();
-    assert.equal(await full.textContent(), command);
-    await expand.click();
-  }
-  const opened = await o.page.evaluate(kind => app.plugins.plugins["session-atlas"].openAgent(kind), kind);
-  assert.equal(opened, true);
-  const launch = await until(`the ${kind} stub's argv`, () =>
-    JSON.parse(read(path.join(world.root, kind + ".launches")).trim().split("\n").at(-1)));
-  assert.equal(launch.cwd, world.vault);
-  assert.equal(expected.length, launch.argv.length);
-  assert.equal(fs.realpathSync(expected[0]), fs.realpathSync(launch.argv[0]));
-  if (kind === "claude") {
-    const id = expected.indexOf("<session-id>");
-    assert.ok(id > 0);
-    assert.match(launch.argv[id], /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
-    launch.argv[id] = "<session-id>";
-    assert.ok(launch.secret);
-  }
-  assert.deepEqual(launch.argv.slice(1), expected.slice(1));
-}
-
 function markWait(o, world, file, id) {
   const entry = hooks(file)[0].hooks[0];
   const env = { HOME: world.home, CODEX_HOME: path.dirname(file), PATH: world.path };
@@ -162,14 +119,14 @@ async function runSettingsPages(o, world, results) {
     (await app.plugins.plugins["session-atlas"].healthInfo())?.app === "session-atlas"));
   for (const [lang, ui] of Object.entries({
     en: {
-      preview: "Final command", labels: ["Command", "Default arguments", "Data folder"],
-      environment: "Environment variables", paste: "Paste environment variables", integrations: "Integrations",
-      claude: "Claude Code status line", codex: "Codex approvals hook", install: "Install",
+      preview: "Launch command preview", labels: ["Command", "Default arguments", "Data folder"],
+      environment: "Environment variables", paste: "Paste variables…", integrations: "Integrations",
+      claude: "Claude Code status line", codex: "Atlas approval hook", install: "Install",
     },
     ru: {
-      preview: "Итоговая команда", labels: ["Команда", "Аргументы по умолчанию", "Папка данных"],
-      environment: "Переменные окружения", paste: "Вставить переменные окружения", integrations: "Интеграции",
-      claude: "Строка состояния Claude Code", codex: "Хук подтверждений Codex", install: "Установить",
+      preview: "Предпросмотр команды запуска", labels: ["Команда", "Аргументы по умолчанию", "Папка данных"],
+      environment: "Переменные окружения", paste: "Вставить переменные…", integrations: "Интеграции",
+      claude: "Строка состояния Claude Code", codex: "Обработчик запросов разрешения Atlas", install: "Установить",
     },
   })) {
     for (const [theme, appearance] of [["moonstone", "light"], ["obsidian", "dark"]]) {
@@ -192,7 +149,9 @@ async function runSettingsPages(o, world, results) {
         const integrations = group(ui.integrations);
         if (ui[kind]) {
           await row(integrations, ui[kind]).waitFor();
-          await row(integrations, ui.install).waitFor();
+          const profile = row(integrations, ui[kind]);
+          assert.equal(await profile.getByRole("button").count(), 1);
+          await profile.getByRole("button", { name: ui.install + "…", exact: true }).waitFor();
         } else {
           assert.equal(await integrations.count(), 0, "OpenCode should have no empty Integrations heading");
         }
@@ -200,6 +159,11 @@ async function runSettingsPages(o, world, results) {
           assert.match(display, /--settings <[^>]+>/);
           assert.doesNotMatch(display, /SessionStart/);
           assert.match(words[words.indexOf("--settings") + 1], /SessionStart/);
+        }
+        if (appearance === "dark") {
+          const apply = agent.locator(".session-atlas-staged button.mod-cta");
+          assert.ok(await apply.isDisabled());
+          assert.ok(await apply.evaluate(el => Number(getComputedStyle(el).opacity) <= 0.6));
         }
         await captureSettings(agent, path.join(results, `${kind}-${lang}-${appearance}.png`));
         await backToSettings(agent);
@@ -217,7 +181,7 @@ async function runSettingsPages(o, world, results) {
   fs.writeFileSync(path.join(world.root, "slow-check"), "");
   await claude.click();
   let agent = await agentSettingsPanel(panel.page(), AGENTS.claude);
-  await row(agent, "Status").getByText("Checking…", { exact: true }).waitFor();
+  await row(agent, "Agent check").getByText("Checking…", { exact: true }).waitFor();
   await backToSettings(agent);
   await claude.getByText(/1\.7\.2/).waitFor();
   fs.unlinkSync(path.join(world.root, "slow-check"));
@@ -226,10 +190,13 @@ async function runSettingsPages(o, world, results) {
   agent = await agentSettingsPanel(panel.page(), AGENTS.claude);
   const claudeFile = path.join(world.home, ".claude", "settings.json");
   assert.equal(Object.hasOwn(JSON.parse(read(claudeFile)), "statusLine"), false);
-  await row(agent, claudeFile).getByText("Off", { exact: true }).waitFor();
+  await row(agent, "Claude Code status line").getByText("Off", { exact: true }).waitFor();
   await confirmation(agent, "Install", claudeFile, /statusLine/);
   assert.match(JSON.parse(read(claudeFile)).statusLine.command, /statusline\.py/);
-  await row(agent, claudeFile).getByText("Installed", { exact: true }).waitFor();
+  const installed = row(agent, "Claude Code status line");
+  await installed.getByText("Installed · Needs restart", { exact: true }).waitFor();
+  await installed.getByRole("button", { name: "Remove…", exact: true }).waitFor();
+  assert.ok(!(await installed.innerText()).includes(claudeFile));
   await edit(agent, "Command", world.wrapper);
   await until("the renamed command to be saved", async () => (await config(o)).agents?.claude?.bin === world.wrapper);
   await usePicker(o, agent);
@@ -290,7 +257,15 @@ async function runSettingsPages(o, world, results) {
   assert.equal((await config(o)).agents?.codex?.home, oldHome);
   assert.equal(await serverPid(), oldPid);
   assert.deepEqual(await catalogEvents(), []);
-  await row(agent, "Status").locator(".setting-item-name").click();
+  await row(agent, "Agent check").locator(".setting-item-name").click();
+  assert.deepEqual(await catalogEvents(), []);
+  assert.equal((await config(o)).agents?.codex?.home, oldHome);
+  await row(agent, "Data folder").getByRole("button", { name: "Apply", exact: true }).click();
+  const confirm = agent.page().locator(".modal:not(.mod-settings)").filter({ hasText: "stops running AI tasks" });
+  await confirm.waitFor();
+  assert.deepEqual(await catalogEvents(), []);
+  assert.equal(await serverPid(), oldPid);
+  await confirm.getByRole("button", { name: "Apply", exact: true }).click();
   await until("Atlas restarted with Codex profile B", async () => {
     const pid = await serverPid();
     return pid && pid !== oldPid && (await config(o)).agents?.codex?.home === world.codexB;
@@ -310,6 +285,11 @@ async function runSettingsPages(o, world, results) {
   const newPid = await serverPid();
   const expectedEvents = [["stop", oldPid], ["start", newPid], ["reindex", { agent: "codex" }, 200]];
   assert.deepEqual(await catalogEvents(), expectedEvents);
+  const target = row(agent, "Atlas approval hook");
+  await target.getByRole("button", { name: "Install…", exact: true }).click();
+  const nextProfile = agent.page().locator(".modal:not(.mod-settings)").filter({ has: agent.page().getByText(b, { exact: true }) });
+  await nextProfile.getByRole("button", { name: "Cancel", exact: true }).click();
+  await nextProfile.waitFor({ state: "hidden" });
   await close();
   panel = await openSettings(o, "en", "moonstone");
   await pageRow(panel, AGENTS.codex).click();
@@ -330,6 +310,7 @@ async function runSettingsPages(o, world, results) {
   const priorHome = (await config(o)).agents?.opencode?.home;
   const beforeRefusal = await serverPid();
   await edit(agent, "Data folder", wrong);
+  await row(agent, "Data folder").getByRole("button", { name: "Apply", exact: true }).click();
   const activeDatabase = path.join(world.openCodeEnv.XDG_DATA_HOME, "opencode/opencode.db");
   const mismatch = `The OpenCode service uses a different database than the Atlas catalog: ${activeDatabase}. `
     + "Select that data folder in Atlas or start the service with the intended profile.";

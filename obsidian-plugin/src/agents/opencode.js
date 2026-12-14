@@ -38,7 +38,8 @@ function matchesOpenCodeRoute(dataDir, view, sessionId, maxAge) {
 
 registerAgentAdapter("opencode", {
   settings: {
-    fields: terminalSettings, homeHint: "agentSettings.serviceHome", envHint: "agentSettings.serviceEnv",
+    fields: terminalSettings, argsExample: "--model provider/model", homeHint: "agentSettings.serviceHome", envHint: "agentSettings.serviceEnv",
+    positionalCwd: true,
   },
   paletteId: "new-opencode-session", icon: AGENT_ICONS.opencode, parse: openCodeLaunch,
   legacyModes: () => LEGACY_TUI_MODES,

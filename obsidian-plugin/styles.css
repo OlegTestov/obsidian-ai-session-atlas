@@ -29,13 +29,6 @@
   box-sizing: border-box;
 }
 
-/* Keep multiline catalog lists wide enough for paths and rules. */
-.session-atlas-area { flex-wrap: wrap; }
-.session-atlas-area .setting-item-info { flex: 1 1 100%; }
-.session-atlas-area .setting-item-control { flex: 1 1 100%; margin-top: 8px; }
-.session-atlas-area textarea { width: 100%; resize: vertical; font-family: var(--font-monospace);
-  font-size: var(--font-ui-small); white-space: pre; overflow-x: auto; }
-
 /* "Session is waiting" notices: a close button in the corner; the rest of the notice opens the tab. */
 .notice.session-atlas-notice {
   position: relative;
@@ -348,10 +341,6 @@ body.theme-dark {
 .sa-group-chip.is-dragging { opacity: 0.55; }
 .workspace-tab-header.sa-group-drop-before { border-inline-start: 3px solid var(--interactive-accent); }
 .workspace-tab-header.sa-group-drop-after { border-inline-end: 3px solid var(--interactive-accent); }
-.setting-item.session-atlas-status-section { display: block; border: none; padding: 0; }
-.setting-group .session-atlas-status > .setting-item:not(.setting-item-heading) { padding: 0; }
-.session-atlas-status button[hidden] { display: none; }
-
 /* First-run notice: what the install turned on. */
 .session-atlas-first-run-title { font-weight: var(--font-semibold); }
 .session-atlas-first-run-list { margin: 6px 0; padding-left: 18px; }
@@ -359,30 +348,4 @@ body.theme-dark {
   display: inline-flex;
   margin-inline-end: 0.35em;
   vertical-align: middle;
-}
-
-.extra-setting-button.session-atlas-env-paste {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--size-4-1);
-  line-height: var(--line-height-tight);
-}
-
-.session-atlas-command-preview,
-.session-atlas-command-full {
-  display: block;
-  margin-top: 0.4em;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-family: var(--font-monospace);
-}
-
-.session-atlas-command-details {
-  margin-top: 0.4em;
-}
-
-.session-atlas-command-details summary { cursor: pointer; }
-
-.session-atlas-command-owned {
-  background: var(--background-modifier-hover);
 }

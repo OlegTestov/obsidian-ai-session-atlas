@@ -15,17 +15,17 @@
     { value: "active_s", get label() { return tr("stats.metric.time"); } },
   ];
 
-  // ru: "18,9", groups split by a non-breaking space; en: "18.9", groups split by a comma.
-  const ru = () => I18.lang() === "ru";
-  const group = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ru() ? "\u00a0" : ",");
-  /** Decimal separator by language: "12.5" → "12,5" in ru. */
-  const decimal = text => (ru() ? String(text).replace(".", ",") : String(text));
+  const group = n => Math.round(n).toLocaleString(I18.locale(), { useGrouping: true });
+  const decimal = text => I18.decimal(text);
   const comma = (n, digits) => decimal(n.toFixed(digits).replace(/\.0+$/, ""));
 
   /** 18 895 000 000 → "18.9B" in en, billions in ru; 540 → "540". */
   function bigNum(n) {
     if (n == null) return "—";
     const a = Math.abs(n);
+    if (a >= 1e4 && ["zh-CN", "ja"].includes(I18.lang())) {
+      return new Intl.NumberFormat(I18.locale(), { notation: "compact", maximumFractionDigits: 1 }).format(n);
+    }
     if (a >= 1e9) return tr("stats.num.billion", { n: comma(n / 1e9, a >= 1e11 ? 0 : 1) });
     if (a >= 1e6) return tr("stats.num.million", { n: comma(n / 1e6, a >= 1e8 ? 0 : 1) });
     if (a >= 1e4) return tr("stats.num.thousand", { n: comma(n / 1e3, 0) });

@@ -75,7 +75,7 @@ const CLAUDE_PAUSED = /^(?:[⏺●•]\s+)?Usage limit reached(?:\s+·|$)/i;
 
 registerAgentAdapter("claude", {
   settings: {
-    fields: terminalSettings, integrations: [statusLine],
+    fields: terminalSettings, argsExample: "--model sonnet", integrations: [statusLine],
   },
   paletteId: "open-claude-code-terminal", icon: AGENT_ICONS.claude, parse: claudeLaunch,
   recoverBindings, nativeEvidence, previewDialog: true, multiDialog: true,

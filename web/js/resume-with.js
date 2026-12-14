@@ -152,7 +152,8 @@ async function confirmResumeWith(s, agent) {
   try { plan = await api("/api/resume-with/plan", request); }
   catch (e) { modal(i18n("common.errorTitle"), e.message, ""); return; }
   const name = agentName(agent);
-  const note = i18n("rw.note", { agent: name, from: agentName(AtlasLogic.agentOf(s)), n: plan.messages,
+  const note = i18n("rw.note", { agent: name, from: agentName(AtlasLogic.agentOf(s)),
+                                 messages: i18nN("rw.messages", plan.messages),
                                  k: Math.max(1, Math.round(plan.chars / 2100)) })
     + (plan.omitted ? i18n("rw.omitted") : "");
   modal(i18n("rw.title", { agent: name }), note, i18n("rw.folder", { folder: plan.folder }),

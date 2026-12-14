@@ -20,9 +20,21 @@ from datetime import datetime
 
 LIMITS_FILE = "rate-limits.json"
 LABELS = {"en": (("five_hour", "5h"), ("seven_day", "week"), "until"),
-          "ru": (("five_hour", "5ч"), ("seven_day", "нед"), "до")}
+          "ru": (("five_hour", "5ч"), ("seven_day", "нед"), "до"),
+          "es": (("five_hour", "5 h"), ("seven_day", "sem."), "hasta"),
+          "zh-CN": (("five_hour", "5小时"), ("seven_day", "本周"), "重置于"),
+          "de": (("five_hour", "5 Std."), ("seven_day", "Woche"), "bis"),
+          "fr": (("five_hour", "5 h"), ("seven_day", "sem."), "jusqu’à"),
+          "ja": (("five_hour", "5時間"), ("seven_day", "週間"), "リセット"),
+          "pt-BR": (("five_hour", "5 h"), ("seven_day", "sem."), "até")}
 CONTEXT_LABELS = {"en": ("context", "compact at ~", "window", "compact off"),
-                  "ru": ("контекст", "сжатие ~", "окно", "сжатие выкл")}
+                  "ru": ("контекст", "сжатие ~", "окно", "сжатие выкл"),
+                  "es": ("contexto", "compactar en ~", "ventana", "compactación desactivada"),
+                  "zh-CN": ("上下文", "压缩阈值 ~", "窗口", "已关闭压缩"),
+                  "de": ("Kontext", "komprimieren bei ~", "Fenster", "Komprimierung aus"),
+                  "fr": ("contexte", "compression à ~", "fenêtre", "compression désactivée"),
+                  "ja": ("コンテキスト", "圧縮の目安 ~", "ウィンドウ", "圧縮オフ"),
+                  "pt-BR": ("contexto", "compactar em ~", "janela", "compactação desativada")}
 MANAGED_SETTINGS = "/Library/Application Support/ClaudeCode/managed-settings.json"
 COMPACT_BUFFER = 33000          # what Claude Code's /context calls "Autocompact buffer"
 WINDOW_MIN, WINDOW_MAX = 100000, 1000000
@@ -40,7 +52,7 @@ def language(home: str | None = None) -> str:
             value = json.load(fh).get("language")
     except (OSError, ValueError, AttributeError):
         value = None
-    return value if value in LABELS else "en"
+    return value if isinstance(value, str) and value in LABELS else "en"
 
 
 def save_limits(limits: dict, home: str | None = None) -> None:

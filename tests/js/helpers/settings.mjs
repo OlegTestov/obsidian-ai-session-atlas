@@ -13,14 +13,14 @@ const appRoot = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-settings-host-"));
 after(() => fs.rmSync(appRoot, { recursive: true, force: true }));
 const modals = [];
 class Modal {
- constructor(){this.contentEl = new Element();this.buttons = [];modals.push(this);}
+ constructor(){this.modalEl = new Element();this.contentEl = this.modalEl.createDiv();this.buttons = [];modals.push(this);}
  setTitle(title){this.title=title;}
  open(){this.active=true;}
- close(){this.active=false;}
+ close(){this.active=false;this.onClose?.();}
  addCancelButton(){this.buttons.push({click:()=>this.close()});}
  addButton(fn){
   const button={setButtonText(text){this.text=text;return this;},setDisabled(){return this;},
-    setDestructive(){return this;},onClick(click){this.click=click;return this;}};
+    setCta(){this.primary=true;return this;},setDestructive(){this.destructive=true;return this;},onClick(click){this.click=click;return this;}};
   this.buttons.push(button);fn(button);
  }
 }
@@ -34,7 +34,13 @@ class Element {
  empty(){for(const child of this.children)child.disconnect();this.children=[];}
  disconnect(){this.isConnected=false;for(const child of this.children)child.disconnect();}
  addClass(){}
- createDiv(){const el=new Element(this.view);this.children.push(el);return el;}
+ appendChild(node){this.children=this.children.filter(child=>child!==node);this.children.push(node);return node;}
+ createDiv(options){const el=new Element(this.view);this.children.push(el);
+  if(options?.text)el.textContent=options.text;
+  if(options?.cls)el.className=options.cls;
+  return el;}
+ get textContent(){return this.content ?? this.children.map(node=>node.textContent).join("");}
+ set textContent(value){this.content=value;}
  createEl(tag,{text,cls}={}){const el=this.createDiv();el.textContent=text;el.className=cls;return el;}
  createSpan(options){return this.createEl("span",options);}
  setText(text){this.textContent=text;}
@@ -47,11 +53,11 @@ class Row {
   this.handlers=formControls();
  }
  setName(name){this.settingEl.name=name;return this;}
- setDesc(desc){this.settingEl.desc=this.handlers.desc=desc;return this;}
+ setDesc(desc){this.descEl.empty();this.settingEl.desc=this.handlers.desc=desc;return this;}
  setHeading(){return this;}
  setErrorMessage(error){this.settingEl.error=this.handlers.error=error;return this;}
  addButton(fn){
-  const button={buttonEl:{},disabled:false,setCta(){return this;},setButtonText(text){this.text=text;return this;},
+  const button={buttonEl:{},disabled:false,setCta(){this.primary=true;return this;},setButtonText(text){this.text=text;return this;},
    setDisabled(disabled){this.disabled=disabled;return this;},onClick(click){this.click=click;return this;}};
   (this.settingEl.buttons??=[]).push(button);fn(button);return this;
  }
@@ -74,11 +80,11 @@ class Row {
 }
 class Tab { constructor(app,plugin){this.app=app;this.plugin=plugin;} }
 Module._load = (id, parent, main) => {
- if (id === "obsidian") return { PluginSettingTab: Tab, Setting: Row, Modal, ConfirmationModal: Modal,
+ if (id === "obsidian") return { addIcon() {}, PluginSettingTab: Tab, Setting: Row, Modal, ConfirmationModal: Modal,
    Notice: class { constructor(message) { notices.push(message); } } };
  if (id === "electron") return {};
  const actual = original(id, parent, main);
- if (parent?.filename.endsWith("/settings-agents.js")) {
+ if (/\/settings-(agents|launch)\.js$/.test(parent?.filename)) {
   if (id === "./agent-resolver") return { ...actual, agentSettingsStatus: (plugin, ...args) =>
     settingsTabs.get(plugin)?.resolveAgentSettings(plugin, ...args) ?? actual.agentSettingsStatus(plugin, ...args) };
   if (id === "./settings-preview") return { ...actual, previewAgentLaunch: (plugin, ...args) =>
@@ -87,6 +93,7 @@ Module._load = (id, parent, main) => {
  return actual;
 };
 const {AtlasSettingTab}=loadSrc("settings");
+const {AgentMethods}=loadSrc("agents");
 const {DEFAULT_SETTINGS}=loadSrc("settings-model");
 const {serverAgentSettings}=loadSrc("agent-resolver");
 const {STRINGS,translate}=loadSrc("i18n");
@@ -179,6 +186,7 @@ function formControls(){
 function mountInput(row,field){
  const input=field.control.inputEl;
  row.controlEl.children.push(input);
+ input.parentElement=row.controlEl;
  Object.defineProperty(input,"ownerDocument",{value:row.controlEl.ownerDocument});
  input.matches=()=>field.types.some(type=>["text","area","textarea"].includes(type));
  field.focus=()=>{
@@ -225,6 +233,7 @@ function controls(def){
  if(tab)tab.openCycle??={failedText:new Map()};
  const row=new Row(tab?.containerEl??new Element());
  const {handlers}=row;
+ handlers.details=row.descEl;
  row.setDesc(def.desc);
  if(def.control){
   nativeControls(def,row);return handlers;
@@ -241,4 +250,23 @@ const definitionFor=(tab,key,kind)=> {
 };
 const settled=()=>new Promise(resolve=>setImmediate(resolve));
 
-export { context, flat, controls, definitionFor, settled, notices, Element, STRINGS, translate, modals, Row };
+export { AgentMethods, context, flat, controls, definitionFor, settled, notices, Element, STRINGS, translate, modals, Row };
+
+export async function applyHome(input) {
+ const before=modals.length;
+ await input.buttons.at(-1).click();
+ if(modals.length>before)await modals.at(-1).buttons.at(-1).click();
+}
+
+export function integration(tab,kind) {
+ const row=controls(definitionFor(tab,kind==="codex"?"codexHook":"setup.limits",kind));
+ assert.equal(row.buttons.length,1);
+ return row.buttons[0];
+}
+
+export async function typeKeys(field, value) {
+  let draft = "";
+  const inputs = [];
+  for (const key of value) inputs.push(field.type(draft += key));
+  await Promise.all(inputs);
+}

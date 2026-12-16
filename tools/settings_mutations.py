@@ -78,7 +78,7 @@ SETTINGS_MUTATIONS = [
  ("SP2: server batch size ignored", "obsidian-plugin/src/settings-server.js",
   'auto.max_per_run ?? 8', '8'),
  ("SP2: session count omitted", "obsidian-plugin/src/settings-status.js",
-  'String(info.sessions)', '""'),
+  'info.sessions.toLocaleString(plugin.lang())', '""'),
  ("SP2: profile restart hint missing", "obsidian-plugin/src/settings-integrations.js",
   'pending ? installed ? "integration.needsRestart" : "integration.removed"\n      :', ''),
  ("SP2: undo does not restore variable", "obsidian-plugin/src/settings-environment.js",

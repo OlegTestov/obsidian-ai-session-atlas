@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.27.0] - 2026-12-16
+
+### Added
+
+- Search Antigravity history, configure `agy`, start a new tab or reopen a session with your saved arguments. Verified Atlas tabs support recent turns, notifications and an interactive terminal in **Active**.
+- Use **Resume with…** to continue in another agent and follow the progress of the transfer. Antigravity imports were tested with `agy` 1.5.30. In Antigravity, imported history separates your messages from replies, tool output and context, with the input ready for your next message.
+
+### Changed
+
+- The limits tooltip groups usage, reset times and data freshness under separate Claude and Codex headings.
+
+### Fixed
+
+- When a terminal shows only an underlined caption, Atlas can recover an unambiguous link from recent replies in the verified session.
+- Closing a linked note in the same pane returns keyboard focus to the originating terminal. Switching tabs manually cancels the return.
+- Settings retries the session count while the catalog starts. Notifications stay in the main window when Settings opens separately.
+
 ## [2.26.0] - 2026-12-14
 
 ### Added

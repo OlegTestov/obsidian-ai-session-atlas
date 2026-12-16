@@ -225,21 +225,22 @@ it("settings layout keeps section order and every shipped agent has its own fiel
  assert.deepEqual(defs[1].items.map(d=>d.name),["settings.language","updates.setting","settings.explorer","settings.loadAgentTabs"]);
  assert.deepEqual(defs[2].items.map(d=>d.name),["adv.shell","settings.fontSize"]);
  const pages=defs.find(def=>def.heading==="settings.agentsHeading").items;
- assert.deepEqual(pages.map(page=>page.id),["agent-claude","agent-codex","agent-opencode"]);
+ assert.deepEqual(pages.map(page=>page.id),["agent-claude","agent-codex","agent-opencode","agent-antigravity"]);
  for(const page of pages){
+   const antigravity=page.id === "agent-antigravity";
    assert.deepEqual(page.items.filter(def=>def.visible?.()!==false).map(def=>def.name??def.heading),[
     "agentSettings.enabled","agentSettings.status","agentSettings.command","agentSettings.args","env.title",
-    "agentSettings.launchDetails", ...(page.id==="agent-opencode"?[]:["agentSettings.integrations"]),
-    ...(page.id==="agent-codex"?["agentSettings.subscription"]:[]), "agentSettings.models",
+    "agentSettings.launchDetails", ...(antigravity||page.id==="agent-opencode"?[]:["agentSettings.integrations"]),
+    ...(page.id==="agent-codex"?["agentSettings.subscription"]:[]), ...(antigravity?[]:["agentSettings.models"]),
    ]);
    assert.equal(page.items[0].control.type,"toggle");
-   for(const name of ["agentSettings.command","agentSettings.args","agentSettings.home"])
+   for(const name of ["agentSettings.command","agentSettings.args",...(antigravity?[]:["agentSettings.home"])])
     assert.deepEqual(controls(flat(page.items).find(def=>def.name===name)).types,["text"]);
  }
  assert.deepEqual(pages.map(page=>flat(page.items).filter(def=>/^ai\.|^setup\.limits|^codexHook/.test(def.name)).map(def=>def.name)),[
    ["setup.limits","ai.model.classification","ai.model.catalog_summary","ai.model.handoff","ai.force1m"],
    ["codexHook","ai.codexModel"],
-   ["ai.openCodeModel"],
+   ["ai.openCodeModel"], [],
  ]);
 });
 

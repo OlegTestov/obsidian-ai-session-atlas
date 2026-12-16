@@ -11,6 +11,7 @@ export default {
   "agentSettings.args.claude": "Opções extras para abas novas e retomadas, por exemplo, --model sonnet. Use aspas em valores com espaços. O Atlas inclui opções próprias. Esses ajustes não afetam as tarefas de IA do Atlas.",
   "agentSettings.args.codex": "Opções extras para abas novas e retomadas, por exemplo, --profile demo. Use aspas em valores com espaços. O Atlas inclui opções próprias. Esses ajustes não afetam as tarefas de IA do Atlas.",
   "agentSettings.args.opencode": "Opções extras para abas novas e retomadas, por exemplo, --model provider/model. Use aspas em valores com espaços. O Atlas inclui opções próprias. Esses ajustes não afetam as tarefas de IA do Atlas.",
+  "agentSettings.args.antigravity": "Opções extras para abas novas e retomadas, por exemplo, --mode plan. Use aspas em valores com espaços. Ao retomar, o Atlas preenche o ID da sessão.",
   "agentSettings.atlasJson": "Configuração do Atlas",
   "agentSettings.badExecutable": "Verifique se o programa existe e pode ser executado, ou limpe o Comando para usar detecção automática.",
   "agentSettings.badFolder": "Escolha uma pasta de dados existente que o Atlas possa ler.",

@@ -11,6 +11,7 @@ export default {
   "agentSettings.args.claude": "新規タブと再開したタブの追加オプションです（例：--model sonnet）。空白を含む値は引用符で囲んでください。Atlas 独自のオプションも追加されます。Atlas の AI タスクには影響しません。",
   "agentSettings.args.codex": "新規タブと再開したタブの追加オプションです（例：--profile demo）。空白を含む値は引用符で囲んでください。Atlas 独自のオプションも追加されます。Atlas の AI タスクには影響しません。",
   "agentSettings.args.opencode": "新規タブと再開したタブの追加オプションです（例：--model provider/model）。空白を含む値は引用符で囲んでください。Atlas 独自のオプションも追加されます。Atlas の AI タスクには影響しません。",
+  "agentSettings.args.antigravity": "新規タブと再開したタブの追加オプションです（例：--mode plan）。空白を含む値は引用符で囲んでください。再開時には Atlas がセッション ID を指定します。",
   "agentSettings.atlasJson": "Atlasの設定",
   "agentSettings.badExecutable": "プログラムが存在し実行可能か確認するか、コマンドを空にして自動検出を使用してください。",
   "agentSettings.badFolder": "Atlas が読み取れる既存のデータフォルダを選択してください。",

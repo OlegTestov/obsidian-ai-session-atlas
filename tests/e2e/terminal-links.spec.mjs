@@ -16,7 +16,7 @@ const LINKS = esbuild.buildSync({
 const HOME = "/Users/alex";
 const CWD = `${HOME}/Code/app`;
 // What exists on the stand-in disk.
-const DISK = new Set([`/t/🎉x.md`, `/t/日本語/a.md`, `/t/${"Синий.md".normalize("NFD")}`, `/t/${"日".repeat(20)}/b.md`,`${HOME}/Code/app/docs/plan-24.10.md`, `${HOME}/Code/app/docs`, `${CWD}/src/main.rs`,
+const DISK = new Set([`${CWD}/Папка/Мой план.md`, `/t/🎉x.md`, `/t/日本語/a.md`, `/t/${"Синий.md".normalize("NFD")}`, `/t/${"日".repeat(20)}/b.md`,`${HOME}/Code/app/docs/plan-24.10.md`, `${HOME}/Code/app/docs`, `${CWD}/src/main.rs`,
   `${HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/Vault/Planner/Week notes.md`,
   `${HOME}/Code/app/very/long/folder/structure/for/a/file/that/does/not/fit/on/one/screen/row/notes.md`]);
 
@@ -42,9 +42,10 @@ async function terminal(page, wired = true, cols = 80, cwdDelay = 0) {
     window.toProgram = [];
     term.onData((d) => window.toProgram.push(d));
     if (wired) {
-      const paths = { check, cwd: () => new Promise((r) => setTimeout(() => r(cwd), cwdDelay)) };
+      const paths = { check, labels: () => window.AtlasTermLinks.replyLinks(window.replies || []), cwd: () => new Promise((r) => setTimeout(() => r(cwd), cwdDelay)) };
       term.registerLinkProvider(window.AtlasTermLinks.pathLinkProvider(term, paths));
       window.AtlasTermLinks.pathClicks(term, { ...paths, taken: (e) => e === window.linkEvent,
+        follow: (e, uri) => window.opened.push("osc8:" + uri),
         open: (p, event) => window.opened.push(event.metaKey ? `reveal:${p}` : p) });
     }
     window.term = term;
@@ -201,4 +202,36 @@ test("a click right after the pointer arrives, while the agent's folder is still
   await page.mouse.up();
   await page.waitForTimeout(700);
   expect(await page.evaluate(() => window.opened.splice(0))).toEqual([`${HOME}/Code/app/docs/plan-24.10.md`]);
+});
+
+test("Codex labels without OSC 8 use only unambiguous links from replies", async ({ page }) => {
+  const screen = await terminal(page);
+  await page.evaluate(() => {
+    window.replies = [
+      { prompt: "[Принципы работы](wrong.md)", reply: "[Принципы работы](Папка/Мой%20план.md#L7)\n[Отчёт](one.md)\n[src/main.rs](Папка/Мой%20план.md)" },
+      { reply: "[Отчёт](two.md)\n[Сайт](https://example.com/doc)\n[Другой](javascript:bad)" },
+    ];
+  });
+  const mark = label => "\x1b[4m" + label + "\x1b[0m";
+  await write(page, ["  • " + mark("Принципы работы"), mark("Отчёт"), "Принципы работы", mark("Сайт"),
+    mark("Другой"), mark("Без ссылки"), mark("Папка/Мой%20план.md"), mark("src/main.rs")].join("\r\n"));
+  await takeMouse(page);
+  expect(await clickCell(page, screen, 9, 1)).toEqual([CWD + "/Папка/Мой план.md"]);
+  expect(await clickCell(page, screen, 9, 1, "Meta")).toEqual(["reveal:" + CWD + "/Папка/Мой план.md"]);
+  expect(await clickCell(page, screen, 3, 4)).toEqual(["osc8:https://example.com/doc"]);
+  for (const row of [7, 8]) expect(await clickCell(page, screen, 3, row)).toEqual([CWD + "/Папка/Мой план.md"]);
+  for (const row of [2, 3, 5, 6]) expect(await clickCell(page, screen, 3, row)).toEqual([]);
+});
+
+test("marked links survive clicks without a prior hover and win over the label", async ({ page }) => {
+  const screen = await terminal(page);
+  await page.evaluate(() => { window.replies = [{ reply: "[Заметка](https://example.com/wrong)" }]; });
+  await write(page, "\x1b[4m\x1b]8;;file:///tmp/real.md\x07Заметка\x1b]8;;\x07\x1b[0m");
+  await screen.evaluate(el => {
+    const { left, top } = el.getBoundingClientRect();
+    for (const type of ["mousedown", "mouseup"]) el.dispatchEvent(new MouseEvent(type, {
+      bubbles: true, clientX: left + 10, clientY: top + 5,
+    }));
+  });
+  await expect.poll(() => page.evaluate(() => window.opened)).toEqual(["osc8:file:///tmp/real.md"]);
 });

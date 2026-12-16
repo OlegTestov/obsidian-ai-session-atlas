@@ -4,23 +4,22 @@ The short overview is in the [README](../README.md). This page has everything in
 
 **[Install from Obsidian Community Plugins](https://community.obsidian.md/plugins/session-atlas)** · [Русская версия](guide.ru.md)
 
-AI Session Atlas is an Obsidian plugin for macOS that brings Claude Code, Codex and OpenCode 2
-sessions into one searchable catalog. Search and Statistics (tokens and cost) cover all three agents,
-and each runs in an Obsidian terminal tab that reopens the same session after a restart. Active shows
-live cards for all three agents, with replies from sessions that are open in Atlas tabs. The plugin
-runs a small Python server on `127.0.0.1`. Atlas's optional AI features send data only when enabled.
+AI Session Atlas for macOS brings Claude Code, Codex, OpenCode 2 and Antigravity
+sessions into one searchable catalog. Obsidian tabs remember their sessions across restarts.
+Card controls vary by agent. The plugin runs a local Python server on `127.0.0.1`.
+Optional AI features send data only when enabled.
 
 ![Search finds a past session and its summary, Resume with… offers Claude Code or Codex, the session opens in an Obsidian tab and shows up in Active, you allow another session's request and message the opened one (demo data)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-en.webp)
 
 ## Features
 
-- **Search.** Full-text search across Claude Code, Codex and OpenCode sessions, including your prompts, the answers,
+- **Search.** Full-text search across all four agents, including your prompts, the answers,
   shell commands and edited files. Filters by agent, project, category, topic and date. A session card
   shows the cost, edited files and an expandable **Session feed** with your prompts and the agent's
   replies, in the same format as Active. The latest 20 prompts load first; scroll up for earlier ones.
   As in Active, long messages use the feed's preview limits. The card has buttons to:
   - **Resume** the session directly in an Obsidian terminal tab
-  - choose Claude Code, Codex or OpenCode with **Resume with…** (see below)
+  - choose Claude Code, Codex, OpenCode or Antigravity with **Resume with…** (see below)
   - rename it (for Claude Code the name is also saved where `claude --resume` shows it);
   - delete it from the computer for good, after a confirmation that lists every file.
 
@@ -62,7 +61,7 @@ runs a small Python server on `127.0.0.1`. Atlas's optional AI features send dat
   shows the cost of sending context again after a pause or a context change. At 10% of the period's
   cost or more the tile is highlighted. ⓘ shows the causes and a panel lists the sessions that paid the most.
 - **Updates at a glance.** A short, visual “What’s new” summary once after an update. Reopen it from the command palette; automatic summaries can be turned off in settings.
-- **Agent terminals.** Ribbon buttons and commands open Claude Code, Codex or OpenCode in an Obsidian
+- **Agent terminals.** Ribbon buttons and commands open the selected agent in an Obsidian
   terminal tab. Each tab remembers the session it holds; after Obsidian restarts every agent tab brings its
   session back by itself, one at a time, without opening each tab. Closing a tab with a running agent
   asks for confirmation. A Claude Code session that runs in a background job of Claude Code (sent there
@@ -166,6 +165,18 @@ Checked with codex-cli 0.167.0 and 0.172.0. Differences from Claude Code:
   asks to open the preview again. A session note or handoff of a non-sensitive session can also fall back
   to Codex when Claude Code reaches its usage limit; its preview then names both agents.
 
+### Antigravity
+
+In **Agents**, select **Antigravity** (`agy`). Set the executable,
+arguments and environment variables for both new sessions and **Resume**. Google account access
+is required to use the selected service. Searching saved history works offline.
+
+For a blank session, send a first message so the CLI saves it. Active lists only Atlas tabs with a verified
+session ID. If the original project folder is missing, restore the folder and rescan before
+resuming. Renaming changes only the catalog title. In Active, recent messages and notifications
+follow the saved transcript. Use the card’s terminal for replies, approvals and interruptions.
+Agent Mail, Atlas AI jobs and cost estimates are unavailable for these sessions.
+
 ### OpenCode support
 
 Search, Active, Statistics and terminal tabs support OpenCode 2. Atlas was checked with **OpenCode 2.3.2**.
@@ -213,10 +224,15 @@ AI summaries and notes through an OpenCode model need exactly 2.3.2; with anothe
 
 ### Resume with another agent
 
-**Resume** opens a terminal tab immediately. **Resume with…** lists Claude Code, Codex and
-OpenCode. Selecting the original agent has the same effect as **Resume**. Selecting a different
-agent creates a new session and opens it immediately. **The source stays unchanged.** An agent
-disabled in Settings is unavailable as a destination for new sessions.
+**Resume** opens a terminal tab immediately. **Resume with…** lists Claude Code, Codex, OpenCode
+and Antigravity. Selecting the original agent has the same effect as **Resume**. Switching agents
+opens a new tab and preserves the original conversation. Disabled agents cannot receive new sessions.
+
+All four agents open the imported history as a new session. Preparing it can take a minute
+while the catalog updates. A spinner shows when Atlas is preparing the history and when it
+opens the tab. In Antigravity, headings separate your messages, replies, tool output and
+imported context. You can type your next request straight away. Atlas links the copy when
+`agy` registers it in the local conversation list.
 
 - **Launch arguments** come from the selected agent's settings in Obsidian. Switching to an
   existing tab or attaching to a running Claude Code job starts no new agent process.
@@ -259,7 +275,7 @@ disabled in Settings is unavailable as a destination for new sessions.
 | macOS | 12 Monterey or newer |
 | Obsidian | Desktop app, 1.8.7 or newer |
 | Python | `python3` 3.8 or newer whose SQLite supports FTS5 with the trigram tokenizer. The system `python3` comes with Xcode Command Line Tools |
-| Agents | At least one of Claude Code, Codex or OpenCode 2. AI topics need Claude Code or Codex, installed and signed in; summaries and session notes can also use an OpenCode model. Checked with Claude Code 2.1.289, codex-cli 0.167.0 and 0.172.0, OpenCode 2.3.2. |
+| Agents | At least one of the four supported agents. AI topics need Claude Code or Codex, installed and signed in; summaries and session notes can also use an OpenCode model. Checked with Claude Code 2.1.289, codex-cli 0.167.0 and 0.172.0, OpenCode 2.3.2. |
 
 The plugin looks for `python3` in this order: the path set in **Settings → AI Session Atlas → Diagnostics → Python for the catalog**, `/usr/bin/python3` (only when Command Line Tools are installed, so the plugin never runs
 the stub that opens the installer), `/opt/homebrew/bin/python3`, `/usr/local/bin/python3`. If none
@@ -296,7 +312,7 @@ many sessions the first index can take a few minutes.
   Agents are ticked by default, at least one stays ticked, and the choice is remembered for each section.
   In Search and Statistics, the button shows the icon and name for one selected agent or icons for several.
   Hover over the button to see the selected names.
-- **Terminals.** Click the Claude Code, Codex or OpenCode icon in the ribbon. A tab starts in the vault folder
+- **Terminals.** Click the agent’s icon in the ribbon. A tab starts in the vault folder
   and runs your login shell. Sessions opened from the catalog start in their own working folder.
 - **Commands:**
 
@@ -317,7 +333,7 @@ many sessions the first index can take a few minutes.
     otherwise. New topics, summaries and session notes use the selected language. Existing text stays
     as written. Refresh an open catalog to see the change. Command names update the next time Atlas loads.
   - *Terminal.* Set the shell and font size for new tabs.
-  - *Agents.* Click the Claude Code, Codex or OpenCode row to configure launch options, arguments,
+  - *Agents.* Click an agent row to configure launch options, arguments,
     environment variables, the data folder and integrations for that agent.
   - *AI features.* Choose agents and models for classification, summaries and session notes.
   - *Notifications.* Set the duration of Obsidian notices and enable macOS notifications.
@@ -364,7 +380,7 @@ developer policies.
 - The optional AI features run your own `claude` CLI, which sends data to Anthropic under your
   Claude Code account, or, when only Codex is installed or you pick it, your own `codex` CLI, which
   sends data to OpenAI under your Codex login (see "AI features" below).
-- Claude Code, Codex and OpenCode running in terminal tabs connect to their model providers as usual.
+- Agents running in terminal tabs connect to their model providers as usual.
   The plugin does not contact model providers itself.
 - While the catalog is open, the server may run your `codex app-server` at most once every five minutes
   per Codex home to show account usage in the header. Codex asks OpenAI using its own login, as `/status`
@@ -392,6 +408,7 @@ never started.
 
 | Path | Access | Why |
 |---|---|---|
+| `~/.gemini/antigravity-cli/` | read, create on transfer | Conversation summaries, native database presence, user-facing transcripts and tab lock identity. **Resume with…** creates a new database and transcript. |
 | `~/.claude/projects/` | read | Session transcripts: the catalog, Active and Statistics |
 | `~/.claude/sessions/`, `~/.claude/tasks/`, `~/.claude/plans/` | read | Running sessions, their task lists and plans |
 | `~/.claude/commands/`, `~/.claude/skills/`, `~/.claude/plugins/`, `~/.claude/settings.json` | read | The slash command list in Active |
@@ -410,9 +427,9 @@ never started.
 | `~/.agent-mail/` (or `$AGENT_MAIL_HOME`, or the Agent Mail folder set in settings) | read, write | Agent Mail: letters between agents as JSON files (`<name>/inbox/`, `<name>/read/`), which tab a mailbox belongs to, and the watch that wakes an agent when mail arrives |
 | `~/.claude/settings.json` (default profile) | write when you confirm installation or removal | Configures the AI Session Atlas status line (see below) |
 | A session's transcript in `~/.claude/projects/` | append, only when you rename a session | Saves the new name where Claude Code reads it |
-| A new file in `~/.claude/projects/<folder>/` | create, only when you use **Resume with… → Claude Code** | A new Claude Code session made from a Codex or OpenCode session |
-| A new file in `~/.codex/sessions/YYYY/MM/DD/` | create, only when you use **Resume with… → Codex** | A new Codex session made from a Claude Code or OpenCode session |
-| OpenCode local service | import when you use **Resume with… → OpenCode** | A new OpenCode session made from a Claude Code or Codex session |
+| A new file in `~/.claude/projects/<folder>/` | create, only when you use **Resume with… → Claude Code** | A new Claude Code session made from another agent’s session |
+| A new file in `~/.codex/sessions/YYYY/MM/DD/` | create, only when you use **Resume with… → Codex** | A new Codex session made from another agent’s session |
+| OpenCode local service | import when you use **Resume with… → OpenCode** | A new OpenCode session made from another agent’s session |
 | A session's files in `~/.claude/` and its lines in `~/.claude/history.jsonl` | delete, only when you delete a session | See "Deleting a session" below |
 | A Codex session's files in `~/.codex/sessions/` and `~/.codex/archived_sessions/`, its lines in `~/.codex/history.jsonl` | delete, only when you delete a Codex session | See "Deleting a session" below |
 | `~/Library/Application Support/session-atlas/codex-waits/` | write, by the Codex hook, only while it is on | One small file per Codex session: when it started waiting for an approval |
@@ -430,8 +447,10 @@ only when you delete a session.
 
 When you choose a different agent in **Resume with…**, Atlas creates a new session in
 `~/.claude/projects/` for Claude Code or `~/.codex/sessions/` for Codex, or asks the local OpenCode
-service to import it into the selected profile. The source is read only. You can delete the copy
-like any other session. See [Resume with another agent](#resume-with-another-agent).
+service to import it into the selected profile. For Antigravity, Atlas creates a new
+`conversations/<id>.db` and a matching transcript under `brain/<id>/` in the selected profile.
+The local format was tested with `agy` 1.5.30 and may change in later versions. Only the CLI
+updates its shared conversation index. The source session stays unchanged. See [Resume with another agent](#resume-with-another-agent).
 
 **Processes.**
 - `python3 -m atlas.cli serve --port 8787` from the data folder: the catalog server. It stops when the

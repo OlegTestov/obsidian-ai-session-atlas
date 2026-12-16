@@ -111,6 +111,9 @@ describe("links the program marks (OSC 8)", () => {
     assert.equal(localTarget("file://host.local/Users/alex/a.md"), "/Users/alex/a.md");
     assert.equal(localTarget("vscode://file/Users/alex/app/src/main.rs:12:3"), "/Users/alex/app/src/main.rs");
     assert.equal(localTarget("cursor://file/Users/alex/x.ts"), "/Users/alex/x.ts");
+    assert.equal(localTarget("/tmp/Мой%20план.md#L7"), "/tmp/Мой план.md");
+    assert.equal(localTarget("docs/Мой%20план.md#heading"), "docs/Мой план.md");
+    assert.equal(localTarget("file:///tmp/Plan%23B.md#heading"), "/tmp/Plan#B.md");
     assert.equal(localTarget("https://example.com/a.md"), null);
     assert.equal(localTarget("vscode://settings/x"), null);
   });
@@ -166,6 +169,58 @@ describe("opening a path", () => {
     await p.openLocalPath(`${VAULT}/Planner/Week.md`, {}, async (f, a) => { p.runs.push([f, ...a]); });
     assert.deepEqual(p.opened, [["Planner/Week.md", true]]);
     assert.deepEqual(p.runs, []);
+  });
+
+  async function linkedNote() {
+    const p = plugin(), group = {}, events = {}, focused = [];
+    const origin = { parent: group, view: {} }, doc = { parent: group }, other = { parent: group };
+    const ws = { activeLeaf: origin, on: (name, fn) => { events[name] = fn; },
+      setActiveLeaf: (leaf, options) => focused.push([leaf, options.focus]) };
+    p.app = { ...app, workspace: ws };
+    p.registerEvent = () => {};
+    p.watchLinkedFiles();
+    p.openExplorerFile = async () => { ws.activeLeaf = doc; return doc; };
+    await p.openLocalPath(VAULT + "/Planner/Week.md", { origin });
+    const select = leaf => { ws.activeLeaf = leaf; events["active-leaf-change"](leaf); };
+    const close = () => { doc.parent = null; select(other); };
+    return { origin, doc, other, focused, select, close, events };
+  }
+
+  it("only closing the active linked note returns keyboard focus to its terminal", async () => {
+    const { origin, doc, focused, select, close } = await linkedNote();
+    select(doc);
+    close();
+    await Promise.resolve();
+    assert.deepEqual(focused, [[origin, true]]);
+  });
+
+  it("does not undo a manual switch, even when the background note closes immediately", async () => {
+    const { select, other, close, focused } = await linkedNote();
+    select(other);
+    close();
+    await Promise.resolve();
+    assert.deepEqual(focused, []);
+  });
+
+  it("ignores replaced notes, closed or replaced terminals, moves and a later focus change", async () => {
+    const pending = await linkedNote();
+    pending.close();
+    pending.select({});
+    await Promise.resolve();
+    assert.deepEqual(pending.focused, []);
+    for (const change of [
+      t => t.events["file-open"](new TFile("other.md")),
+      t => { t.origin.parent = null; },
+      t => { t.origin.view = {}; },
+      t => { t.origin.parent = {}; },
+      t => { t.other.parent = {}; },
+    ]) {
+      const t = await linkedNote();
+      change(t);
+      t.close();
+      await Promise.resolve();
+      assert.deepEqual(t.focused, []);
+    }
   });
 
   // A plain file, a folder, an executable file.

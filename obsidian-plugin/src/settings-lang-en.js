@@ -11,6 +11,7 @@ export default {
   "agentSettings.args.claude": "Extra options for new and resumed tabs, e.g. --model sonnet. Quote values with spaces. Atlas adds its own options. These settings don’t affect Atlas AI tasks.",
   "agentSettings.args.codex": "Extra options for new and resumed tabs, e.g. --profile demo. Quote values with spaces. Atlas adds its own options. These settings don’t affect Atlas AI tasks.",
   "agentSettings.args.opencode": "Extra options for new and resumed tabs, e.g. --model provider/model. Quote values with spaces. Atlas adds its own options. These settings don’t affect Atlas AI tasks.",
+  "agentSettings.args.antigravity": "Extra options for new and resumed tabs, e.g. --mode plan. Quote values with spaces. Atlas supplies the session ID on resume.",
   "agentSettings.atlasJson": "Atlas configuration",
   "agentSettings.badExecutable": "Check that the program exists and can run, or clear Command to use automatic detection.",
   "agentSettings.badFolder": "Choose an existing data folder that Atlas can read.",

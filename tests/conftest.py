@@ -50,6 +50,9 @@ def _test_profile(tmp_path, monkeypatch):
     # Never the real codex: an empty value turns the binary search off; tests set a stand-in.
     monkeypatch.setenv("ATLAS_CODEX_BIN", "")
     monkeypatch.setenv("ATLAS_OPENCODE_BIN", "")
+    monkeypatch.setenv("OBS_AGENT_TERMINAL_STATE_DIR", str(tmp_path / "terminal-registry"))
+    monkeypatch.setenv("ATLAS_ANTIGRAVITY_HOME", str(tmp_path / "antigravity-home"))
+    monkeypatch.setenv("ATLAS_ANTIGRAVITY_BIN", "")
     codex_usage.reset()
     write_config(str(home))
     yield

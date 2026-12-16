@@ -136,6 +136,9 @@ def test_catalog_matches_2_23_3_through_incremental_moves_and_deletions(tmp_path
     def equivalent():
         old = _index(baseline, tmp_path / "old-index", roots)
         new = _index(REPO, tmp_path / "new-index", roots)
+        # The older registry predates the optional Antigravity filter.
+        assert "antigravity_available" not in old["stats"]
+        old["stats"]["antigravity_available"] = False
         for table, rows in old["tables"].items():
             assert new["tables"][table] == rows, table
         assert {k: v for k, v in new.items() if k != "tables"} == {k: v for k, v in old.items() if k != "tables"}

@@ -40,6 +40,7 @@ check_user_args() {
   [[ -n "$shorts" ]] && cluster="^[$shorts]*$"
   [[ -n "$short_values" ]] && cluster="^[$shorts]*($|[$short_values])"
   local key option token suffix char index offset after_long=0
+  local values="${ATLAS_VALUE_OPTIONS[$kind]-}"
   (( ${#reply} )) || return 0
   if [[ "$reply[1]" != -?* ]]; then
     local reason=""
@@ -53,6 +54,22 @@ check_user_args() {
     if [[ "$option" == -- || " $reserved " == *" $option "* && "$option" == --* ]]; then
       invalid_option "$option" reserved
       return $?
+    fi
+    # CLIs with positional commands must not interpret a trailing word as a
+    # subcommand or an initial prompt. Only a declared option may consume it.
+    if [[ -n "$values" ]]; then
+      if [[ "$option" != -?* || "$option" == -[^-]?* && "$short_values" != *"$option[2]"* ]]; then
+        invalid_option "$option" invalid
+        return $?
+      fi
+      if [[ "$token" == "$option" && " $values " == *" $option "* ]]; then
+        if [[ -z "${reply[index+1]-}" || "${reply[index+1]}" == -* ]]; then
+          invalid_option "$option" invalid
+          return $?
+        fi
+        (( index++ ))
+        continue
+      fi
     fi
     suffix="${token#"$option"}"
     if [[ "$option" == -[^-]* ]]; then

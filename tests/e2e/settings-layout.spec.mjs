@@ -13,10 +13,10 @@ const pane = `
         <div class="session-atlas-status">
           <div class="setting-item">
             <div class="setting-item-info">
-              <div class="setting-item-name">Sessions</div>
+              <div class="setting-item-name">Sessions <span class="session-atlas-count">3</span></div>
               <div class="setting-item-description">Checking…</div>
             </div>
-            <div class="setting-item-control"><span class="session-atlas-count">3</span><button>Open catalog</button></div>
+            <div class="setting-item-control"><button>Open catalog</button></div>
           </div>
         </div>
       </div>
@@ -65,7 +65,7 @@ test("the Catalog wait reads a replacement row and requires a complete Ready sta
     box.replaceChildren();
     await new Promise(resolve => window.setTimeout(resolve, 50));
     row.querySelector(".setting-item-description").textContent = "Ready. Open the local page to search and resume sessions, follow live activity and view usage.";
-    row.querySelector(".session-atlas-count").textContent = "3";
+    row.querySelector(".session-atlas-count").textContent = "17,697";
     box.append(row);
   });
   await ready;
@@ -197,7 +197,7 @@ for (const [name, run, error] of [
     const directory = fs.readdirSync(testInfo.outputDir).find(entry => entry.startsWith("atlas-settings-results-"));
     assert.ok(explicitResults || directory, "the default results folder should be outside the fixture world");
     const results = explicitResults ?? testInfo.outputPath(directory);
-    expect(fs.readFileSync(path.join(results, name + "-failure.txt"), "utf8")).toContain("Sessions\nChecking…");
+    expect(fs.readFileSync(path.join(results, name + "-failure.txt"), "utf8")).toContain("Sessions 3\nChecking…");
     expect(fs.readFileSync(path.join(results, name + "-failure.txt"), "utf8")).not.toContain("Outgoing settings pane");
     const png = fs.readFileSync(path.join(results, name + "-failure.png"));
     expect(png.readUInt32BE(20)).toBeGreaterThanOrEqual(1200);

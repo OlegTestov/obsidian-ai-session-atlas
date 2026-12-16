@@ -11,6 +11,7 @@ export default {
   "agentSettings.args.claude": "新建或恢复标签页时使用的额外选项，例如 --model sonnet。含空格的值要用引号括起来。Atlas 会添加自己的选项。这些设置不影响 Atlas 的 AI 任务。",
   "agentSettings.args.codex": "新建或恢复标签页时使用的额外选项，例如 --profile demo。含空格的值要用引号括起来。Atlas 会添加自己的选项。这些设置不影响 Atlas 的 AI 任务。",
   "agentSettings.args.opencode": "新建或恢复标签页时使用的额外选项，例如 --model provider/model。含空格的值要用引号括起来。Atlas 会添加自己的选项。这些设置不影响 Atlas 的 AI 任务。",
+  "agentSettings.args.antigravity": "新建或恢复标签页时使用的额外选项，例如 --mode plan。含空格的值要用引号括起来。恢复时，Atlas 会自动填入会话 ID。",
   "agentSettings.atlasJson": "Atlas 配置",
   "agentSettings.badExecutable": "检查程序是否存在并可运行，或清空命令以使用自动检测。",
   "agentSettings.badFolder": "请选择一个 Atlas 可读取的现有数据文件夹。",

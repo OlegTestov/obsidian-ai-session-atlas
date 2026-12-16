@@ -6,6 +6,7 @@ atlas/agent_mail.py	'opencode'	Standalone fallback preserves the original mail a
 atlas/agents.py	'claude'	Historical native identity constants used by the existing transcript, conversion and bridge adapters.
 atlas/agents.py	'codex'	Historical native identity constants used by the existing transcript, conversion and bridge adapters.
 atlas/agents.py	'opencode'	Historical native identity constants used by the existing transcript, conversion and bridge adapters.
+atlas/agents.py	'antigravity'	Registry identity constant for the native adapter.
 atlas/card_routes.py	agents.CLAUDE	Response keys and default route identity kept for 2.23.x clients; see docs/compat.md.
 atlas/card_routes.py	agents.CLAUDE	Response keys and default route identity kept for 2.23.x clients; see docs/compat.md.
 atlas/card_routes.py	agents.CODEX	Response keys and default route identity kept for 2.23.x clients; see docs/compat.md.
@@ -281,12 +282,12 @@ web/js/active.js	openCode.length ? section(i18n("opencode.active"), openCode, "o
 web/js/agent-marks.js	claude: {	Catalog code retains harness-specific presentation or legacy wire data.
 web/js/agent-marks.js	codex: {	Catalog code retains Codex presentation or legacy wire data.
 web/js/agent-marks.js	opencode: {	Catalog code retains harness-specific presentation or legacy wire data.
+web/js/agent-marks.js	antigravity: {	Static glyph data shared by the ribbon and catalog.
 web/js/card-terminal.js	if (!tellTabHost("open-card-terminal", { request, ptyPid: pid, claudePid: panel.session.pid,	Catalog code retains harness-specific presentation or legacy wire data.
-web/js/card.js	const openCode = AtlasLogic.capabilities(s).serviceResume;	The catalog service UI still routes through OpenCode handlers.
+web/js/card.js	const openCode = caps.serviceResume;	The catalog service UI still routes through OpenCode handlers.
 web/js/card.js	const r = await sessionOperation("rename", s, { title, to_claude:true });	Catalog code retains harness-specific presentation or legacy wire data.
 web/js/card.js	frag.appendChild(openCode ? catalogPrompts(s) : catalogFeed(s));	The catalog service UI still routes through OpenCode handlers.
-web/js/card.js	if (!openCode) frag.appendChild(summaryBlock(s.summary, s.card_line, s.topic_confidence));	The catalog service UI still routes through OpenCode handlers.
-web/js/card.js	if (AtlasLogic.capabilities(s).serviceResume) return openCodeActionBar(bar, s);	The catalog service UI still routes through OpenCode handlers.
+web/js/card.js	if (caps.serviceResume) return openCodeActionBar(bar, s);	The catalog service UI still routes through OpenCode handlers.
 web/js/card.js	if (openCode && s.actions?.archived) sub.append(" · ", i18n("opencode.archived"));	The catalog service UI still routes through OpenCode handlers.
 web/js/card.js	if (openCode) {	The catalog service UI still routes through OpenCode handlers.
 web/js/header-limits.js	const byKind = data.limits_by_agent || { claude: data.limits, codex: data.codex_limits };	S4 one-release compatibility with the earlier limits fields.

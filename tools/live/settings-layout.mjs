@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { checkPopoutNotices } from "./settings-popout.mjs";
 import { captureStyle, until } from "./obsidian-checks.mjs";
 import { captureSettings as capturePane, settingsText } from "./settings-capture.mjs";
 
@@ -76,13 +77,15 @@ export async function openCatalogFromSettings(o, catalog, port) {
   await waitForSettingsClose(o, settings);
 }
 
+export const isSessionCount = text => /^(?:0|[1-9]\d*(?:[.,\s]\d{3})*)$/u.test(text);
+
 export async function waitForCatalogReady(panel, timing = { timeout: 60000 }) {
   const description = status(panel).locator(":scope > .setting-item .setting-item-description").filter({ visible: true });
   await until("the Catalog row to report Ready", async () => {
     const texts = await description.allInnerTexts();
-    const counts = await status(panel).locator(".session-atlas-count").allInnerTexts();
+    const counts = await status(panel).locator(".setting-item-name .session-atlas-count").allInnerTexts();
     if (texts.length !== 1 || counts.length !== 1) return false;
-    return counts[0] === "0" ? EMPTY.test(texts[0].trim()) : /^[1-9]\d*$/.test(counts[0]) && CATALOG_READY.test(texts[0].trim());
+    return counts[0] === "0" ? EMPTY.test(texts[0].trim()) : isSessionCount(counts[0]) && CATALOG_READY.test(texts[0].trim());
   }, timing);
 }
 
@@ -357,5 +360,29 @@ async function runSettingsLayout(o, port, shots) {
   const restartedPid = await o.page.evaluate(() => app.plugins.plugins["session-atlas"].serverProcess?.pid);
   assert.ok(restartedPid && restartedPid !== stoppedPid, "Restart catalog should start a new child process");
   await closeSettings(stopped);
-  return `S6 headings, save on close, notification dependency, Open catalog and Restart in native settings; three full-height captures in ${shots}`;
+  const restore = await o.page.evaluateHandle(() => {
+    app.vault.setConfig("settingsPopoutWindow", true);
+    const plugin = app.plugins.plugins["session-atlas"];
+    const request = plugin.atlasRequest;
+    let attempts = 0;
+    plugin.atlasRequest = function(method, url, ...args) {
+      if (url !== "/api/index-status") return request.call(this, method, url, ...args);
+      return Promise.resolve(++attempts < 3 ? { status: 503 } : { status: 200, data: { sessions: 17697 } });
+    };
+    return () => { plugin.atlasRequest = request; };
+  });
+  try {
+    const popout = await openSettings(o, "en", "moonstone");
+    await waitForCatalogReady(popout, { timeout: 15000 });
+    const name = status(popout).locator(".setting-item-name").first();
+    assert.equal(await name.innerText(), "Sessions 17,697");
+    await status(popout).screenshot({ path: path.join(shots, "settings-count.png") });
+    await checkPopoutNotices(o.page, popout.page());
+    await closeSettings(popout);
+  } finally {
+    await restore.evaluate(fn => fn());
+    await restore.dispose();
+    await o.page.evaluate(value => app.vault.setConfig("settingsPopoutWindow", value), settingsPopout);
+  }
+  return `S6 headings, save on close, notification dependency, popout notices, Open catalog and Restart. Four captures in ${shots}`;
 }

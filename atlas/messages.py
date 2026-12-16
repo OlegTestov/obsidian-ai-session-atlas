@@ -267,6 +267,10 @@ MESSAGES: dict[str, dict] = {
                                "ru": "слишком длинный первый запрос"},
 
     # --- convert.py ("Resume with…") ---
+    "convert.role.context": {"en": "Context", "ru": "Контекст"},
+    "convert.role.user": {"en": "You", "ru": "Вы"},
+    "convert.role.tool": {"en": "Tools", "ru": "Инструменты"},
+    "convert.role.assistant": {"en": "Assistant", "ru": "Ассистент"},
     "convert.busy": {"en": "The catalog is busy. Please try again shortly.",
                      "ru": "Каталог занят. Повтори попытку чуть позже."},
     "convert.empty": {

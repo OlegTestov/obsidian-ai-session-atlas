@@ -1,7 +1,5 @@
 {
   "agents": [
-    {"id":"gemini","label":"Gemini","short":"Gemini","idPattern":"uuid","launch":{"modes":["new"],"command":["gemini"],"prompt":"argv","preassignedId":false}},
-    {"id":"agy","label":"Antigravity","short":"agy","idPattern":"uuid","launch":{"modes":["new"],"command":["agy"],"prompt":"argv","preassignedId":false}},
     {"id":"freehand","label":"FreeHand","short":"FreeHand","idPattern":"uuid","launch":{"modes":["new"],"command":["freehand"],"prompt":"argv","preassignedId":false},"install":{"pythonModule":"freehand","helpers":["mcp","_daemon","terminal_child","web"],"processName":"^freehand|worker$"}}
   ],
   "process": [
@@ -17,8 +15,7 @@
     {"kind":"codex","argv":"/home/me/Library/Application Support/fnm/node-versions/v22/installation/bin/node /home/me/Library/Application Support/fnm/node-versions/v22/installation/lib/node_modules/@openai/codex/bin/codex.js resume","args":["resume"]},
     {"kind":"codex","argv":"/home/me/Library/Application Support/fnm/node-versions/v22/installation/lib/node_modules/@openai/codex/vendor/codex-aarch64-apple-darwin --no-alt-screen","args":["--no-alt-screen"]},
     {"kind":"opencode","argv":"/tmp/opencode2 /tmp/project","args":["/tmp/project"]},
-    {"kind":"gemini","argv":"node /usr/local/lib/node_modules/gemini/gemini.js --debug","args":["--debug"]},
-    {"kind":"agy","argv":"/fixture/Homebrew/Caskroom/antigravity/1.2.3/agy","args":[]},
+    {"kind":"antigravity","argv":"/fixture/Homebrew/Caskroom/antigravity/1.2.3/agy","args":[]},
     {"kind":"freehand","argv":"python3.12 -m freehand","args":[]},
     {"kind":"freehand","argv":"Python -m freehand mcp","args":null},
     {"kind":"freehand","argv":"/tmp/uv/venv/bin/python /tmp/uv/venv/bin/freehand.py terminal_child","args":null},

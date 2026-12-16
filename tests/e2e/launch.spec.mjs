@@ -105,6 +105,17 @@ test.describe("+ Session", () => {
     return { body, sent: (await sentOf(page, "new-session")).at(-1) };
   }
 
+  test("start a new Antigravity session directly in the host", async ({ page, lang }) => {
+    const frame = await openHost(page, lang, "view=active&am=full", { ...BOTH, opencode: true, antigravity: true });
+    await hostAnswered(page, frame);
+    const agent = "antigravity";
+    const prompt = "fixture request";
+    const { body, sent } = await newSession(page, frame, { agent, prompt });
+    expect(body).toMatchObject({ agent, prompt });
+    expect(sent.launch).toMatchObject({ agent, prompt, mode: "new", cwd: body.cwd });
+    expect(words(sent.command)).toEqual(["cd", body.cwd, "&&", "agy", "--prompt-interactive", prompt]);
+  });
+
   test("the host reports Codex: the agent choice, a codex command, the choice kept", async ({ page, lang }) => {
     const frame = await openHost(page, lang, "view=active&am=full", BOTH);
     await hostAnswered(page, frame);

@@ -23,6 +23,11 @@
         { d: "M180 60H60V240H180V60ZM240 300H0V0H240V300Z" },
       ],
     },
+    antigravity: {
+      viewBox: "0 0 24 24",
+      ribbonTransform: "translate(8 8) scale(3.5)",
+      paths: [{ d: "M0 19C6 18 5 3 12 3S18 18 24 19L24 22C16 22 15 9 12 9S8 22 0 22Z" }],
+    },
   };
   if (typeof module === "object" && module.exports) module.exports = marks;
   else root.AtlasAgentMarks = marks;

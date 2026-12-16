@@ -2073,7 +2073,7 @@ describe("agent settings", () => {
     ag.agentRibbons = { claude: ribbon(1), codex: ribbon(2) };
     setDetection(ag, { PATH: "/x", claude: "/x/claude" });          // codex is not found
     await ag.detectAgents();
-    assert.deepEqual(ag.settings.agentsFound, { claude: true, codex: false, opencode: false });
+    assert.deepEqual(ag.settings.agentsFound, { claude: true, codex: false, opencode: false, antigravity: false });
     assert.equal(ag.agentEnabled("codex"), false);
     assert.equal(ag.agentRibbons.codex.style.display, "none");
     assert.equal(ag.agentRibbons.claude.style.display, "");
@@ -2101,13 +2101,13 @@ printf '\n__ATLAS__\nPATH=/usr/bin:/bin\nclaude=/fixture/claude\n'
     const resolved = [];
     p.resolveAgent = async kind => { resolved.push(kind); return {}; };
     const [found] = await Promise.all([p.detectAgents(), p.shellProbe()]);
-    assert.deepEqual(found, { claude: true, codex: false, opencode: false });
+    assert.deepEqual(found, { claude: true, codex: false, opencode: false, antigravity: false });
     assert.equal(fs.readFileSync(calls, "utf8"), "-l -i -c\n");
     assert.deepEqual(resolved, []);
     assert.deepEqual(deadlines, [8000]);
     p.readServerConfig = () => ({ agents: { codex: { bin: "fixture-codex" }, opencode: { bin: "fixture-opencode" } } });
     p.settings.agentSettings = { opencode: { bin: "" } };
-    assert.deepEqual(await p.detectAgents(), { claude: true, codex: true, opencode: false });
+    assert.deepEqual(await p.detectAgents(), { claude: true, codex: true, opencode: false, antigravity: false });
     assert.deepEqual(resolved, []);
   });
   it("plugin load removes only stale Atlas launch entries from its data folder", async () => {
@@ -2147,7 +2147,7 @@ printf '\n__ATLAS__\nPATH=/usr/bin:/bin\nclaude=/fixture/claude\n'
     await p.detectAgents();
     assert.equal(p.agentEnabled("claude"), true);
     assert.equal(p.agentEnabled("codex"), true);
-    assert.deepEqual(p.stored.agentsFound, { claude: true, codex: true, opencode: false });
+    assert.deepEqual(p.stored.agentsFound, { claude: true, codex: true, opencode: false, antigravity: false });
   });
   it("only Codex found: Claude Code off; nothing found: Claude Code stays on", async () => {
     const p = new SessionAtlasPlugin();
@@ -2545,8 +2545,8 @@ describe("plugin start-up", () => {
     ready.forEach((fn) => fn());
     assert.equal(started, 1);
   });
-  it("one plugin registers the catalog and three agent ribbons with the existing defaults", () => {
-    assert.equal(alone.ribbons.map((r) => r.icon).join(), "library,atlas-claude,atlas-codex,atlas-opencode");
+  it("one plugin registers the catalog and four agent ribbons with the existing defaults", () => {
+    assert.equal(alone.ribbons.map((r) => r.icon).join(), "library,atlas-claude,atlas-codex,atlas-opencode,atlas-antigravity");
     assert.equal(alone.settings.explorerClicks, false);   // changes core explorer clicks: opt-in
     assert.equal(alone.settings.language, "auto");          // as in Obsidian
     assert.equal(alone.settings.terminalFontSize, 12);
@@ -2554,11 +2554,11 @@ describe("plugin start-up", () => {
 });
 
 describe("agent marks", () => {
-  it("registers each official mark in the current color", () => {
+  it("registers each agent mark in the current color", () => {
     const start = registeredIcons.length;
     new SessionAtlasPlugin().addAgentButtons();
     const marks = registeredIcons.slice(start);
-    assert.deepEqual(marks.map(([id]) => id), ["atlas-claude", "atlas-codex", "atlas-opencode"]);
+    assert.deepEqual(marks.map(([id]) => id), ["atlas-claude", "atlas-codex", "atlas-opencode", "atlas-antigravity"]);
     const sourcePaths = {
       "atlas-claude": { prefix: "m4.7144 15.9555 4.7174-2.6471.079-.2307-", length: 1811 },
       "atlas-codex": { prefix: "M22.2819 9.8211a5.9847 5.9847 0 0 0-.515", length: 1460 },
@@ -3438,7 +3438,7 @@ describe("Codex new sessions from the catalog", () => {
     p.settings = { agents: { claude: true } };
     await p.replyTabs(target);
     assert.deepEqual(sent.map(([m]) => m.agents), [
-      { claude: true, codex: true, opencode: false }, { claude: true, codex: false, opencode: false },
+      { claude: true, codex: true, opencode: false, antigravity: false }, { claude: true, codex: false, opencode: false, antigravity: false },
     ]);
     assert.deepEqual(sent[0][0].workspaceInstances,["loading","closed"]);
     assert.deepEqual(sent[0][0].restoreCandidates,["restore-me"]);
@@ -3648,6 +3648,29 @@ describe("terminal copy", () => {
     assert.deepEqual(tv.showMenu({ preventDefault() {} }, { hasSelection: () => false }).items.map((i) => i.title), ["Copy", "Paste"]);
   });
 
+  it("looks up captions only in the verified session and drops a reply after a rebind", async () => {
+    const registryFile = path.join(TMP, "links.tsv");
+    const id = "019a1026-ef90-7e02-8a9d-3472664a8e96";
+    const bind = sid => fs.writeFileSync(registryFile, ["codex", "codex-tab", sid, TMP, 1, "attempt", "verified", 1].join("\t"));
+    let resolve, calls = 0;
+    const plugin = Object.assign(Object.create(alone), { registryFile, fetchAtlasJson: async url => {
+      calls++;
+      assert.equal(new URL(url, "http://localhost").searchParams.get("session_id"), id);
+      return new Promise(r => { resolve = r; });
+    } });
+    const tv = new AgentTerminalView({}, plugin);
+    tv.state = { kind: "codex", instance: "codex-tab" };
+    tv.pty = { atlasLaunch: { attempt: "attempt", startedAt: 0, provisional: id } };
+    assert.equal(await tv.linkLabels(), null);
+    assert.equal(calls, 0);
+    bind(id);
+    const first = tv.linkLabels(), second = tv.linkLabels();
+    assert.equal(calls, 1);
+    bind(id.slice(0, -1) + "7");
+    resolve({ session_id: id, turns: [{ reply: "[Note](wrong.md)" }] });
+    assert.deepEqual(await Promise.all([first, second]), [null, null]);
+  });
+
   it("a link the program marks: a file opens here, a web page in the browser, a missing file says so", async () => {
     const opened = [];
     const plugin = Object.assign(Object.create(alone), { openLocalPath: async (p, o) => { opened.push([p, o.reveal]); } });
@@ -3661,6 +3684,9 @@ describe("terminal copy", () => {
       tv.openLink({ metaKey: false }, `vscode://file${TEST_DATA}:12`);
       tv.openLink({ metaKey: true }, `file://${encodeURI(TEST_DATA)}`);
       tv.openLink({}, "https://example.com/a");
+      tv.openLink({ shiftKey: true }, "https://example.com/selection");
+      tv.openLink({}, "javascript:alert(1)");
+      tv.openLink({}, "obsidian://new?name=oops");
       tv.openLink({}, "file:///no/such/file.md");
     } finally {
       window.open = realOpen;

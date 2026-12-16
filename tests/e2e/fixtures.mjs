@@ -23,8 +23,8 @@ export const TEXT = {
         working: "working", idle: "waiting", detailed: "detailed",
         turns: "Conversation", steps: "Steps", files: "Files", terminal: "Terminal", viewMode: "View mode",
         feed: "Session feed", background: "automated runs",
-        cost: "API cost", codexLimits: /^Codex 5h 100%, used up, resets [^·]+ · wk 68%$/, codexLive: "live from Codex itself",
-        claudeLimits: "Claude 5h 42% · wk 87% · 3 h ago", claudeAsOf: "(numbers as of ", tokensTile: "Tokens", sessionsTile: "Sessions", you: "You", exit: "exit 1" },
+        cost: "API cost", codexLimits: /^Codex 5h 100%, used up, resets [^·]+ · wk 68%$/, codexLive: "/status · \\d{2}:\\d{2}$",
+        claudeLimits: "Claude 5h 42% · wk 87% · 3 h ago", claudeAsOf: "Status line · \\d{2}:\\d{2} · stale", tokensTile: "Tokens", sessionsTile: "Sessions", you: "You", exit: "exit 1" },
   ru: { agent: "Агент", agents: "Агенты",
         sessions: n => `${n} ${pluralRu(n, "сессия", "сессии", "сессий")}`,
         resume: "Продолжить", rename: "переименовать", save: "Сохранить",
@@ -38,8 +38,8 @@ export const TEXT = {
         working: "работает", idle: "ждёт", detailed: "подробно",
         turns: "Переписка", steps: "Шаги", files: "Файлы", terminal: "Терминал", viewMode: "Режим отображения",
         feed: "Лента сессии", background: "автоматические запуски",
-        cost: "Стоимость по API", codexLimits: /^Codex 5ч 100%, исчерпан, сброс в [^·]+ · нед 68%$/, codexLive: "прямо из Codex",
-        claudeLimits: "Claude 5ч 42% · нед 87% · 3 ч назад", claudeAsOf: "(цифры на ", tokensTile: "Токены", sessionsTile: "Сессии", you: "Ты", exit: "exit 1" },
+        cost: "Стоимость по API", codexLimits: /^Codex 5ч 100%, исчерпан, сброс в [^·]+ · нед 68%$/, codexLive: "/status · \\d{2}:\\d{2}$",
+        claudeLimits: "Claude 5ч 42% · нед 87% · 3 ч назад", claudeAsOf: "Строка состояния · \\d{2}:\\d{2} · данные устарели", tokensTile: "Токены", sessionsTile: "Сессии", you: "Ты", exit: "exit 1" },
 };
 
 function pluralRu(n, one, few, many) {

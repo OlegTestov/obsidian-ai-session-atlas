@@ -148,6 +148,7 @@ def get(kind: str):
 
 
 CLAUDE, CODEX, OPENCODE = (get(kind)["id"] for kind in ("claude", "codex", "opencode"))
+ANTIGRAVITY = get("antigravity")["id"]
 ALL = all()
 
 _ADAPTERS = {}
@@ -167,6 +168,7 @@ OPS = {
     "archive": ("archive", "(conn, sid, archived)"),
     "artifact_source_manual": ("AI features", "(path, sid)"),
     "attach_resume": ("attach_resume", "(conn, cwd, sid)"),
+    "validate_workspace": ("validate_workspace", "(conn, cwd, sid)"),
     "commands": ("command catalog", "()"),
     "catalog_status": ("catalog availability", "(conn)"),
     "local_state": ("search detail", "(conn, sid)"),
@@ -215,7 +217,7 @@ CAPABILITY_OPS = {
     "backgroundJobs": "background_jobs", "archive": "archive",
 }
 _MODE_VALUES = {
-    "commands": {"terminal", "service"}, "liveSource": {"tab", "service"}, "cost": {"table", "reported"},
+    "commands": {"terminal", "service"}, "liveSource": {"tab", "service", "process"}, "cost": {"table", "reported"},
 }
 
 

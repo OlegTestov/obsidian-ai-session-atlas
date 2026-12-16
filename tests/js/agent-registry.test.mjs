@@ -36,7 +36,7 @@ test("the plugin payload contains the production mail registry and launcher modu
     assert.equal(files[`scripts/agent-${id}.zsh`],
                  fs.readFileSync(path.join(ROOT, `obsidian-plugin/scripts/agent-${id}.zsh`), "utf8"));
   }
-  assert.deepEqual(real.map(row => row.id), ["claude", "codex", "opencode"]);
+  assert.deepEqual(real.map(row => row.id), ["claude", "codex", "opencode", "antigravity"]);
   assert.match(files["scripts/agent-opencode.zsh"], /atlas\.opencode_tabs/);
   assert.equal(JSON.parse(files["opencode-tab/package.json"]).exports["./tui"], "./tui.mjs");
 });
@@ -225,8 +225,8 @@ test("a registered fake appears in settings without inheriting terminal dispatch
   const palette = [];
   installed.addCommand = cmd => palette.push(cmd.id);
   AgentMethods.prototype.addAgentButtons.call(installed);
-  assert.deepEqual(ribbons, ["atlas-claude", "atlas-codex", "atlas-opencode"]);
-  assert.deepEqual(palette, ["open-claude-code-terminal", "open-codex-terminal", "new-opencode-session"]);
+  assert.deepEqual(ribbons, ["atlas-claude", "atlas-codex", "atlas-opencode", "atlas-antigravity"]);
+  assert.deepEqual(palette, ["open-claude-code-terminal", "open-codex-terminal", "new-opencode-session", "new-antigravity-session"]);
 });
 
 test("quit waits for the debounced Obsidian layout write when Atlas tabs exist", async () => {
@@ -321,7 +321,7 @@ test("the page keeps legacy all, displays fake labels and rejects native fallbac
     stats: { selected: ["fake"] },
   }) };
   const page = loadPage(undefined, { agents: [...real, fake], storage });
-  assert.deepEqual(Array.from(page.AtlasLogic.AGENTS), ["claude", "codex", "opencode", "fake"]);
+  assert.deepEqual(Array.from(page.AtlasLogic.AGENTS), ["claude", "codex", "opencode", "antigravity", "fake"]);
   assert.equal(page.agentQuery("search"), "");
   assert.equal(page.agentQuery("active"), "claude,codex");
   assert.equal(JSON.stringify(page.AtlasLogic.storedAgentSelection(["claude", "codex"])),
@@ -533,4 +533,39 @@ test("terminal adapter registration rejects misspelled settings and incomplete i
       /Invalid settings adapter.*fake/);
   }
   assert.doesNotThrow(() => registerAgentAdapter("fake", { settings: { fields: ["home"] } }));
+});
+
+test("Antigravity transfers use a native resume with only the session ID", () => {
+  const { parseManagedLaunch, agentArgs } = load("launch-request");
+  const launch = { agent: "antigravity", cwd: "/tmp", mode: "resume", sessionId: UUID };
+  assert.deepEqual(parseManagedLaunch(launch), launch);
+  assert.equal(agentArgs("/script", launch.agent, "test", launch).at(-1), "exec /script antigravity test resume " + UUID);
+  assert.throws(() => parseManagedLaunch({ ...launch, prompt: "conversation" }));
+  assert.throws(() => parseManagedLaunch({ ...launch, sessionId: "" }));
+});
+
+test("Antigravity card terminal follows a verified tab and disconnects on reassignment", async () => {
+  const agent = "antigravity";
+  const { mirrorTarget, mirrorBound } = load("launch-request").terminalAgent(agent);
+  const sessionId = "01234567-89ab-cdef-0123-456789abcdef";
+  const data = { sessionId, ptyPid: 20, claudePid: 21, agent };
+  const leaf = {};
+  leaf.view = { leaf, pty: { pid: 20 } };
+  const tab = { leaf, pid: 20 };
+  const info = { agent, sessionId, launchState: "verified", inline: true };
+  const plugin = {
+    terminalTabs: async () => [tab], tabInfo: () => info,
+    isDescendant: (pid, parent) => pid === 21 && parent === 20,
+    processName: () => "/fixture/agy --conversation " + sessionId,
+  };
+  assert.equal((await mirrorTarget(plugin, data)).tab, tab);
+  assert.ok(mirrorBound(plugin, leaf.view, sessionId));
+  for (const change of [{ ptyPid: 25 }, { claudePid: 23 }, { sessionId: "other" }]) {
+    assert.ok(!(await mirrorTarget(plugin, { ...data, ...change })).tab);
+  }
+  for (const change of [{ agent: "codex" }, { sessionId: "other" }, { launchState: "allocated" }, { inline: false }]) {
+    assert.ok(!mirrorBound({ ...plugin, tabInfo: () => ({ ...info, ...change }) }, leaf.view, sessionId));
+  }
+  plugin.processName = () => "/bin/zsh";
+  assert.ok(!(await mirrorTarget(plugin, data)).tab);
 });

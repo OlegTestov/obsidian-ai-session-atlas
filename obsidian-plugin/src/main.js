@@ -108,6 +108,7 @@ class SessionAtlasPlugin extends PluginData {
     // does not create a background tab until you switch to it.
     this.app.workspace.onLayoutReady(() => this.ensureServer().catch(() => {}));
     this.installExplorerClicks();
+    this.watchLinkedFiles();
     this.patchCloseTabCommand();
     this.initGroups();
     this.initWhatsNew(saved);

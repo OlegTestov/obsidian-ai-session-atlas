@@ -29,14 +29,14 @@ Full-size screenshots: [Active](https://github.com/OlegTestov/obsidian-ai-sessio
 | | |
 |---|---|
 | **1 · Active** | Live cards for running sessions ([per agent](#agent-support)). In an Atlas tab, from the card: reply, allow or deny a request, answer a question, approve a Claude Code plan or stop the agent. Workspaces 1 × 1 to 5 × 5. |
-| **2 · Search** | Searches your prompts across agents — optionally replies, commands and edited files too. A card shows where you left off and the changed files. **Resume** opens a tab immediately. Use **Resume with…** to continue in Claude Code, Codex or OpenCode. Choosing a different agent creates a copy. |
+| **2 · Search** | Searches your prompts across agents — optionally replies, commands and edited files too. A card shows where you left off and the changed files. **Resume** opens a tab immediately. Use **Resume with…** to continue in Claude Code, Codex, OpenCode or Antigravity. |
 | **3–4 · Statistics** | Tokens, active time, cache hits and estimated cost (API prices for Claude Code and Codex, OpenCode's own figure; not your bill) by agent, model, topic and more; your weekly rhythm. The header shows Codex limits, and Claude Code limits after you install the Atlas status line. |
 | **5 · Agent tabs** | Agents in Obsidian terminal tabs that come back after a restart. Colour groups; agents write to each other with **Agent Mail**. |
 
 ## Get started
 
-**You need** macOS 12+, the Obsidian desktop app 1.14.0+, at least one agent (Claude Code, Codex or
-OpenCode 2) and `python3` 3.8+ with SQLite FTS5 trigram (Xcode Command Line Tools usually have it).
+**You need** macOS 12+, the Obsidian desktop app 1.14.0+, at least one agent (Claude Code, Codex,
+OpenCode 2 or Antigravity) and `python3` 3.8+ with SQLite FTS5 trigram (Xcode Command Line Tools usually have it).
 
 1. Install and enable **AI Session Atlas** as shown at the top (turn community plugins on if asked).
 2. Click the library icon in the ribbon (or run **Open session catalog**). A large history takes a few
@@ -84,7 +84,13 @@ control alerts, Agent Mail and catalog startup.
 
 ## Agent support
 
-Search, Statistics, tabs and Agent Mail work with all three agents. The differences:
+**Antigravity** (`agy`) supports search, agent settings, new tabs and **Resume**.
+Active shows recent messages, notifications and the terminal for verified Atlas tabs. Rename
+sessions locally in Atlas. **Resume with…** creates a new session with the conversation history
+in the selected agent (tested with `agy` 1.5.30). For Antigravity use the terminal to reply, approve or stop.
+Agent Mail, Atlas AI jobs and cost estimates are unavailable for Antigravity.
+
+The following agents also support live controls and Agent Mail.
 
 | | Claude Code | Codex | OpenCode 2 |
 |---|---|---|---|
@@ -114,10 +120,10 @@ and process: [full disclosures](https://github.com/OlegTestov/obsidian-ai-sessio
 | **Automatic** | While the catalog is open, your `codex app-server` asks OpenAI for usage at most every 5 min (no session data, turn off with **Ask OpenAI for Codex usage limits**). **Hourly mode**, off by default, sends up to 8 Claude Code and Codex sessions an hour through the agent you chose (Anthropic, OpenAI or your Codex provider). |
 | **AI on click** | On by default. Sends fact cards or a session excerpt only after you confirm a preview: to Anthropic via your `claude`, to OpenAI (or your Codex provider) via `codex`, or to your OpenCode model's provider, on your own plan. |
 | **Agents in tabs** | Reach their own providers. New Agent Mail wakes an idle one (on by default); mail tools run without approval prompts. |
-| **Files read** | Reads transcripts, metadata and local state in Claude Code, Codex and OpenCode data folders to index sessions and report live activity. Reads their configuration and skill files, including managed Claude Code settings and `~/.agents/skills/`, for launch options and references. Detection probes the login shell and common install folders for executable paths, versions and data folders. |
+| **Files read** | Reads Antigravity conversation summaries and transcripts under `~/.gemini/antigravity-cli/`. Reads transcripts, metadata and local state in Claude Code, Codex and OpenCode data folders to index sessions and report live activity. Reads their configuration and skill files, including managed Claude Code settings and `~/.agents/skills/`, for launch options and references. Detection probes the login shell and common install folders for executable paths, versions and data folders. |
 | **Files written** | Stores its index, configuration, local logs, extracted runtime, launch files and artifacts in `~/Library/Application Support/session-atlas/`. Uses `~/.local/state/obsidian-agent-terminals/` for tab bindings and `~/.agent-mail/` for local letters. When you rename, delete, export or use **Resume with…**, Atlas updates the requested session or writes to the selected destination. |
 | **Optional integrations** | Claude Code usage limits add a status line to `~/.claude/settings.json`. Codex approvals from other terminals add a permission-request hook to `~/.codex/hooks.json`. Paths follow the configured profile. Both are off by default. Atlas confirms the file and entries before changing them and saves a private backup of an existing file. Use **Agents → your agent → Integrations → Remove** to remove a current or previous installation. |
-| **Processes** | Python server, `ps`/`lsof`, your login shell, `claude`, `codex` and OpenCode's service, macOS `open`, `sw_vers` and `xcode-select` (Python check and Command Line Tools install). **Move** stops a Claude Code or Codex process in another terminal to resume it here. |
+| **Processes** | Python server, `ps`/`lsof`, your login shell, `claude`, `codex`, `agy` and OpenCode's service, macOS `open`, `sw_vers` and `xcode-select` (Python check and Command Line Tools install). **Move** stops a Claude Code or Codex process in another terminal to resume it here. |
 | **Clipboard** | Read only when you paste into a tab or a card reply; Copy writes the selection. |
 
 ## More

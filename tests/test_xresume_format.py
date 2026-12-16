@@ -130,7 +130,7 @@ def test_routes_need_confirmation_and_index_the_new_session(converted, live_serv
         _post(base, token, "/api/resume-with", {"session_id": X.CLAUDE_ID, "agent": "codex"})
     assert err.value.code == 400
     with pytest.raises(urllib.error.HTTPError) as err:
-        _post(base, token, "/api/resume-with", {"session_id": X.CLAUDE_ID, "agent": "gemini", "confirmed": True})
+        _post(base, token, "/api/resume-with", {"session_id": X.CLAUDE_ID, "agent": "unknown-cli", "confirmed": True})
     assert err.value.code == 400
     r = _post(base, token, "/api/resume-with", {"session_id": X.CLAUDE_ID, "agent": "codex", "confirmed": True})
     assert r["converted"] and os.path.exists(r["path"])

@@ -28,7 +28,19 @@ function showTip(target) {
     tipBox.setAttribute("role", "tooltip");
     document.body.appendChild(tipBox);
   }
+  const limits = target.id === "header-limits";
+  tipBox.classList.toggle("limits-tip", limits);
   tipBox.textContent = target.dataset.tip;
+  if (limits) {
+    tipBox.replaceChildren();
+    for (const group of target.dataset.tip.split("\n\n")) {
+      if (tipBox.hasChildNodes()) tipBox.append("\n\n");
+      const [heading, ...lines] = group.split("\n");
+      if (!lines.length) { tipBox.append(heading); continue; }
+      const source = lines.pop();
+      tipBox.append(el("strong", "", heading), "\n", lines.join("\n"), "\n", el("span", "", source));
+    }
+  }
   tipBox.classList.remove("hidden");
   // Position through JS properties: the CSP forbids the style attribute, not the CSSOM.
   const r = target.getBoundingClientRect();

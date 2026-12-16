@@ -19,13 +19,15 @@ const URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>]*/gi;
 // Editor links Codex writes for file citations (its `file_opener`), opened here instead of in an editor.
 const EDITOR_LINK = /^(?:vscode|vscode-insiders|cursor|windsurf):\/\/file(\/.*)$/i;
 
-/** The path inside a link the terminal got (OSC 8): file:// or an editor link; null for web links. */
+/** File URI, editor link or a Markdown path. Other schemes are never disk paths. */
 function localTarget(uri) {
   const text = String(uri || "");
   let raw = null;
   if (/^file:\/\//i.test(text)) raw = text.replace(/^file:\/\/[^/]*/i, "");
   else if (EDITOR_LINK.test(text)) raw = text.replace(EDITOR_LINK, "$1");
+  else if (!/^[a-z][a-z0-9+.-]*:|^\/\//i.test(text)) raw = text;
   if (raw === null) return null;
+  raw = raw.split("#")[0];
   try { raw = decodeURIComponent(raw); } catch { /* keep as is */ }
   return raw.replace(LINE_SUFFIX, "") || null;
 }
@@ -169,23 +171,91 @@ function linksOnRow(buffer, y, check) {
   return segments.filter((s) => s.y === y).map(({ y: sy, x1, x2, path: target }) => ({ y: sy, x1, x2, path: target }));
 }
 
-/**
- * An xterm link provider for local paths: the underline and the hint. `check(raw, cwd)` gives the
- * absolute path of one that exists; `cwd()` the folder relative paths are read from (may be a promise).
- * A click is not taken from here: xterm drops the hovered link whenever the program redraws the
- * screen (Claude Code's status line does all the time), and a click then went nowhere.
- */
-function pathLinkProvider(term, { cwd, hover, leave, check }) {
+// Some TUIs leave only a styled caption on screen. Never guess its destination by
+// filename, or use a prompt or a link from another tab. A duplicate must agree.
+function replyLinks(turns) {
+  const links = new Map();
+  const markdown = /!?\[([^\]\n]{1,512})\]\((?:<([^>\n]+)>|([^()\n]+))\)/gu;
+  for (const { reply } of turns) {
+    for (const [match, label, enclosed, plain] of (reply || "").matchAll(markdown)) {
+      if (match.startsWith("!")) continue;
+      const key = label.normalize("NFC");
+      const uri = (enclosed || plain).trim();
+      links.set(key, links.has(key) && links.get(key) !== uri ? null : uri);
+    }
+  }
+  return links;
+}
+
+function externalTarget(uri) {
+  return /^https?:\/\/|^obsidian:\/\/open\?/i.test(uri);
+}
+
+function captionTarget(uri, check) {
+  if (!uri || /\p{Cc}/u.test(uri)) return null;
+  if (externalTarget(uri)) return { uri };
+  const file = localTarget(uri);
+  const path = file && check(file);
+  return path ? { path } : null;
+}
+
+// Collect complete underlined runs, counting wide characters in terminal cells.
+function captions(line) {
+  const spans = [];
+  let span;
+  for (let x = 0; x < line.length; x++) {
+    const cell = line.getCell(x);
+    if (!cell?.getWidth()) continue;
+    if (!cell.isUnderline() || (cell.hasExtendedAttrs?.() && cell.extended?.urlId)) {
+      span = null;
+      continue;
+    }
+    if (!span) {
+      span = { x1: x + 1, label: "" };
+      spans.push(span);
+    }
+    span.x2 = x + cell.getWidth();
+    span.label += cell.getChars() || " ";
+  }
+  return spans;
+}
+
+async function rowLinks(term, y, { cwd, check, labels }) {
+  const buffer = term.buffer.active;
+  const line = buffer.getLine(y - 1);
+  if (!line) return [];
+  const spans = labels ? captions(line) : [];
+  const dir = await Promise.resolve(typeof cwd === "function" ? cwd() : cwd).catch(() => null);
+  const resolve = raw => check(raw, dir);
+  let links = linksOnRow(buffer, y, resolve);
+  if (!spans.length) return links;
+  let table;
+  for (const { x1, x2, label } of spans) {
+    const key = label.trim().normalize("NFC");
+    if (!key || /^https?:\/\//i.test(key)) continue; // WebLinksAddon owns visible URLs.
+    const direct = key.includes("://") || /%[0-9a-f]{2}/i.test(key);
+    if (!direct && table === undefined) table = await labels();
+    if (!direct && !table?.has(key)) continue;
+    // The label itself might name another file. Never fall through to that path.
+    links = links.filter(link => link.x2 < x1 || x2 < link.x1);
+    const target = captionTarget(direct ? key : table.get(key), resolve);
+    if (target) links.push({ y, x1, x2, ...target });
+  }
+  return links;
+}
+
+// Hover supplies the decoration. A redraw can clear it before the click.
+function pathLinkProvider(term, options) {
   return {
     provideLinks(y, callback) {
-      Promise.resolve(typeof cwd === "function" ? cwd() : cwd).catch(() => null).then((dir) => {
-        const links = linksOnRow(term.buffer.active, y, (raw) => check(raw, dir)).map((s) => ({
-          range: { start: { x: s.x1, y: s.y }, end: { x: s.x2, y: s.y } },
-          text: s.path,
+      rowLinks(term, y, options).then(rows => {
+        const links = rows.map(s => ({
+          range: { start: { x: s.x1, y }, end: { x: s.x2, y } },
+          text: s.path || s.uri,
           decorations: { pointerCursor: true, underline: true },
           activate: () => {},                         // pathClicks opens it
-          hover: (event) => hover && hover(s.path, event),
-          leave: () => leave && leave(s.path),
+          hover: event => options.hover?.(s.path, event, s.uri),
+          leave: () => options.leave?.(s.path),
         }));
         callback(links.length ? links : undefined);
       }, () => callback(undefined));
@@ -193,17 +263,21 @@ function pathLinkProvider(term, { cwd, hover, leave, check }) {
   };
 }
 
-/** The path under a point of the terminal's screen, or null. */
-function pathAtPoint(term, clientX, clientY, check) {
-  const screen = term.element && term.element.querySelector(".xterm-screen");
+async function linkAtPoint(term, clientX, clientY, options) {
+  const screen = term.element?.querySelector(".xterm-screen");
   if (!screen) return null;
   const rect = screen.getBoundingClientRect();
   const col = Math.floor((clientX - rect.left) / (rect.width / term.cols)) + 1;
   const row = Math.floor((clientY - rect.top) / (rect.height / term.rows));
   if (col < 1 || col > term.cols || row < 0 || row >= term.rows) return null;
   const buffer = term.buffer.active;
-  const hit = linksOnRow(buffer, buffer.viewportY + row + 1, check).find((s) => s.x1 <= col && col <= s.x2);
-  return hit ? hit.path : null;
+  const y = buffer.viewportY + row;
+  const cell = buffer.getLine(y)?.getCell(col - 1);
+  // xterm exposes OSC 8 destinations only through its link service outside hover.
+  const id = cell?.hasExtendedAttrs?.() && cell.extended?.urlId;
+  if (id) return { uri: term._core?._oscLinkService?.getLinkData?.(id)?.uri };
+  const links = await rowLinks(term, y + 1, options);
+  return links.find(s => s.x1 <= col && col <= s.x2);
 }
 
 const CLICK_SLOP_PX = 4;
@@ -214,7 +288,8 @@ const CLICK_SLOP_PX = 4;
  * marked (OSC 8) already handled: asked after xterm's own handlers. Returns a function that removes
  * the listeners.
  */
-function pathClicks(term, { cwd, open, check, taken }) {
+function pathClicks(term, options) {
+  const { open, follow, taken } = options;
   const el = term.element;
   let down = null;
   const onDown = (e) => { down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null; };
@@ -223,12 +298,12 @@ function pathClicks(term, { cwd, open, check, taken }) {
     down = null;
     if (!start || e.button !== 0 || e.altKey || e.shiftKey) return;
     if (Math.abs(e.clientX - start.x) > CLICK_SLOP_PX || Math.abs(e.clientY - start.y) > CLICK_SLOP_PX) return;
-    window.setTimeout(() => {
-      if (taken && taken(e)) return;
-      Promise.resolve(typeof cwd === "function" ? cwd() : cwd).catch(() => null).then((dir) => {
-        const full = pathAtPoint(term, e.clientX, e.clientY, (raw) => check(raw, dir));
-        if (full) open(full, e);
-      });
+    const hit = linkAtPoint(term, e.clientX, e.clientY, options).catch(() => null);
+    window.setTimeout(async () => {
+      if (taken?.(e)) return;
+      const link = await hit;
+      if (link?.uri) follow?.(e, link.uri);
+      else if (link?.path) open(link.path, e);
     }, 0);
   };
   // Capture: before xterm hands the click to a program that holds the mouse.
@@ -240,4 +315,4 @@ function pathClicks(term, { cwd, open, check, taken }) {
   };
 }
 
-export { pathAtPoint, pathClicks, findPaths, localTarget, linksOnRow, logicalLine, pathLinkProvider, clean };
+export { replyLinks, externalTarget, pathClicks, findPaths, localTarget, linksOnRow, logicalLine, pathLinkProvider, clean };

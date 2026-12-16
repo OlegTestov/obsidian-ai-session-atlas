@@ -11,6 +11,7 @@ export default {
   "agentSettings.args.claude": "Zusatzoptionen für neue und fortgesetzte Tabs, z. B. --model sonnet. Setze Werte mit Leerzeichen in Anführungszeichen. Atlas ergänzt eigene Optionen. Diese Einstellungen gelten nicht für KI-Aufgaben von Atlas.",
   "agentSettings.args.codex": "Zusatzoptionen für neue und fortgesetzte Tabs, z. B. --profile demo. Setze Werte mit Leerzeichen in Anführungszeichen. Atlas ergänzt eigene Optionen. Diese Einstellungen gelten nicht für KI-Aufgaben von Atlas.",
   "agentSettings.args.opencode": "Zusatzoptionen für neue und fortgesetzte Tabs, z. B. --model provider/model. Setze Werte mit Leerzeichen in Anführungszeichen. Atlas ergänzt eigene Optionen. Diese Einstellungen gelten nicht für KI-Aufgaben von Atlas.",
+  "agentSettings.args.antigravity": "Zusatzoptionen für neue und fortgesetzte Tabs, z. B. --mode plan. Setze Werte mit Leerzeichen in Anführungszeichen. Beim Fortsetzen fügt Atlas die Sitzungs-ID ein.",
   "agentSettings.atlasJson": "Atlas-Konfiguration",
   "agentSettings.badExecutable": "Prüfen, ob das Programm existiert und ausgeführt werden kann, oder Befehl leeren für automatische Erkennung.",
   "agentSettings.badFolder": "Wähle einen vorhandenen Datenordner, den Atlas lesen kann.",

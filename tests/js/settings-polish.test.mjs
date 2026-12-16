@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import fs from "node:fs";
+import { waitForCatalogReady } from "../../tools/live/settings-layout.mjs";
+import { languages } from "./helpers/locales.mjs";
 import { ROOT } from "./helpers/load-src.mjs";
 import { context, controls, definitionFor, modals, settled, translate } from "./helpers/settings.mjs";
 
@@ -164,19 +166,23 @@ test("Copy stays disabled until ready, during recheck and on failure, and report
   assert.equal(preview.error, "failed");
 });
 
-test("each locale keeps a separate exact session count and known zero alone suggests a launcher", async () => {
-  for (const lang of ["en", "ru"]) {
+test("each locale groups the session count beside the original label and known zero alone suggests a launcher", async () => {
+  for (const lang of languages) {
     const { tab, plugin } = context();
+    plugin.lang = () => lang;
     plugin.t = (key, vars) => translate(lang, key, vars);
     tab.agentStates.set("codex", { result: { path: "/fixture/codex" } });
-    for (const n of [0, 1, 2, 5, 11, 21, 22, undefined]) {
+    for (const n of [0, 1, 2, 5, 11, 21, 22, 17697]) {
       plugin.atlasRequest = async () => ({ status: 200, data: { sessions: n } });
       const sessions = field(tab, plugin.t("setup.index"));
       await settled();
       const catalog = tab.containerEl.children.at(-1).children[0].children[0];
-      assert.equal(catalog.children[0].children[0].textContent, n === undefined ? "" : String(n));
+      assert.equal(catalog.name.trim(), plugin.t("setup.index"));
+      const name = catalog.children.find(el => el.className === "setting-item-name");
+      assert.equal(name.textContent, n.toLocaleString(lang), lang);
+      assert.equal(catalog.children[0].textContent, "", "only buttons in the controls");
       assert.equal(catalog.desc.includes("Codex"), n === 0);
-      assert.equal(catalog.desc.includes(plugin.t(n === 0 ? "setup.indexEmpty" : n ? "setup.indexed" : "setup.indexUnknown")), true);
+      assert.equal(catalog.desc.includes(plugin.t(n === 0 ? "setup.indexEmpty" : "setup.indexed")), true);
       sessions.cleanup();
     }
   }
@@ -345,4 +351,17 @@ test("applying a data folder retargets the current page’s integration before a
   await button(row("codexHook"), "integration.install").click();
   assert.equal(modals.at(-1).contentEl.children[0].textContent, path.join(fs.realpathSync(root), "hooks.json"));
   await tab.hide();
+});
+
+test("the live settings check accepts grouped counts in English and Russian", async () => {
+  for (const lang of ["en", "ru"]) {
+    const panel = {
+      locator(selector) {
+        if (selector === ".session-atlas-status") return this;
+        const text = selector.endsWith(".session-atlas-count") ? (17697).toLocaleString(lang) : translate(lang, "setup.indexed");
+        return { filter() { return this; }, allInnerTexts: async () => [text] };
+      },
+    };
+    await waitForCatalogReady(panel, { timeout: 100, every: 10 });
+  }
 });

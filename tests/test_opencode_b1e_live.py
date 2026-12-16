@@ -218,7 +218,9 @@ def test_unexpected_opencode_exception_preserves_other_agents(monkeypatch, caplo
         for _ in range(2):
             snapshot = active.list_active(catalog, table={})
             assert [{k: v for k, v in card.items() if k != "eligibility"} for card in snapshot] == [claude, codex]
-            assert snapshot.health == {"claude": True, "codex": True, "opencode": False}
+            assert snapshot.health == {
+                "claude": True, "codex": True, "opencode": False, "antigravity": True,
+            }
             assert not live._live.available
     assert caplog.text.count("OpenCode Active failed (RuntimeError)") == 1
     assert "private session text" not in caplog.text

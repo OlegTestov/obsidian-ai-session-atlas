@@ -51,8 +51,26 @@ def resume_command(cwd, session_id, fork=False, *, agent):
     return copy_command(resume_launch(cwd, session_id, agent=agent, fork=fork))
 
 
+def session_fork_launch(cwd, session_id, agent, *, requested=False):
+    # Explicit requests must go through require_mode, even when the card offers no fork.
+    if requested or "fork" in agents.launch_modes(agent):
+        return resume_launch(cwd, session_id, agent=agent, fork=True)
+    return None
+
+
+def validated_workspace(conn, cwd, session_id, agent):
+    """Check that the native history still identifies the indexed project before launch or transfer."""
+    if agents.supports(agent, "validate_workspace"):
+        if not cwd or not valid_session_id(session_id, agent):
+            return None
+        if not agents.operation(agent, "validate_workspace")(conn, cwd, session_id):
+            return None
+    return cwd
+
+
 def session_resume_launch(conn, cwd, session_id, agent):
     agents.require_mode(agent, "resume")
+    cwd = validated_workspace(conn, cwd, session_id, agent)
     if agents.supports(agent, "attach_resume") and valid_session_id(session_id, agent):
         attached = agents.operation(agent, "attach_resume")(conn, cwd, session_id)
         if attached:
@@ -98,7 +116,8 @@ def rename_session(conn: sqlite3.Connection, session_id: str, title: str,
     if not title:
         raise ValueError(msg("rename.empty"))
     agent = agents.resolve_session(conn, session_id)
-    write = agents.operation(agent, "write_title")
+    agents.require_op(agent, "rename")
+    write = agents.operation(agent, "write_title") if agents.supports(agent, "write_title") else None
     path = conn.execute("SELECT source_path FROM sessions WHERE session_id=?", (session_id,)).fetchone()[0]
     conn.execute(
         "INSERT INTO user_overrides (session_id, title, updated_at) VALUES (?,?,datetime('now')) "
@@ -109,7 +128,7 @@ def rename_session(conn: sqlite3.Connection, session_id: str, title: str,
 
     written = False
     error = None
-    if write_to_transcript:
+    if write_to_transcript and write:
         written, error = write(path, session_id, title)
     return {"title": title, "written_to_transcript": written, "error": error}
 
@@ -274,8 +293,11 @@ def actions_for(conn: sqlite3.Connection, session_id: str, *, allow_live_job: bo
             result["resume_error"] = str(exc)
         return result
     if row is not None:
-        resume, cwd = session_resume_launch(conn, resume_cwd(conn, session_id), session_id, kind)
-    fork = resume_launch(cwd, session_id, agent=kind, fork=True) if "fork" in agents.launch_modes(kind) else None
+        resume, cwd = None, resume_cwd(conn, session_id)
+        if "resume" in agents.launch_modes(kind):
+            resume, cwd = session_resume_launch(conn, cwd, session_id, kind)
+    fork = session_fork_launch(cwd, session_id, kind)
+    resume_command, fork_command = copy_command(resume), copy_command(fork)
     warnings = []
     if cwd is None:
         warnings.append(msg("actions.no_workdir"))
@@ -284,11 +306,11 @@ def actions_for(conn: sqlite3.Connection, session_id: str, *, allow_live_job: bo
         "resume_cwd": cwd,
         "content_hash": row["content_hash"] if row else None,
         "agent": kind,
-        "resume_command": copy_command(resume),
+        "resume_command": resume_command,
         "resume_launch": resume.request() if resume else None,
-        "fork_command": copy_command(fork),
+        "fork_command": fork_command,
         "fork_launch": fork.request() if fork else None,
-        "can_open_terminal": cwd is not None,
+        "can_open_terminal": bool(resume_command or fork_command) and agents.supports(kind, "terminal_launch"),
         "warnings": warnings,
         "lineage": lineage(conn, session_id),
     }

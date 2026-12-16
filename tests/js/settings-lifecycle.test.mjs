@@ -261,7 +261,7 @@ for (const unavailable of [false, true]) {
   it(`the empty agent status ${unavailable ? "waits for failed diagnostics" : "lists all registered install choices"}`, async () => {
     const { tab, open, plugin } = context({ rendering: true });
     plugin.t = (key, vars) => translate("en", key, vars);
-    for (const kind of ["claude", "codex", "opencode"]) {
+    for (const kind of ["claude", "codex", "opencode", "antigravity"]) {
       const result = unavailable && kind === "claude" ? { error: "resolver unavailable" } : { problem: "Executable not found" };
       tab.agentStates.set(kind, { result, listeners: new Set(), generation: 0 });
     }
@@ -270,7 +270,7 @@ for (const unavailable of [false, true]) {
       await settled();
       const checks = row(tab, "Sessions").children[0].children[1].children;
       assert.equal(checks.some(item => item.name ===
-        "No agents found. Install one of the supported agents: Claude Code, Codex, OpenCode."), !unavailable);
+        "No agents found. Install one of the supported agents: Claude Code, Codex, OpenCode, Antigravity."), !unavailable);
     } finally { await tab.hide(); }
   });
 }
@@ -289,4 +289,99 @@ it("catches restart errors from Diagnostics and re-enables Restart", async () =>
     assert.equal(restart().disabled, false);
     assert.equal(notices.at(-1), "Could not restart the catalog: process failed");
   } finally { await tab.hide(); }
+});
+
+it("Sessions and classification wait for startup and share a single slow status read", async () => {
+  const { tab, open, plugin } = context({ rendering: true });
+  const start = pending(), calls = [];
+  plugin.startingServer = start.promise;
+  plugin.healthInfo = async () => { calls.push("health"); return { app: "session-atlas" }; };
+  plugin.atlasRequest = async (...args) => {
+    calls.push(args);
+    return { status: 200, data: { sessions: 17697 } };
+  };
+  open();
+  try {
+    await settled();
+    assert.deepEqual(calls, [], "the previous server can still be healthy");
+    assert.equal(status(tab).desc, "setup.checking");
+    start.resolve(true);
+    await settled();
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0], "health");
+    assert.deepEqual(calls[1].slice(0, 2), ["GET", "/api/index-status"]);
+    assert.ok(calls[1][3] > 30000, "allow the catalog's SQLite busy timeout");
+    assert.equal(status(tab).desc, "setup.indexed");
+  } finally { start.resolve(true); await tab.hide(); }
+});
+
+it("Sessions retries transient failures without reopening, backs off, then recovers", async () => {
+  const ticks = [];
+  const view = { setTimeout(fn, ms) { ticks.push({fn, ms}); }, clearTimeout() {} };
+  const { tab, open, plugin } = context({ rendering: true, view });
+  const replies = [{ status: 0 }, { status: 503 }, { status: 200, data: {} },
+    { status: 200, data: { sessions: 0, indexing: true } }, { status: 200, data: { sessions: 17697 } }];
+  plugin.atlasRequest = async () => replies.shift();
+  const tick = async max => {
+    assert.equal(ticks.length, 1);
+    const {fn, ms} = ticks.shift();
+    assert.ok(ms > 0 && ms <= max, String(ms));
+    await fn();
+  };
+  open();
+  try {
+    await settled();
+    const catalog = status(tab);
+    const rescan = button(catalog, "setup.reindex");
+    for (let i = 0; i < 2; i++) {
+      assert.equal(catalog.desc, "setup.checking");
+      assert.equal(rescan.disabled, true);
+      await tick(3000);
+    }
+    assert.equal(catalog.desc, "setup.indexUnknown");
+    assert.ok(ticks[0].ms > 3000);
+    assert.equal(rescan.disabled, true);
+    await tick(30000);
+    assert.equal(catalog.desc, "setup.indexing");
+    assert.equal(rescan.disabled, true);
+    await tick(1500);
+    assert.equal(catalog.desc, "setup.indexed");
+    assert.equal(rescan.disabled, false);
+    assert.equal(ticks[0].ms, 30000);
+  } finally { await tab.hide(); }
+});
+
+it("a discarded Sessions row neither starts a retry nor updates after a late response", async () => {
+  const ticks = [], request = pending();
+  const view = { setTimeout(fn) { ticks.push(fn); }, clearTimeout() {} };
+  const { tab, plugin } = context({ view });
+  plugin.atlasRequest = () => request.promise;
+  const field = controls(definitionFor(tab, "setup.index"));
+  await settled();
+  const catalog = tab.containerEl.children[0].children[0].children[0];
+  field.cleanup();
+  request.resolve({ status: 503 });
+  await settled();
+  assert.equal(catalog.desc, "setup.checking");
+  assert.deepEqual(ticks, []);
+});
+
+it("Sessions rechecks health when a server replacement starts during the probe", async () => {
+  const { tab, plugin } = context();
+  const first = pending(), start = pending();
+  let checks = 0, reads = 0;
+  plugin.healthInfo = async () => ++checks === 1 ? first.promise : { app: "session-atlas" };
+  plugin.atlasRequest = async () => { reads++; return { status: 200, data: { sessions: 1 } }; };
+  const field = controls(definitionFor(tab, "setup.index"));
+  try {
+    await settled();
+    plugin.startingServer = start.promise;
+    first.resolve({ app: "session-atlas", version: "old" });
+    await settled();
+    assert.equal(reads, 0);
+    start.resolve(true);
+    await settled();
+    assert.equal(checks, 2);
+    assert.equal(reads, 1);
+  } finally { start.resolve(true); field.cleanup(); }
 });

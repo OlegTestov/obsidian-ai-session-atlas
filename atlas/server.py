@@ -427,6 +427,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if url.path in session_identity.SESSION_POST_PATHS:
                 body = session_identity.post_session_identity(conn, url.path, body)
+            if url.path in session_identity.MANUAL_ARTIFACT_PATHS:
+                kind = body["agent"]
+                if kind not in runner.BACKENDS and not runner.artifact_source_enabled(kind):
+                    raise agents.UnknownAgent(f"Agent {kind!r} does not support AI features")
             if check_ai and url.path in LLM_PATHS | AI_PREVIEWS:
                 runner.configured_agent()
             handler = {
@@ -579,14 +583,21 @@ class Handler(BaseHTTPRequestHandler):
         }
 
     def _prompts(self, conn, session_id: str) -> dict:
-        return {"prompts": search.load_prompts(conn, session_id)}
+        try:
+            return {"prompts": search.load_prompts(conn, session_id)}
+        except (FileNotFoundError, PermissionError):
+            return {"prompts": []}
 
     def _card(self, conn, session_id: str) -> dict:
         data = search.load_session(conn, session_id)
         if data is None:
             return {"error": msg("server.no_such_session")}
         data["actions"] = actions.actions_for(conn, session_id)
-        data["state"] = search.local_state(conn, session_id)
+        # A transcript can disappear between index passes. Keep the indexed card readable.
+        try:
+            data["state"] = search.local_state(conn, session_id)
+        except (FileNotFoundError, PermissionError):
+            data["state"] = None
         data["summary"] = _summary_view(enrich.cached(conn, session_id, "catalog_summary"))
         data["handoff"] = _summary_view(enrich.cached(conn, session_id, "handoff"))
         return data
@@ -663,10 +674,11 @@ class Handler(BaseHTTPRequestHandler):
         sid, agent = body["session_id"], body["agent"]
         cwd = actions.resume_cwd(conn, sid)
         resume, cwd = actions.session_resume_launch(conn, cwd, sid, agent)
-        fork = actions.resume_launch(cwd, sid, agent=agent, fork=True)
+        explicit_fork = body.get("fork") is True
+        fork = actions.session_fork_launch(cwd, sid, agent, requested=explicit_fork)
         requested = body.get("command")
         resume_command, fork_command = copy_command(resume), copy_command(fork)
-        wants_fork = body.get("fork") is True or (requested and requested == fork_command)
+        wants_fork = explicit_fork or (requested and requested == fork_command)
         command = fork_command if wants_fork else resume_command
         if cwd and launch.CONTROL_PATH.search(cwd):
             return self._json(400, {"error": msg("launch.cwd_control")})

@@ -184,9 +184,11 @@ test("agent pages keep Paste with the environment list and give the preview and 
     const groups = page.items.map(def => def.heading ?? def.name);
     assert.ok(groups.indexOf("agentSettings.args") < groups.indexOf("env.title"));
     assert.ok(groups.indexOf("env.title") < groups.indexOf("agentSettings.launchDetails"));
-    assert.ok(groups.indexOf("agentSettings.launchDetails") < groups.indexOf("agentSettings.models"));
+    const antigravity = page.id === "agent-antigravity";
+    if (antigravity) assert.ok(!groups.includes("agentSettings.models"));
+    else assert.ok(groups.indexOf("agentSettings.launchDetails") < groups.indexOf("agentSettings.models"));
     assert.deepEqual(page.items.find(def => def.heading === "agentSettings.launchDetails").items.map(def => def.name),
-      ["agentSettings.preview", "agentSettings.home"]);
+      antigravity ? ["agentSettings.preview"] : ["agentSettings.preview", "agentSettings.home"]);
     assert.ok(!groups.includes("env.bulk"));
     const list = page.items.find(def => def.type === "list");
     const button = {
@@ -199,7 +201,7 @@ test("agent pages keep Paste with the environment list and give the preview and 
     assert.equal(modals.at(-1).title, "env.bulkTitle." + page.name);
     assert.equal(list.addItem.name, "env.add");
     const rows = page.items.flatMap(def => def.items ?? def);
-    for (const field of ["status", "command", "args", "preview", "home"]) {
+    for (const field of ["status", "command", "args", "preview", ...(antigravity ? [] : ["home"])]) {
       assert.equal(rows.filter(def => def.name === "agentSettings." + field).length, 1);
     }
   }

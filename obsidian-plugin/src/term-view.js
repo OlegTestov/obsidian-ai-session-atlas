@@ -8,11 +8,11 @@ import { themeFromCss, applyTheme, followTextContrast } from "./term-theme";
 import { AGENT_VIEW_TYPE, DEFAULT_FONT_SIZE } from "./constants";
 import { registry, keepHeldTabs, holdForReclaim } from "./held";
 import { selectWithModifier, isCopyKey, copySelection, pasteClipboard, menuItems, copyTarget, writeClipboard } from "./term-copy";
-import { pathLinkProvider, pathClicks, localTarget } from "./term-links";
+import { pathLinkProvider, pathClicks, localTarget, replyLinks, externalTarget } from "./term-links";
 import { resolvePath } from "./open-path";
 import { terminalAgent, supportsTerminal } from "./agents";
 import { canRestoreTerminal, getAgent, getAgentAdapter } from "./agent-registry";
-import { launchPlan, layoutState, preparePty, startPty, warnHeldPrompt } from "./term-launch";
+import { launchBinding, launchPlan, layoutState, preparePty, startPty, warnHeldPrompt } from "./term-launch";
 
 import * as path from "path";
 import { interactiveEnv, launchAgentSettings, resolverProblem } from "./agent-resolver";
@@ -165,12 +165,16 @@ class AgentTerminalView extends ItemView {
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
-    term.loadAddon(new WebLinksAddon((event, uri) => window.open(uri)));
+    term.loadAddon(new WebLinksAddon((event, uri) => this.openLink(event, uri)));
     term.open(this.box);
     // Paths Claude Code and Codex print as plain text: a click opens, ⌘-click shows in Finder.
-    const paths = { check: (raw, dir) => resolvePath(raw, dir), cwd: () => this.plugin.tabCwd(this) };
+    const paths = { check: resolvePath, cwd: () => this.plugin.tabCwd(this),
+      labels: () => this.linkLabels(), follow: (event, uri) => this.openLink(event, uri) };
     term.registerLinkProvider(pathLinkProvider(term, Object.assign({
-      hover: (full) => { this.hoveredPath = full; term.element.title = this.plugin.t("terminal.pathHint"); },
+      hover: (full, event, uri) => {
+        this.hoveredPath = full;
+        term.element.title = uri || full + "\n" + this.plugin.t("terminal.pathHint");
+      },
       leave: () => { this.hoveredPath = null; term.element.removeAttribute("title"); },
     }, paths)));
     this.stopPathClicks = pathClicks(term, Object.assign({ open: (full, event) => this.openPath(full, event),
@@ -267,16 +271,35 @@ class AgentTerminalView extends ItemView {
 
   /** Open a path on the screen. Holding ⌘ shows it in Finder. */
   openPath(full, event) {
-    this.plugin.openLocalPath(full, { reveal: !!(event && event.metaKey) })
+    this.plugin.openLocalPath(full, { origin: this.leaf, reveal: !!(event && event.metaKey) })
       .catch(() => new Notice(this.plugin.t("terminal.openFailed", { path: full })));
+  }
+
+  // Look up recent Markdown links on demand, only for this verified terminal.
+  // Cache only the destinations, never the text of the conversation.
+  async linkLabels() {
+    const binding = launchBinding(this);
+    if (binding?.status !== "verified") return null;
+    const id = binding.sessionId;
+    const cached = this.linkCache;
+    if (cached?.id !== id || Date.now() >= cached.expires) {
+      const query = new URLSearchParams({ kind: this.state.kind, session_id: id, turns: "12", view: "turns" });
+      const links = this.plugin.fetchAtlasJson("/api/active/feed?" + query, 2500)
+        .then(page => page?.session_id === id ? replyLinks(page.turns || []) : null);
+      this.linkCache = { id, expires: Date.now() + 10000, links };
+    }
+    const result = await this.linkCache.links;
+    const current = launchBinding(this);
+    return current?.status === "verified" && current.sessionId === id ? result : null;
   }
 
   /** A link the program marked: a file opens like a path on the screen, a web page in the browser. */
   openLink(event, uri) {
     this.linkEvent = event;                         // this click is taken: not opened again as a path
-    if (event && event.button) return;              // the left button only, as for paths
+    if (event && (event.button || event.altKey || event.shiftKey)) return;              // the left button only, as for paths
     const raw = localTarget(uri);
-    if (raw === null) { window.open(uri); return; }
+    if (raw === null && externalTarget(uri)) { window.open(uri); return; }
+    if (raw === null) return;
     const full = resolvePath(raw, this.state.cwd);
     if (full) this.openPath(full, event);
     else new Notice(this.plugin.t("terminal.openFailed", { path: raw }));

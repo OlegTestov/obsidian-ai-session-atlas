@@ -64,7 +64,7 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
     const commands = card.locator("#bar > button");
     await expect(commands).toHaveCount(5);
     await card.locator("#rw-button").click();
-    await expect(card.locator("#rw-menu .rw-name")).toHaveText(["Claude Code", "Codex", "OpenCode"]);
+    await expect(card.locator("#rw-menu .rw-name")).toHaveText(["Claude Code", "Codex", "OpenCode", "Antigravity"]);
     await card.locator("#rw-menu [data-agent=opencode]").click();
     await expect(page.locator("#m-body")).toHaveText(/ --session ses_[A-Za-z0-9]{26}$/);
     await page.keyboard.press("Escape");

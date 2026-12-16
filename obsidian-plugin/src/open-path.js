@@ -70,10 +70,41 @@ async function agentCwd(rootPid, exec = execFileText, kind, paths) {
 }
 
 class OpenPathMethods {
+  /** A closed active tab loses its parent before Obsidian selects the next
+   * sibling. An ordinary switch leaves the document attached and cancels the return. */
+  watchLinkedFiles() {
+    const ws = this.app.workspace;
+    this.registerEvent(ws.on("active-leaf-change", next => {
+      const link = this.linkedFile;
+      if (!link || next === link.doc) return;
+      this.linkedFile = null;
+      const { doc, origin, view, group } = link;
+      if (doc.parent || next === origin || next?.parent !== group) return;
+      // Let the original activation finish, including the sibling's own focus handlers.
+      queueMicrotask(() => {
+        if (ws.activeLeaf === next && !doc.parent && origin.parent === group && origin.view === view) {
+          ws.setActiveLeaf(origin, { focus: true });
+        }
+      });
+    }));
+    this.registerEvent(ws.on("file-open", file => {
+      const link = this.linkedFile;
+      if (link && ws.activeLeaf === link.doc && file && file !== link.file) this.linkedFile = null;
+    }));
+  }
+
   /** Opens a path; `reveal` shows it selected in Finder instead. */
-  async openLocalPath(full, { reveal = false } = {}, exec = execFileText, stat = fs.statSync) {
+  async openLocalPath(full, { reveal = false, origin } = {}, exec = execFileText, stat = fs.statSync) {
     const file = !reveal && vaultFile(this.app, full);
-    if (file) return this.openExplorerFile(file, true);
+    if (file) {
+      const group = origin?.parent;
+      const view = origin?.view;
+      const doc = await this.openExplorerFile(file, true);
+      if (group && doc?.parent === group && this.app.workspace.activeLeaf === doc && doc !== origin) {
+        this.linkedFile = { doc, file, origin, view, group };
+      }
+      return;
+    }
     if (reveal || launches(full, stat)) return exec(OPEN, ["-R", full]);
     try {
       await exec(OPEN, [full]);

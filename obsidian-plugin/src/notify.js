@@ -173,8 +173,16 @@ class NotifyMethods {
     const t = (key, vars) => this.t(key, vars);
     const hold = this.settings && this.settings.noticeHold;
     const notice = new Notice(noticeText(s, t) + (tab ? t("notify.click") : ""), noticeDuration(hold));
+    // Notice follows the active window, which can be a Settings popout. Move the
+    // native element intact so Obsidian still owns its click and expiry handlers.
+    const box = notice.containerEl;
+    const root = this.app.workspace.rootSplit;
+    const main = root?.doc ?? root?.win?.document ?? document;
+    if (box?.ownerDocument && box.ownerDocument !== main) {
+      const stack = main.querySelector(".notice-container") ?? main.body.createDiv({ cls: "notice-container" });
+      stack.appendChild(box);
+    }
     this.keepNotice(s.session_id, notice);
-    const box = notice && notice.containerEl;   // the whole notice, since Obsidian 1.8.7
     if (box && typeof box.createEl === "function") {
       box.addClass("session-atlas-notice");
       const close = box.createEl("button", { cls: "session-atlas-notice-close", text: "×" });

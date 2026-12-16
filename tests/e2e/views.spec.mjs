@@ -73,7 +73,9 @@ test("subscription limits fit in the header on every view", async ({ page, open,
   for (const view of ["search", "active", "stats"]) {
     await page.locator(`#view-${view}`).click();
     await expect(header).toBeVisible();
-    await expect(header).toHaveAttribute("title", full);
+    await expect(header).toHaveAttribute("title", lang === "ru"
+      ? /^Лимиты Claude\n.*78%.*\n.*3%.*\n.+\n\nЛимиты Codex\n.*42%.*\n.*100%.*\n.+$/
+      : /^Claude limits\n.*78%.*\n.*3%.*\n.+\n\nCodex limits\n.*42%.*\n.*100%.*\n.+$/);
     await expect(page.locator("#active-summary .limits")).toHaveCount(0);
     // Font metrics differ by platform: at 360 and 600 px a narrower step is fine (on macOS the 360 px step must still
     // show); the poll below checks that the widest step that fits is the one shown.
@@ -145,9 +147,11 @@ test("with wide tab labels the header hides the limits and keeps every control i
   await expectHeaderControlsInBounds(page);
 });
 
-test("the header tooltip follows a light limits refresh while hovered", async ({ page, open }) => {
+test("the header tooltip follows a light limits refresh while hovered", async ({ page, open, lang }) => {
   const usage = percent => ({ limits: { live: true, windows: [
     { key: "five_hour", label: "5 hours", used_percentage: percent },
+  ] }, codex_limits: { source: "live", live: true, windows: [
+    { key: "seven_day", label: "week", used_percentage: 51 },
   ] } });
   await page.clock.install();
   await page.route("**/api/active?*", route => route.fulfill({ json: { ...usage(27), sessions: [] } }));
@@ -158,8 +162,15 @@ test("the header tooltip follows a light limits refresh while hovered", async ({
   await header.locator(".shown").hover();
   await page.clock.runFor(1100);
   const tooltip = page.getByRole("tooltip");
-  await expect(tooltip).toContainText("27%");
+  const tip = percent => lang === "ru"
+    ? `Лимиты Claude\n5 часов · использовано ${percent}%\nСтрока состояния\n\nЛимиты Codex\nНеделя · использовано 51%\n/status`
+    : `Claude limits\n5 hours · ${percent}% used\nStatus line\n\nCodex limits\nWeek · 51% used\n/status`;
+  await expect(tooltip).toHaveCSS("white-space", "pre-line");
+  await expect(tooltip).toHaveJSProperty("textContent", tip(27));
+  await expect(tooltip.locator("strong")).toHaveText(lang === "ru"
+    ? ["Лимиты Claude", "Лимиты Codex"] : ["Claude limits", "Codex limits"]);
   await page.clock.fastForward(60000);
   await expect(header).toHaveAttribute("aria-label", /42%/);
-  await expect(tooltip).toContainText("42%");
+  await expect(header).toHaveAttribute("data-tip", tip(42));
+  await expect(tooltip).toHaveJSProperty("textContent", tip(42));
 });

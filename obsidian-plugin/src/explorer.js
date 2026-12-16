@@ -39,10 +39,11 @@ class ExplorerMethods {
     if (open) {
       ws.setActiveLeaf(open, { focus: true });
       ws.revealLeaf(open);
-      return;
+      return open;
     }
     const leaf = newTab ? ws.getLeaf("tab") : (ws.getMostRecentLeaf() || ws.getLeaf("tab"));
     await leaf.openFile(file);
+    return leaf;
   }
 }
 

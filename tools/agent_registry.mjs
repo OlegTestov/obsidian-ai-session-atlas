@@ -42,6 +42,7 @@ export function shellRegistry(rows) {
     table("RESERVED_SHORT", row => reserved(row).shortReserved ?? ""),
     table("SHORT_VALUES", row => reserved(row).shortValues ?? ""),
     table("KNOWN_SHORT", row => reserved(row).shortKnown ?? ""),
+    table("VALUE_OPTIONS", row => reserved(row).valueOptions?.join(" ") ?? ""),
     table("KEYED_OPTIONS", row => reserved(row).keyed?.flags.join(" ") ?? ""),
     table("PROTECTED_KEY", row => reserved(row).keyed?.protectedKey ?? ""),
     "",

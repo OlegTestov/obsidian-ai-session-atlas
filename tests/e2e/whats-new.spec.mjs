@@ -12,18 +12,18 @@ const source = esbuild.buildSync({
 
 const cards = {
   en: [
-    ["Open a tab in one click", "Resume opens the session directly in Obsidian."],
-    ["Switch agents", "Use Resume with… to continue in Claude Code, Codex or OpenCode. Switching agents leaves the original intact."],
-    ["Retry without another copy", "If the tab fails to open, retry to open the copy you already created."],
+    ["Antigravity sessions", "Search, start and resume Antigravity sessions in Obsidian."],
+    ["Transfer a conversation", "Follow the transfer progress. Antigravity opens with your messages and replies shown separately."],
+    ["Back to your terminal", "Close a linked note to return to the terminal where you opened it."],
   ],
   ru: [
-    ["Один клик до вкладки", "Кнопка «Продолжить» сразу открывает сессию в Obsidian."],
-    ["Смена агента", "В меню «Открыть с помощью…» выбери Claude Code, Codex или OpenCode. При смене агента исходная сессия останется без изменений."],
-    ["Повтор без лишних копий", "Если вкладка не открылась, попробуй ещё раз. Atlas откроет уже созданную копию."],
+    ["Сессии Antigravity", "Ищи, запускай и продолжай сессии Antigravity в Obsidian."],
+    ["Перенос переписки", "Atlas показывает ход переноса. В Antigravity твои сообщения отделены от ответов агента."],
+    ["Возврат в терминал", "Закрой заметку, чтобы вернуться в терминал, из которого ты её открыл."],
   ],
 };
 
-test("What's new shows the localized 2.26.0 highlights", async ({ page, lang }) => {
+test("What's new shows the localized 2.27.0 highlights", async ({ page, lang }) => {
   await page.evaluate(() => {
     // Supply the Obsidian APIs that the real modal uses to render into the browser DOM.
     const element = HTMLElement.prototype;
@@ -60,11 +60,11 @@ test("What's new shows the localized 2.26.0 highlights", async ({ page, lang }) 
   }, lang);
 
   const modal = page.locator(".sa-updates");
-  await expect(modal.locator(".sa-updates-version")).toHaveText("AI Session Atlas · 2.26.0");
+  await expect(modal.locator(".sa-updates-version")).toHaveText("AI Session Atlas · 2.27.0");
   await expect(modal.locator(".sa-update-card h3")).toHaveText(cards[lang].map(([title]) => title));
   await expect(modal.locator(".sa-update-card p")).toHaveText(cards[lang].map(([, description]) => description));
-  for (const icon of ["mouse-pointer-click", "arrow-right-left", "refresh-cw"]) {
+  for (const icon of ["orbit", "arrow-right-left", "corner-down-left"]) {
     await expect(modal.locator(`.sa-update-icon[data-icon='${icon}']`)).toHaveCount(1);
   }
-  await expect(modal.getByRole("link")).toHaveAttribute("href", /\/releases\/tag\/2\.26\.0$/);
+  await expect(modal.getByRole("link")).toHaveAttribute("href", /\/releases\/tag\/2\.27\.0$/);
 });

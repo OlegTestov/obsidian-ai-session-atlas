@@ -411,9 +411,9 @@ def test_active_route_filters_by_agent(atlas_env, write_session, write_rollout, 
     assert [s["session_id"] for s in only["sessions"]] == [TID] and only["count"] == 1
     assert [s["agent"] for s in get("?agent=claude")["sessions"]] == ["claude"]
     with pytest.raises(urllib.error.HTTPError) as exc:
-        get("?agent=gemini")
+        get("?agent=unknown-cli")
     assert exc.value.code == 400
-    assert "gemini" in json.loads(exc.value.read())["error"]
+    assert "unknown-cli" in json.loads(exc.value.read())["error"]
 
 
 def test_a_run_with_empty_limit_windows_does_not_hide_older_limits(write_rollout):

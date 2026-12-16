@@ -635,20 +635,20 @@ describe("English: the same functions after switching the language", () => {
 // Agent filter: both agents by default, at least one stays ticked, the request names only a narrowed pick.
 describe("agent filter", () => {
   test("default pick is all registered agents", () => {
-    assert.equal(json(L.agentSelection(undefined)), '["claude","codex","opencode"]');
-    assert.equal(json(L.agentSelection([])), '["claude","codex","opencode"]');
+    assert.equal(json(L.agentSelection(undefined)), '["claude","codex","opencode","antigravity"]');
+    assert.equal(json(L.agentSelection([])), '["claude","codex","opencode","antigravity"]');
   });
   test("stored pick: unknown values are dropped, order is fixed", () => {
-    assert.equal(json(L.agentSelection(["codex", "gemini", "codex"])), '["codex"]');
+    assert.equal(json(L.agentSelection(["codex", "unknown-cli", "codex"])), '["codex"]');
     assert.equal(json(L.agentSelection(["codex", "claude"])), '["claude","codex"]');
   });
   test("stored pick of only unknown values or garbage falls back to all", () => {
-    assert.equal(json(L.agentSelection(["gemini"])), '["claude","codex","opencode"]');
-    assert.equal(json(L.agentSelection("codex")), '["claude","codex","opencode"]');
+    assert.equal(json(L.agentSelection(["unknown-cli"])), '["claude","codex","opencode","antigravity"]');
+    assert.equal(json(L.agentSelection("codex")), '["claude","codex","opencode","antigravity"]');
   });
   test("request parameter: omitted for all, named for a subset", () => {
     assert.equal(L.agentParam(["claude", "codex"]), "claude,codex");
-    assert.equal(L.agentParam(["claude", "codex", "opencode"]), "");
+    assert.equal(L.agentParam(["claude", "codex", "opencode", "antigravity"]), "");
     assert.equal(L.agentParam(["codex"]), "codex");
     assert.equal(L.agentParam(["claude"]), "claude");
   });
@@ -658,7 +658,7 @@ describe("agent filter", () => {
     assert.equal(json(L.toggleAgent(["codex"], "claude", true)), '["claude","codex"]');
   });
   const sessions = [{ session_id: "a", agent: "claude" }, { session_id: "b", agent: "codex" },
-                    { session_id: "c" }, { session_id: "d", agent: "gemini" }];
+                    { session_id: "c" }, { session_id: "d", agent: "unknown-cli" }];
   const kept = (pick) => sessions.filter((s) => L.agentPasses(s, pick)).map((s) => s.session_id).join("");
   test("Active: a row without agent is excluded", () => {
     assert.equal(L.agentOf({}), undefined);
@@ -670,7 +670,7 @@ describe("agent filter", () => {
   // The page side: the pick per view comes from localStorage through the same migration.
   const upTo = (name) => pageOrder().slice(0, pageOrder().indexOf(name) + 1);
   test("page: a stored pick is migrated per view", () => {
-    const saved = JSON.stringify({ search: ["codex", "gemini"], active: [], stats: "junk" });
+    const saved = JSON.stringify({ search: ["codex", "unknown-cli"], active: [], stats: "junk" });
     const p = loadPage(upTo("agent-filter.js"), { storage: { "atlas.agents": saved } });
     assert.equal(p.agentQuery("search"), "codex");
     assert.ok(p.agentFiltered("search") && !p.agentFiltered("active") && !p.agentFiltered("stats"));
@@ -698,8 +698,9 @@ describe("agent filter", () => {
     assert.ok(p.agentName("claude") === "Claude Code" && p.agentName("codex") === "Codex");
     assert.equal(p.agentShort({ agent: "codex" }), "Codex");
     assert.equal(p.agentShort({}), "Неизвестный агент");
-    assert.equal(p.agentName("gemini"), "Неизвестный агент");
-    assert.throws(() => p.AtlasLogic.getAgent("gemini"), /Unknown agent: gemini/);
+    assert.equal(p.agentName("antigravity"), "Antigravity");
+    assert.equal(p.agentName("unknown-cli"), "Неизвестный агент");
+    assert.throws(() => p.AtlasLogic.getAgent("unknown-cli"), /Unknown agent: unknown-cli/);
     assert.equal(p.I18N.i18n("agent.filter"), "Агент");
   });
 });
@@ -760,7 +761,7 @@ describe("+ Session: agent choice", () => {
   test("the remembered agent while it is offered, otherwise Claude Code", () => {
     assert.equal(L.newSessionAgent(["claude", "codex"], "codex"), "codex");
     assert.equal(L.newSessionAgent(["claude"], "codex"), "claude");
-    assert.equal(L.newSessionAgent(["claude", "codex"], "gemini"), "claude");
+    assert.equal(L.newSessionAgent(["claude", "codex"], "unknown-cli"), "claude");
     assert.equal(L.newSessionAgent(["claude", "codex"], ""), "claude");
   });
   test("catalog launches honor explicit host switches including an empty selection", () => {

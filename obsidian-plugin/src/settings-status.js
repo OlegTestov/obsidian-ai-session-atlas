@@ -35,15 +35,26 @@ async function rescanCatalog(plugin, kind) {
   new Notice(plugin.t(res.status === 200 ? "setup.reindexDone" : "setup.reindexFailed"));
 }
 
-async function indexStatus(plugin) {
-  const result = await plugin.atlasRequest("GET", "/api/index-status");
+async function catalogHealth(plugin) {
+  // A previous build can still answer /health when startup replaces it mid-probe.
+  const starting = plugin.startingServer;
+  await starting?.catch(() => {});
+  const health = await plugin.healthInfo().catch(() => null);
+  if (plugin.startingServer && plugin.startingServer !== starting) return catalogHealth(plugin);
+  return health;
+}
+
+async function indexStatus(plugin, timeout) {
+  const result = await plugin.atlasRequest("GET", "/api/index-status", null, timeout);
   return result.status === 200 ? result.data : null;
 }
+
+const hasCount = info => Number.isSafeInteger(info?.sessions) && info.sessions >= 0;
 
 function catalogDetail(tab, info) {
   const { plugin } = tab;
   if (info?.indexing) return plugin.t("setup.indexing");
-  if (!Number.isInteger(info?.sessions)) return plugin.t("setup.indexUnknown");
+  if (!hasCount(info)) return plugin.t("setup.indexUnknown");
   if (info.sessions !== 0) return plugin.t("setup.indexed");
   const agent = agentKinds.find(kind => tab.agentStates.get(kind)?.result?.path && plugin.agentEnabled(kind));
   const command = agent && (plugin.agentCommandNames?.[agent] ?? plugin.t("agent.newSession", { agent: getAgent(agent).label }));
@@ -59,8 +70,8 @@ function renderStatus(tab, container, inspect, readIndex, disconnect, availabili
   const t = (key, vars) => plugin.t(key, vars);
   const view = container.ownerDocument.defaultView;
   const box = container.createDiv({ cls: "session-atlas-status" });
-  const catalog = new Setting(box).setName(t("setup.index")).setDesc(t("setup.checking"));
-  const count = catalog.controlEl.createSpan({ cls: "session-atlas-count" });
+  const catalog = new Setting(box).setName(t("setup.index") + " ").setDesc(t("setup.checking"));
+  const count = catalog.nameEl.createSpan({ cls: "session-atlas-count" });
   let open, rescan;
   catalog.addButton(button => {
     open = button.setButtonText(t("setup.open")).setDisabled(true).onClick(async () => {
@@ -78,26 +89,36 @@ function renderStatus(tab, container, inspect, readIndex, disconnect, availabili
   let timer;
   let index;
   let renderId = 0;
+  let misses = 0;
+  const retrying = () => misses > 0 && misses < 3;
   const updateIndex = info => {
     index = info;
-    catalog.setDesc(catalogDetail(tab, info));
-    count.setText(Number.isInteger(info?.sessions) ? String(info.sessions) : "");
-    rescan.setDisabled(!info || !!info.indexing || !!plugin.restartingCatalog);
+    const known = hasCount(info);
+    misses = known || info?.indexing ? 0 : misses + 1;
+    catalog.setDesc(retrying() ? t("setup.checking") : catalogDetail(tab, info));
+    if (!retrying()) count.setText(known ? info.sessions.toLocaleString(plugin.lang()) : "");
+    rescan.setDisabled(!known || !!info.indexing || !!plugin.restartingCatalog);
     availability(connected, !!info?.indexing, info);
   };
   const pollIndex = id => {
+    const delay = misses ? (retrying() ? 2500 : 15000) : (index?.indexing ? 1500 : 30000);
     timer = view.setTimeout(async () => {
       if (id !== renderId || !box.isConnected) return;
       const info = await readIndex();
       if (id !== renderId || !box.isConnected) return;
-      if (info) {
-        updateIndex(info);
-        pollIndex(id);
-      } else {
+      if (!info) {
         rescan.setDisabled(true);
-        await refresh().catch(reportEnvironmentError);
+        const current = await catalogHealth(plugin);
+        if (id !== renderId || !box.isConnected) return;
+        if (current?.app !== "session-atlas") {
+          offline(id);
+          return;
+        }
+        connected = current;
       }
-    }, index?.indexing ? 1500 : 30000);
+      updateIndex(info);
+      pollIndex(id);
+    }, delay);
   };
   let problem, log;
   const showProblem = () => {
@@ -118,14 +139,23 @@ function renderStatus(tab, container, inspect, readIndex, disconnect, availabili
   const pollHealth = id => {
     timer = view.setTimeout(async () => {
       if (id !== renderId || !box.isConnected) return;
-      const health = await plugin.healthInfo().catch(() => null);
+      const health = await catalogHealth(plugin);
       if (id !== renderId || !box.isConnected) return;
       if (health?.app === "session-atlas") await refresh(health).catch(reportEnvironmentError);
       else { showProblem(); pollHealth(id); }
     }, 2500);
   };
+  function offline(id) {
+    misses = 0;
+    open.setDisabled(true);
+    rescan.setDisabled(true);
+    showProblem();
+    availability(null, false);
+    pollHealth(id);
+  }
   registerRestart(() => {
     ++renderId;
+    count.setText("");
     view.clearTimeout(timer);
     open.setDisabled(true);
     rescan.setDisabled(true);
@@ -145,8 +175,8 @@ function renderStatus(tab, container, inspect, readIndex, disconnect, availabili
     await plugin.restartingCatalog;
     if (id !== renderId || !box.isConnected) return;
     const { macos, python, clt, up, current } = await inspect(health);
-    connected = current;
     if (id !== renderId || !box.isConnected) return;
+    connected = current;
     open.setDisabled(!up);
     const info = up ? await readIndex() : null;
     if (id !== renderId || !box.isConnected) return;
@@ -156,15 +186,10 @@ function renderStatus(tab, container, inspect, readIndex, disconnect, availabili
       const result = tab.agentStates.get(kind)?.result;
       return result && !result.path && !result.error;
     })) row(t("agentSettings.noAgents", { agents: agentKinds.map(kind => getAgent(kind).label).join(", ") }));
-    index = info;
-    if (up) pollIndex(id);
-    if (!up) {
-      pollHealth(id);
-      showProblem();
-    } else {
+    if (up) {
       updateIndex(info);
-    }
-    if (!up) { rescan.setDisabled(true); availability(null, false); }
+      pollIndex(id);
+    } else offline(id);
     if (macos && Number(macos.split(".")[0]) < MIN_MACOS) {
       row(t("setup.macos"), t("setup.macosOld", { version: macos, min: MIN_MACOS }));
     }
@@ -186,7 +211,7 @@ function statusDefinitions(tab) {
   let pending;
   const inspect = health => {
     pending ||= Promise.all([
-      plugin.macosVersion(), plugin.findPython(), plugin.commandLineToolsInstalled(), health ?? plugin.healthInfo(),
+      plugin.macosVersion(), plugin.findPython(), plugin.commandLineToolsInstalled(), health ?? catalogHealth(plugin),
     ]).then(([macos, python, clt, current]) => ({
       macos, python, clt, current, up: current?.app === "session-atlas",
     })).finally(() => { pending = null; });
@@ -195,7 +220,8 @@ function statusDefinitions(tab) {
   const indexListeners = new Set();
   let pendingIndex;
   const readIndex = () => {
-    pendingIndex ||= indexStatus(plugin).then(info => {
+    // Unlike /health this read can wait for SQLite's 30 s writer lock during startup.
+    pendingIndex ||= indexStatus(plugin, 35000).catch(() => null).then(info => {
       for (const update of indexListeners) update(info);
       return info;
     }).finally(() => { pendingIndex = null; });

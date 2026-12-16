@@ -10,7 +10,9 @@ import hashlib
 import json
 import os
 import shlex
+import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -253,7 +255,7 @@ def test_same_agent_is_the_ordinary_resume_and_writes_nothing(corpus):
 def test_bad_requests_write_nothing(corpus):
     conn = corpus["conn"]
     with pytest.raises(ConvertError):
-        convert.resume_with(conn, X.CLAUDE_ID, "gemini")
+        convert.resume_with(conn, X.CLAUDE_ID, "unknown-cli")
     with pytest.raises(ConvertError):
         convert.resume_with(conn, "00000000-0000-4000-8000-000000000000", "codex")
     os.remove(corpus["paths"]["codex"])
@@ -435,3 +437,124 @@ def test_conversions_reserve_titles_before_indexing(corpus):
     assert [first["title"], second["title"]] == ["Pending (2)", "Pending (3)"]
     assert conn.execute("SELECT COUNT(*) FROM sessions WHERE session_id IN (?,?)",
                         (first["session_id"], second["session_id"])).fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("sid,source", [(X.CLAUDE_ID, "claude"), (X.CODEX_ID, "codex")])
+def test_antigravity_transfer_resumes_native_history(corpus, sid, source):
+    from tests.test_antigravity import conversation
+
+    root = Path(os.environ["ATLAS_ANTIGRAVITY_HOME"])
+    work = Path(corpus["cwd"])
+    conversation(root, work)
+    summary = root / "conversation_summaries.db"
+    before = _digest(summary), _digest(corpus["paths"][source])
+    conn = corpus["conn"]
+    plan = convert.plan(conn, sid, "antigravity")
+    assert plan["folder"] == str(root / "conversations") and plan["messages"] > 1
+    with messages.use_lang("ru" if source == "codex" else "en"):
+        result = convert.resume_with(conn, sid, "antigravity")
+    new = result["session_id"]
+    assert result["converted"] and new != sid
+    launch = result["launch"]
+    assert launch["mode"] == "resume" and launch["sessionId"] == new and launch["cwd"] == str(work)
+    assert "draft" not in launch and "prompt" not in launch
+    assert shlex.split(result["command"])[-3:] == ["agy", "--conversation", new]
+    assert before == (_digest(summary), _digest(corpus["paths"][source]))
+    native = root / "conversations" / (new + ".db")
+    log = Path(result["path"])
+    assert log == root / "brain" / new / ".system_generated/logs/transcript.jsonl"
+    assert all(f.stat().st_mode & 0o777 == 0o600 for f in (native, log))
+    records = _records(log)
+    with sqlite3.connect(native.as_uri() + "?mode=ro", uri=True) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert db.execute("SELECT cascade_id FROM trajectory_meta").fetchone()[0] == new
+        assert work.as_uri().encode() in db.execute("SELECT data FROM trajectory_metadata_blob").fetchone()[0]
+        steps = db.execute("SELECT idx,step_type,status,step_payload FROM steps ORDER BY idx").fetchall()
+    assert len(steps) == len(records) == result["messages"]
+    for i, (idx, kind, status, payload) in enumerate(steps):
+        assert (idx, status) == (i, 3)
+        assert records[i]["content"].encode() in payload
+        assert records[i]["type"] == {14: "USER_INPUT", 15: "PLANNER_RESPONSE"}[kind]
+    assert len(steps) == plan["messages"]
+    # Separate the import note and tool output from the actual question and answer.
+    labels = (("Контекст", "Вы", "Инструменты", "Ассистент") if source == "codex"
+              else ("Context", "You", "Tools", "Assistant"))
+    for marker, role, kind in zip((X.SUMMARY, X.PROMPT, X.OUTPUT, X.REPLY), labels, (14, 14, 15, 15)):
+        [(i, step_type, _, payload)] = [s for s in steps if marker.encode() in s[-1]]
+        assert step_type == kind
+        assert f"━━ {role} ━━".encode() in payload
+        assert "━━" not in records[i]["content"]  # no decoration on re-export
+    assert all(X.REPLY not in r["content"] for r in records if X.OUTPUT in r["content"])
+    assert sid.encode() in steps[0][3]
+    for secret in (X.BEFORE, *X.SECRETS):
+        assert secret.encode() not in native.read_bytes() + log.read_bytes()
+
+    # agy registers the conversation in its own summary index when opened.
+    with sqlite3.connect(summary) as db:
+        db.execute("INSERT INTO conversation_summaries VALUES (?,?,?,?)", (new, "", json.dumps([work.as_uri()]), ""))
+    index.index_all(conn)
+    card = search.load_session(conn, new)
+    assert card["continued_from"] == sid and card["human_turns"] == 0
+    assert card["title"] == result["title"] and card["started_at"] == card["converted_from"]["at"]
+    assert convert.resume_with(conn, new, "antigravity")["launch"] == launch
+    with log.open("a") as out:
+        print(json.dumps({"type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "Only fresh turn",
+                          "created_at": "2099-01-01T00:00:00Z"}), file=out)
+    index.index_all(conn)
+    assert search.load_session(conn, new)["human_turns"] == 1
+
+
+@pytest.mark.parametrize("blocked", ["brain", "conversations", "publish"])
+def test_antigravity_transfer_failure_is_clean(corpus, tmp_path, monkeypatch, blocked):
+    root = Path(os.environ["ATLAS_ANTIGRAVITY_HOME"])
+    root.mkdir(exist_ok=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    if blocked == "publish":
+        def fail(*args):
+            raise FileExistsError
+        monkeypatch.setattr(os, "link", fail)
+    else:
+        (root / blocked).symlink_to(outside, target_is_directory=True)
+    with pytest.raises(OSError):
+        convert.resume_with(corpus["conn"], X.CODEX_ID, "antigravity")
+    assert not list(outside.iterdir())
+    assert not any(f.is_file() for f in root.rglob("*"))
+    assert not corpus["conn"].execute("SELECT 1 FROM conversions").fetchone()
+
+
+def test_antigravity_native_step_fields_and_exclusive_publication(tmp_path):
+    from atlas.antigravity_write import destination
+
+    # Wire fields consumed by agy 1.5.30 on --conversation and ACP session/load.
+    at = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    draft = destination(tmp_path, str(tmp_path)).prepare([("user", "a\x1b", None), ("assistant", "b", None)], at)
+    draft.publish(None)
+    native = tmp_path / "conversations" / (draft.session_id + ".db")
+    with sqlite3.connect(native.as_uri() + "?mode=ro", uri=True) as db:
+        user, reply = [r[0] for r in db.execute("SELECT step_payload FROM steps ORDER BY idx")]
+    question, answer = "━━ You ━━\n\na".encode(), "━━ Assistant ━━\n\nb".encode()
+    assert user.endswith(bytes.fromhex("9a 01 2e 12 14") + question + bytes.fromhex("1a 16 0a 14") + question)
+    assert reply.endswith(bytes.fromhex("a2 01 1c 0a 1a") + answer)
+    before = _digest(native), _digest(draft.path)
+    with pytest.raises(FileExistsError):
+        draft.publish(None)
+    assert before == (_digest(native), _digest(draft.path))
+
+
+def test_antigravity_long_merged_turn_keeps_its_tail_and_role(tmp_path):
+    from atlas.antigravity_log import conversation
+    from atlas.antigravity_write import destination
+    from atlas.convert_read import TEXT_LIMIT
+
+    text = ("Я" * 1000 + "\n") * 110 + "last line"
+    draft = destination(tmp_path, str(tmp_path)).prepare(
+        [("user", text, None), ("assistant", text, None)], datetime.now(timezone.utc))
+    draft.publish(None)
+    records = _records(draft.path)
+    assert max(len(row["content"]) for row in records) <= TEXT_LIMIT
+    for kind in ("USER_INPUT", "PLANNER_RESPONSE"):
+        assert "".join(row["content"] for row in records if row["type"] == kind) == text
+    items = conversation(draft.path, draft.session_id).items
+    for role in ("user", "assistant"):
+        assert [item["text"] for item in items if item["role"] == role][-1].endswith("last line")

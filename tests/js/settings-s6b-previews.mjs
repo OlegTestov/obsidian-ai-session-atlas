@@ -29,6 +29,8 @@ for (const locale of ["en","ru"]) {
         assert.equal(pages().find(item => item.id === "agent-codex").desc, "Resolver reported a problem");
         assert.equal(page.displayValue(),plugin.t("agentSettings.hiddenVersion",{version:"2.3.2"}));
         assert.equal(page.status(),null);
+      } else if (page.name === "Antigravity") {
+        assert.equal(page.displayValue(),plugin.t("agentSettings.onVersion",{version:"2.3.2"}));
       } else {
         assert.equal(page.displayValue(),plugin.t("agentSettings.notFound"));
         assert.equal(page.status(),"warning");
@@ -72,7 +74,7 @@ test("all shipped previews use the launcher and keep values out of the result", 
   plugin.settings.agentSettings={claude:{env:[{name:"TOKEN",value:"value-must-never-appear"}]}};
   const command=async kind=>previewAgentLaunch(plugin,kind,"--model 'fixture model'",
     {launch:{command:bin, execInterpreter:kind==="opencode" ? "/fixture/node" : undefined}},root);
-  for (const kind of ["claude","codex","opencode"]) {
+  for (const kind of ["claude","codex","opencode","antigravity"]) {
     const result=await command(kind);
     assert.equal(result.error,undefined);
     assert.ok(result.parts.length>=4);

@@ -139,25 +139,27 @@ function cardActionMenu(items) {
 // the work must not look like a choice among four equal options.
 function actionBar(s) {
   const bar = el("div", null); bar.id = "bar";
-  if (AtlasLogic.capabilities(s).serviceResume) return openCodeActionBar(bar, s);
-  const resume = el("button", "primary", i18n("card.resume"));
-  resume.addEventListener("click", () => showResume(s));
-  const [withBtn, withMenu] = resumeWithButton(s, resume);
-  const fresh = el("button", null, i18n("card.newFromThis"));
-  fresh.addEventListener("click", () => startArtifact(s.session_id, "handoff", true));
+  const caps = AtlasLogic.capabilities(s);
+  if (caps.serviceResume) return openCodeActionBar(bar, s);
+  const agent = AtlasLogic.findAgent(s.agent);
+  if (agent?.launch?.modes.includes("resume")) {
+    const resume = el("button", "primary", i18n("card.resume"));
+    resume.addEventListener("click", () => showResume(s));
+    bar.appendChild(resume);
+    if (caps.convertFrom) bar.append(...resumeWithButton(s, resume));
+  }
   const items = [];
   const item = (label, run, cls) => items.push({ label, run, cls });
-  const llm = facets.llm_enabled === true;
-  if (llm) {
+  if (agent?.ai_backend && caps.handoff && facets.llm_enabled === true) {
+    const fresh = el("button", null, i18n("card.newFromThis"));
+    fresh.addEventListener("click", () => startArtifact(s.session_id, "handoff", true));
+    bar.appendChild(fresh);
     item(i18n("card.handoffOnly"), () => startArtifact(s.session_id, "handoff", false));
     item(i18n("card.detailedSummary"), () => startArtifact(s.session_id, "catalog_summary", false));
   }
-  // An agent that can fork a session exactly gets the item (Claude Code --fork-session, codex fork).
-  if (s.actions && s.actions.fork_command) item(i18n("card.exactFork"), () => showResume(s, true));
-  item(i18n("delete.menu"), () => deleteSession(s), "danger");
-  const [more, menu] = cardActionMenu(items);
-
-  bar.append(...(llm ? [resume, withBtn, fresh, more, menu, withMenu] : [resume, withBtn, more, menu, withMenu]));
+  if (caps.fork && s.actions?.fork_command) item(i18n("card.exactFork"), () => showResume(s, true));
+  if (caps.delete) item(i18n("delete.menu"), () => deleteSession(s), "danger");
+  if (items.length) bar.append(...cardActionMenu(items));
   return bar;
 }
 
@@ -176,9 +178,8 @@ async function openCard(id) {
 
   const frag = document.createDocumentFragment();
   const h3 = el("h3", null, s.title || id);
-  const openCode = AtlasLogic.capabilities(s).serviceResume;
-  h3.title = i18n("card.dblclickRename");
-  h3.addEventListener("dblclick", () => renameSession(s));
+  const caps = AtlasLogic.capabilities(s);
+  const openCode = caps.serviceResume;
   frag.appendChild(h3);
   const sub = el("p", "sub");
   const badge = agentBadge(s);
@@ -189,16 +190,22 @@ async function openCard(id) {
   sub.append(badge, document.createTextNode(
     " " + i18n("card.subUpdated", { kind: i18nValue("sessionKind", s.session_kind), when: ago(s.last_activity_at) })
     + (s.title_source === "manual" ? i18n("card.manualName") : "") + "  "));
-  const ren = el("button", "ghost", i18n("card.rename"));
-  ren.addEventListener("click", () => renameSession(s));
-  sub.appendChild(ren);
+  if (caps.rename) {
+    h3.title = i18n("card.dblclickRename");
+    h3.addEventListener("dblclick", () => renameSession(s));
+    const ren = el("button", "ghost", i18n("card.rename"));
+    ren.addEventListener("click", () => renameSession(s));
+    sub.appendChild(ren);
+  }
   if (openCode && s.actions?.archived) sub.append(" · ", i18n("opencode.archived"));
   frag.appendChild(sub);
   const lineage = lineageBlock(s);
   if (lineage) frag.appendChild(lineage);
 
   frag.appendChild(stateBlock(s.state));
-  if (!openCode) frag.appendChild(summaryBlock(s.summary, s.card_line, s.topic_confidence));
+  if (AtlasLogic.findAgent(s.agent)?.ai_backend) {
+    frag.appendChild(summaryBlock(s.summary, s.card_line, s.topic_confidence));
+  }
 
   if (s.files && s.files.length) {
     // Collapsed, like prompts and metadata: a long list does not push the rest down.

@@ -276,8 +276,8 @@ describe("Codex limits and cost texts", () => {
       assert.equal(p.I18N.i18n("active.limitsAgent", { agent: "Codex", limits: "5h 98%" }), "Codex 5h 98%");
       assert.match(p.I18N.i18n("active.costCodex", { cost: "1.20" }), /Codex.*\$1\.20/);
       assert.match(p.I18N.i18n("active.costCodexNone"), /Codex/);
-      assert.match(p.I18N.i18n("active.limitsNativeLive", { agent: "Codex", limits: "z", time: "16:07" }), /Codex.*z.*\/status.*16:07/);
-      assert.match(p.I18N.i18n("active.limitsNativeRun", { agent: "Codex", limits: "z", time: "13:06" }), /Codex.*z.*13:06/);
+      assert.equal(p.I18N.i18n("active.limitsHeading", { agent: "Codex" }), lang === "ru" ? "Лимиты Codex" : "Codex limits");
+      assert.equal(p.I18N.i18n("active.limitsNativeRun"), lang === "ru" ? "Последний запуск" : "Last run");
       assert.match(p.I18N.i18n("active.limitReached", { label: "5h", until: " x" }), /^5h 100%, \S+.* x$/);
     }
   });

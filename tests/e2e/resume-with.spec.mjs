@@ -14,13 +14,15 @@ const L = {
   en: { button: "Resume with…", own: "this session's agent — a normal resume", other: "a new session from this conversation",
         off: "Codex is turned off in the plugin settings (Settings → Agents)", title: a => `Resume in ${a}`,
         badge: a => `↪ from ${a}`, from: a => `Continued from the ${a} session`, to: "Continued in:",
+        preparing: "Preparing Codex history… This may take a minute.", opening: "Opening OpenCode…",
         resume: "Resume session", note: "[Continued conversation]" },
   ru: { button: "Открыть с помощью…", own: "агент этой сессии — обычное продолжение", other: "новая сессия из этого разговора",
         off: "Codex выключен в настройках плагина (Настройки → Агенты)", title: a => `Продолжить в ${a}`,
         badge: a => `↪ из ${a}`, from: a => `Продолжение сессии ${a}`, to: "Продолжена в:",
+        preparing: "Готовлю историю для Codex… Это может занять минуту.", opening: "Открываю OpenCode…",
         resume: "Продолжить сессию", note: "[Continued conversation]" },
 };
-const ALL = { claude: true, codex: true, opencode: true };
+const ALL = { claude: true, codex: true, opencode: true, antigravity: true };
 
 /** shlex.quote, as atlas/actions.py builds the command. */
 function quote(s) {
@@ -37,8 +39,11 @@ window.addEventListener("message", e => {
   const d = e.data;
   if (!d || d.source !== "session-atlas") return;
   window.sent.push(d);
-  if (d.launchRequest) e.source.postMessage({ source: "session-atlas-host", type: "launch-result",
-    request: d.launchRequest, ok: !window.refuseLaunch }, "*");
+  if (d.launchRequest) {
+    window.replyLaunch = () => e.source.postMessage({ source: "session-atlas-host", type: "launch-result",
+      request: d.launchRequest, ok: !window.refuseLaunch }, "*");
+    if (!window.holdLaunch) window.replyLaunch();
+  }
   if (d.type === "list-tabs") e.source.postMessage({ source: "session-atlas-host", type: "tabs", tabs: [],
                                                       health: { ok: true }, agents: ${JSON.stringify(agents)} }, "*");
 });
@@ -116,7 +121,8 @@ test("a Claude Code session continues in Codex as a new Codex thread", async ({ 
   const frame = await openCard(page, lang, ids.claudeMain);
   await frame.locator("#rw-button").click();
   const items = frame.locator("#rw-menu .rw-item");
-  await expect(items).toHaveCount(3);
+  await expect(items).toHaveCount(4);
+  await expect(items.nth(3)).toContainText("Antigravity" + L[lang].other);
   await expect(items.nth(2)).toContainText("OpenCode" + L[lang].other);
   await expect(items.nth(0)).toContainText("Claude Code" + L[lang].own);
   await expect(items.nth(1)).toContainText("Codex" + L[lang].other);
@@ -215,15 +221,24 @@ test("retry after a failed tab launch reuses the imported OpenCode session", asy
     writes.push([new URL(route.request().url()).pathname, route.request().postDataJSON()]);
     return route.fulfill({ json: { session_id: sessionId, cwd, launch, command: "opencode --session " + sessionId } });
   });
-  await page.evaluate(() => { window.refuseLaunch = true; });
+  await page.evaluate(() => { window.refuseLaunch = true; window.holdLaunch = true; });
   await frame.locator("#rw-button").click();
   await frame.locator('#rw-menu [data-agent="opencode"]').click();
+  await expect.poll(async () => (await sentOf(page, "resume")).length).toBe(1);
+  const opening = frame.locator("#rw-status[role=status].rw-progress");
+  await expect(opening).toHaveText(L[lang].opening);
+  await page.evaluate(() => window.replyLaunch());
   await expect(frame.locator("#modal")).toBeVisible();
-  expect(await sentOf(page, "resume")).toHaveLength(1);
+  await expect(opening).toHaveCount(0);
   await page.evaluate(() => { window.refuseLaunch = false; });
   await frame.locator("#m-ok").click();
   await expect.poll(async () => (await sentOf(page, "resume")).length).toBe(2);
   await expect(frame.locator("#modal")).toBeHidden();
+  await expect(opening).toHaveText(L[lang].opening);
+  await expect(frame.locator("#rw-button")).toBeDisabled();
+  await page.evaluate(() => window.replyLaunch());
+  await expect(frame.locator("#rw-status")).toBeHidden();
+  await expect(frame.locator("#rw-button")).toBeEnabled();
   for (const msg of await sentOf(page, "resume")) {
     expect(msg).toMatchObject({ session_id: sessionId, launch, waitForReady: true });
   }
@@ -232,16 +247,16 @@ test("retry after a failed tab launch reuses the imported OpenCode session", asy
   }]]);
 });
 
-test("all three destinations fit a narrow pane in each catalog language", async ({ page, lang }) => {
+test("all four destinations fit a narrow pane in each catalog language", async ({ page, lang }) => {
   await page.setViewportSize({ width: 420, height: 480 });
   for (const locale of [lang, ...(lang === "en" ? ["es", "de", "fr"] : ["ja", "pt-BR", "zh-CN"])]) {
     const frame = await openCard(page, locale, ids.claudeMain);
     await frame.locator("#rw-button").click();
     const menu = frame.locator("#rw-menu");
-    await expect(menu.locator(".rw-name")).toHaveText(["Claude Code", "Codex", "OpenCode"]);
+    await expect(menu.locator(".rw-name")).toHaveText(["Claude Code", "Codex", "OpenCode", "Antigravity"]);
     await expect(menu).toBeInViewport({ ratio: 0.99 });
     expect(await menu.evaluate(el => el.scrollWidth <= el.clientWidth + 1), locale).toBe(true);
-    await expect(menu.locator('[data-agent="opencode"]')).toBeInViewport({ ratio: 0.99 });
+    await expect(menu.locator('[data-agent="antigravity"]')).toBeInViewport({ ratio: 0.99 });
   }
 });
 
@@ -258,10 +273,12 @@ test("the menu works from the keyboard", async ({ page, lang }) => {
   await expect(item("codex")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(item("opencode")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("antigravity")).toBeFocused();
   await page.keyboard.press("ArrowDown");                                 // wraps around
   await expect(item("claude")).toBeFocused();
   await page.keyboard.press("End");
-  await expect(item("opencode")).toBeFocused();
+  await expect(item("antigravity")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(frame.locator("#rw-menu")).toBeHidden();
   await expect(btn).toBeFocused();
@@ -279,6 +296,24 @@ test("the menu works from the keyboard", async ({ page, lang }) => {
   await expect(off.locator('#rw-menu .rw-item[data-agent="claude"]')).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(off.locator('#rw-menu .rw-item[data-agent="claude"]')).toBeFocused();
+});
+
+test("outside Obsidian: confirmation shows progress until the command is ready", async ({ page, open, lang }) => {
+  await open("search", `s=${ids.claudeBilling}`);
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  await page.route("**/api/resume-with", async route => {
+    await pending;
+    await route.fulfill({ json: { command: "codex resume example" } });
+  });
+  await page.locator("#rw-button").click();
+  await page.locator('#rw-menu [data-agent="codex"]').click();
+  await page.locator("#m-ok").click();
+  await expect(page.locator("#m-note [role=status].rw-progress")).toHaveText(L[lang].preparing);
+  await expect(page.locator("#m-ok")).toBeDisabled();
+  finish();
+  await expect(page.locator("#m-body")).toHaveText("codex resume example");
+  await expect(page.locator(".rw-progress")).toHaveCount(0);
 });
 
 test("outside Obsidian: the copy is created and its command is shown", async ({ page, open, lang }) => {
@@ -345,12 +380,27 @@ test("waiting for the catalog prevents duplicate requests and allows retry after
   await frame.locator("#rw-button").click();
   await frame.locator('#rw-menu .rw-item[data-agent="codex"]').click();
   await expect.poll(() => calls).toBe(1);
+  const progress = frame.locator("#rw-status[role=status].rw-progress");
+  await expect(progress).toHaveText(L[lang].preparing);
+  await expect(progress).toBeInViewport();
+  const animation = () => progress.evaluate(el => getComputedStyle(el, "::before").animationName);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  expect(await animation()).not.toBe("none");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await animation()).toBe("none");
+  const switchCard = id => frame.locator("#rw-button").evaluate((_, sid) => window.openCard(sid), id);
+  await switchCard(ids.codexLedger);
+  await expect(progress).toHaveCount(0);
+  await expect(frame.locator("#rw-button")).toBeEnabled();
+  await switchCard(ids.claudeMain);
+  await expect(progress).toHaveText(L[lang].preparing);
   await expect(frame.locator("#rw-button")).toBeDisabled();
   await expect(frame.locator("#modal")).toBeHidden();
   await page.keyboard.press("Enter");
   expect(calls).toBe(1);
   finish();
   await expect(frame.locator("#rw-button")).toBeEnabled();
+  await expect(frame.locator("#rw-status")).toBeHidden();
   await expect(frame.locator("#m-note")).toContainText(lang === "ru" ? "Каталог занят" : "catalog is busy");
   expect(await sentOf(page, "resume")).toHaveLength(0);
 });

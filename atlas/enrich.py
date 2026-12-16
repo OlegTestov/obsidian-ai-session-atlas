@@ -7,7 +7,7 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 
-from . import actions, codex_exec, db, prompts, runner
+from . import actions, agents, codex_exec, db, prompts, runner
 from .messages import msg
 
 PROMPT_VERSION = 1
@@ -68,11 +68,25 @@ def _validate_handoff(text: str) -> str:
     return text
 
 
+def _artifact_backend(conn: sqlite3.Connection, session_id: str, backend: str | None) -> str:
+    # A catalog parser alone does not authorize AI use, even for an already prepared excerpt.
+    agent = agents.session_agent(conn, session_id)
+    if agent is None:
+        raise LookupError(msg("runner.no_session", sid=session_id))
+    if agent in runner.BACKENDS:
+        return backend or runner.artifact_backend()
+    if runner.artifact_source_enabled(agent):
+        selected = runner.artifact_backend()
+        if backend is None or backend == selected:
+            return selected
+    raise agents.UnknownAgent(f"Agent {agent!r} does not support AI features")
+
+
 def preview(conn: sqlite3.Connection, session_id: str, artifact_kind: str,
             backend: str | None = None, model: str | None = None, *,
             payload: dict | None = None) -> dict:
     """First confirmation stage: show exactly what will be sent and where, before any call."""
-    backend = backend or runner.artifact_backend()
+    backend = _artifact_backend(conn, session_id, backend)
     default_model, effort = runner.model_for(artifact_kind, backend)
     model = model or default_model
     payload = runner.preview_payload(conn, session_id, artifact_kind, payload=payload)
@@ -113,7 +127,7 @@ def produce(conn: sqlite3.Connection, session_id: str, artifact_kind: str, job_i
             confirmed_payload: dict | None = None, fallback_effort: str | None = None,
             primary_effort: str | None = None, finish_job: bool = False) -> dict:
     """Second stage: the model call. The send permission is checked right here."""
-    backend = backend or runner.artifact_backend()
+    backend = _artifact_backend(conn, session_id, backend)
     default_model, effort = runner.model_for(artifact_kind, backend)
     model = model or default_model
     effort = primary_effort or effort

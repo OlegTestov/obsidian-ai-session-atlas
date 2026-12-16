@@ -456,3 +456,23 @@ def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = 
         if window > MAX_WINDOW and window // 4 < MAX_WINDOW:
             window = MAX_WINDOW
         groups *= 4
+
+
+def paginate(built, turns, *, before=None, since=None, before_id=None, since_id=None):
+    """Apply Atlas cursors to a complete, chronological feed.build result."""
+    limit = max(1, min(MAX_TURNS, int(turns)))
+    ids = [row["id"] for row in built]
+    if since_id:
+        if since_id in ids:
+            return {"turns": built[ids.index(since_id):], "has_more": None}
+        return {"turns": built[-limit:], "has_more": len(built) > limit, "reset": True}
+    if since:
+        start = next((i for i, row in enumerate(built) if (row["prompt_at"] or "") >= since), len(built))
+        return {"turns": built[start:], "has_more": None}
+    if before_id and before_id in ids:
+        built = built[:ids.index(before_id)]
+    elif before:
+        built = [row for row in built if (row["prompt_at"] or "") < before]
+    elif before_id:
+        built = []
+    return {"turns": built[-limit:], "has_more": len(built) > limit}

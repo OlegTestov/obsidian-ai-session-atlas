@@ -43,6 +43,7 @@ class Draft(NamedTuple):
 class Destination(NamedTuple):
     folder: str
     prepare: Callable
+    separate_roles: bool = False
 
 
 def iso(dt: datetime) -> str:
@@ -82,20 +83,22 @@ def trim(conv: Conversation, budget: int = BUDGET_CHARS) -> tuple[str | None, li
 
 
 def turns(conv: Conversation, lg: str | None = None,
-          budget: int = BUDGET_CHARS) -> tuple[list[tuple[str, str, str | None]], bool]:
-    """([(role, text, ts)], omitted): alternating user/assistant, the note first, an assistant last."""
+          budget: int = BUDGET_CHARS, *, separate_roles=False) -> tuple[list[tuple[str, str, str | None]], bool]:
+    """Alternate speakers unless the destination can present context and tools as distinct steps."""
     summary, items, omitted = trim(conv, budget)
     lg = lg or prompts.lang()
     head = prompts.continued(agents.label(conv.agent), conv.session_id, conv.cwd or "?", omitted, lg)
     if summary:
         head += "\n\n" + prompts.SUMMARY_HEAD[lg] + "\n\n" + summary
-    out: list[list] = [["user", [head], items[0]["ts"] if items else None]]
+    out: list[list] = [["context" if separate_roles else "user", [head], items[0]["ts"] if items else None]]
     for item in items:
-        role = "user" if item["role"] == "user" else "assistant"
+        role = item["role"]
+        if not separate_roles and role != "user":
+            role = "assistant"
         if out[-1][0] != role:
             out.append([role, [], item.get("ts")])
         out[-1][1].append(_item_text(item))
-    if out[-1][0] == "user":
+    if out[-1][0] in ("user", "context"):
         out.append(["assistant", [prompts.NO_REPLY[lg]], None])
     return [(role, "\n\n".join(parts), ts) for role, parts, ts in out], omitted
 

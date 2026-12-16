@@ -56,6 +56,8 @@ def build_signal(conn: sqlite3.Connection, session_id: str) -> dict:
     ).fetchone()
     if row is None:
         raise LookupError(session_id)
+    if row["agent"] not in source_kinds():
+        raise agents.UnknownAgent(f"Agent {row['agent']!r} does not support AI features")
     projects = [r["project_id"] for r in conn.execute(
         "SELECT project_id FROM session_projects WHERE session_id=? ORDER BY role", (session_id,))]
     tickets = [r["ticket"] for r in conn.execute(
@@ -161,7 +163,8 @@ def _verdict(data: dict) -> dict:
 
 
 def source_kinds():
-    return tuple(kind for kind in agents.all() if agents.supports(kind, "parse_session"))
+    # Catalog parsing alone does not opt an agent into automatic classification.
+    return tuple(kind for kind in runner.BACKENDS if agents.supports(kind, "parse_session"))
 
 
 def pending(conn: sqlite3.Connection, include_automation: bool = False) -> list[str]:

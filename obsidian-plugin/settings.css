@@ -103,9 +103,19 @@
   border-radius: var(--radius-s);
 }
 .session-atlas-status .setting-item { flex-wrap: wrap; }
-.session-atlas-status .setting-item-info { flex: 1 1 16ch; }
-.session-atlas-status .setting-item-control { justify-content: flex-end; }
-.session-atlas-count { font-variant-numeric: tabular-nums; }
+.session-atlas-status .setting-item-info { flex: 1 1 32ch; }
+.session-atlas-status .setting-item-control { flex: 0 1 auto; margin-inline-start: auto; justify-content: flex-end; }
+.session-atlas-count {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.session-atlas-count:not(:empty) {
+  padding: 1px 6px;
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-hover);
+}
 
 .session-atlas-settings .setting-item-description { white-space: pre-line; }
 .session-atlas-settings .session-atlas-warning { color: var(--text-warning); }

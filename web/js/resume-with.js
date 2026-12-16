@@ -37,12 +37,31 @@ let rwSession = null;          // the card whose menu is open
 
 function rwMenu() { return document.getElementById("rw-menu"); }
 
-const pendingConversions = new Set();
+const pendingConversions = new Map();
+
+function showConversion(key, progress, warning = "") {
+  if (progress) pendingConversions.set(key, progress);
+  else pendingConversions.delete(key);
+  const status = $("#rw-status");
+  if (status?.dataset.sessionId !== key) return;
+  $("#rw-button").disabled = Boolean(progress);
+  status.classList.toggle("rw-progress", Boolean(progress));
+  status.textContent = progress || warning;
+}
 
 function resumeWithButton(s, resume) {
   const btn = el("button", null, i18n("rw.button"));
   btn.id = "rw-button";
-  btn.disabled = pendingConversions.has(s.session_id);
+  // Both action bars mount the button and menu synchronously. Keep a live region ready for updates.
+  if (EMBEDDED) queueMicrotask(() => {
+    if (!btn.isConnected) return;
+    const status = el("span");
+    status.id = "rw-status";
+    status.dataset.sessionId = s.session_id;
+    status.setAttribute("role", "status");
+    btn.parentElement.append(status);
+    showConversion(s.session_id, pendingConversions.get(s.session_id));
+  });
   btn.type = "button";
   btn.setAttribute("aria-haspopup", "menu");
   btn.setAttribute("aria-expanded", "false");
@@ -172,40 +191,28 @@ function createConversion(s, agent) {
 }
 
 // In Obsidian the explicit menu choice creates one copy. A failed launch retries that copy.
-async function openConverted(s, agent) {
+async function openConverted(s, agent, copy) {
   const key = s.session_id;
   if (pendingConversions.has(key)) return;
-  pendingConversions.add(key);
-  const button = $("#rw-button");
-  button.disabled = true;
-  $("#rw-status")?.remove();
-  const status = el("span", null, i18n("rw.creating"));
-  status.id = "rw-status";
-  status.setAttribute("role", "status");
-  button.parentElement.append(status);
+  const name = agentName(agent);
+  let warning = "";
   try {
-    const r = await createConversion(s, agent);
-    const warning = r.title_warning ? i18n("rw.titleWarning", { msg: r.title_warning }) : "";
-    const launch = async () => {
-      const result = await requestHostLaunch("resume", {
-        session_id:r.session_id, cwd:r.cwd, command:r.command, ...(r.launch ? {launch:r.launch} : {}),
-        title:r.title || s.title || r.session_id, waitForReady:true,
-      }, crypto.randomUUID());
-      if (!result?.ok && !$("#modal").open) {
-        modal(i18n("rw.created"), [i18n("active.restoreTabFailed"), warning].filter(Boolean).join(" "),
-          r.command, i18n("actions.openInObsidian"), () => { closeAfterHandOff(); void launch(); });
-      }
-    };
-    status.textContent = warning;
-    if (!warning) status.remove();
-    await launch();
+    if (!copy) showConversion(key, i18n("rw.creating", { agent: name }));
+    const r = copy || await createConversion(s, agent);
+    if (r.title_warning) warning = i18n("rw.titleWarning", { msg: r.title_warning });
+    showConversion(key, i18n("rw.opening", { agent: name }));
+    const result = await requestHostLaunch("resume", {
+      session_id:r.session_id, cwd:r.cwd, command:r.command, ...(r.launch ? {launch:r.launch} : {}),
+      title:r.title || s.title || r.session_id, waitForReady:true,
+    }, crypto.randomUUID());
+    if (!result?.ok && !$("#modal").open) {
+      modal(i18n("rw.created"), [i18n("active.restoreTabFailed"), warning].filter(Boolean).join(" "),
+        r.command, i18n("actions.openInObsidian"), () => { closeAfterHandOff(); void openConverted(s, agent, r); });
+    }
   } catch (e) {
-    status.remove();
     if (!$("#modal").open) modal(i18n("common.errorTitle"), e.message, "");
   } finally {
-    pendingConversions.delete(key);
-    button.disabled = false;
-    if (state.current === key && $("#rw-button")) $("#rw-button").disabled = false;
+    showConversion(key, "", warning);
   }
 }
 
@@ -220,22 +227,30 @@ async function confirmResumeWith(s, agent) {
                                  messages: i18nN("rw.messages", plan.messages),
                                  k: Math.max(1, Math.round(plan.chars / 2100)) })
     + (plan.omitted ? i18n("rw.omitted") : "");
-  modal(i18n("rw.title", { agent: name }), note, i18n("rw.folder", { folder: plan.folder }),
+  const status = el("span", null, note);
+  status.setAttribute("role", "status");
+  modal(i18n("rw.title", { agent: name }), "", i18n("rw.folder", { folder: plan.folder }),
     i18n("rw.create"), async () => {
       $("#m-ok").disabled = true;
-      $("#m-note").textContent = i18n("rw.creating");
+      status.classList.add("rw-progress");
+      status.textContent = i18n("rw.creating", { agent: name });
       let r;
       try { r = await createConversion(s, agent); }
       catch (e) {
-        $("#m-note").textContent = i18n("rw.failed", { msg: e.message });
+        if (!status.isConnected) return;
+        status.textContent = i18n("rw.failed", { msg: e.message });
         $("#m-ok").disabled = false;
         return;
+      } finally {
+        status.classList.remove("rw-progress");
       }
+      if (!status.isConnected) return;
       $("#m-body").textContent = r.command;
       const warning = r.title_warning ? " " + i18n("rw.titleWarning", { msg: r.title_warning }) : "";
-      $("#m-note").textContent = i18n("rw.createdOutside", { agent: name }) + warning + " " + i18n("actions.copySettings");
+      status.textContent = i18n("rw.createdOutside", { agent: name }) + warning + " " + i18n("actions.copySettings");
       $("#m-ok").classList.add("hidden");
     });
+  $("#m-note").append(status);
 }
 
 // --- lineage: where a copy came from, where this session went on ---

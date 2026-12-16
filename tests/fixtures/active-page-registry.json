@@ -31,6 +31,16 @@
       ],
       "jobIdPattern": "^[0-9a-f]{8}$",
       "reserved": {
+        "subcommands": [
+          "attach",
+          "auth",
+          "doctor",
+          "install",
+          "mcp",
+          "plugin",
+          "setup-token",
+          "update"
+        ],
         "long": [
           "--resume",
           "--continue",
@@ -51,17 +61,7 @@
         ],
         "shortReserved": "rcptwhv",
         "shortValues": "drw",
-        "shortKnown": "q",
-        "subcommands": [
-          "attach",
-          "auth",
-          "doctor",
-          "install",
-          "mcp",
-          "plugin",
-          "setup-token",
-          "update"
-        ]
+        "shortKnown": "q"
       }
     },
     "capabilities": {
@@ -73,20 +73,20 @@
       "handoff": true,
       "move": true,
       "plan": true,
-      "multiQuestion": true,
       "commands": "terminal",
       "liveSource": "tab",
       "limits": true,
       "cost": "table",
       "serviceControls": false,
       "serviceResume": false,
-      "terminalReply": true,
-      "terminalAnswer": true,
-      "terminalStop": true,
-      "screenStatus": false,
       "backgroundJobs": true,
+      "archive": false,
       "limitsStatusline": true,
-      "archive": false
+      "multiQuestion": true,
+      "screenStatus": false,
+      "terminalAnswer": true,
+      "terminalReply": true,
+      "terminalStop": true
     }
   },
   {
@@ -117,6 +117,20 @@
         "codex"
       ],
       "reserved": {
+        "subcommands": [
+          "app-server",
+          "apply",
+          "completion",
+          "exec",
+          "fork",
+          "login",
+          "logout",
+          "mcp",
+          "mcp-server",
+          "resume",
+          "review",
+          "sandbox"
+        ],
         "long": [
           "--cd",
           "--last",
@@ -135,21 +149,7 @@
             "--config"
           ],
           "protectedKey": "^[ \t]*(mcp_servers|'mcp_servers'|\"mcp_servers\")[ \t]*($|\\.[ \t]*(agent-mail|'agent-mail'|\"agent-mail\")[ \t]*(\\.|$))"
-        },
-        "subcommands": [
-          "app-server",
-          "apply",
-          "completion",
-          "exec",
-          "fork",
-          "login",
-          "logout",
-          "mcp",
-          "mcp-server",
-          "resume",
-          "review",
-          "sandbox"
-        ]
+        }
       }
     },
     "capabilities": {
@@ -161,20 +161,20 @@
       "handoff": true,
       "move": true,
       "plan": false,
-      "multiQuestion": false,
       "commands": "terminal",
       "liveSource": "tab",
       "limits": true,
       "cost": "table",
       "serviceControls": false,
       "serviceResume": false,
-      "terminalReply": true,
-      "terminalAnswer": true,
-      "terminalStop": true,
-      "screenStatus": true,
       "backgroundJobs": false,
+      "archive": false,
       "limitsStatusline": false,
-      "archive": false
+      "multiQuestion": false,
+      "screenStatus": true,
+      "terminalAnswer": true,
+      "terminalReply": true,
+      "terminalStop": true
     }
   },
   {
@@ -204,19 +204,6 @@
         "opencode2"
       ],
       "reserved": {
-        "long": [
-          "--session",
-          "--continue",
-          "--fork",
-          "--server",
-          "--standalone",
-          "--prompt",
-          "--help",
-          "--version"
-        ],
-        "shortReserved": "schv",
-        "shortValues": "ms",
-        "shortKnown": "q",
         "subcommands": [
           "agent",
           "attach",
@@ -232,7 +219,20 @@
           "stats",
           "upgrade",
           "web"
-        ]
+        ],
+        "long": [
+          "--session",
+          "--continue",
+          "--fork",
+          "--server",
+          "--standalone",
+          "--prompt",
+          "--help",
+          "--version"
+        ],
+        "shortReserved": "schv",
+        "shortValues": "ms",
+        "shortKnown": "q"
       }
     },
     "capabilities": {
@@ -244,20 +244,114 @@
       "handoff": false,
       "move": false,
       "plan": false,
-      "multiQuestion": true,
       "commands": "service",
       "liveSource": "service",
       "limits": false,
       "cost": "reported",
       "serviceControls": true,
       "serviceResume": true,
-      "terminalReply": false,
-      "terminalAnswer": false,
-      "terminalStop": false,
-      "screenStatus": false,
       "backgroundJobs": false,
+      "archive": true,
       "limitsStatusline": false,
-      "archive": true
+      "multiQuestion": true,
+      "screenStatus": false,
+      "terminalAnswer": false,
+      "terminalReply": false,
+      "terminalStop": false
+    }
+  },
+  {
+    "id": "antigravity",
+    "label": "Antigravity",
+    "short": "Antigravity",
+    "idPattern": "uuid",
+    "page": {
+      "availabilityKey": "antigravity_available",
+      "renameNotice": "rw.catalogTitle"
+    },
+    "launch": {
+      "modes": [
+        "new",
+        "resume"
+      ],
+      "preassignedId": false,
+      "prompt": "argv",
+      "command": [
+        "agy"
+      ],
+      "reserved": {
+        "subcommands": [
+          "acp",
+          "agent",
+          "agents",
+          "changelog",
+          "conversations",
+          "help",
+          "install",
+          "login",
+          "logout",
+          "mcp",
+          "mic-serve",
+          "models",
+          "plugin",
+          "plugins",
+          "remote-control",
+          "update",
+          "usage"
+        ],
+        "long": [
+          "--conversation",
+          "--resume",
+          "--continue",
+          "--prompt",
+          "--prompt-interactive",
+          "--print",
+          "--remote-agent",
+          "--remote-control",
+          "--project",
+          "--new-project",
+          "--input-format",
+          "--output-format",
+          "--help",
+          "--version"
+        ],
+        "shortReserved": "criph",
+        "shortValues": "",
+        "shortKnown": "",
+        "valueOptions": [
+          "--model",
+          "--mode",
+          "--effort",
+          "--add-dir",
+          "--agent",
+          "--log-file",
+          "--settings"
+        ]
+      }
+    },
+    "capabilities": {
+      "rename": true,
+      "delete": false,
+      "fork": false,
+      "convertFrom": true,
+      "convertTo": true,
+      "handoff": false,
+      "move": false,
+      "plan": false,
+      "commands": null,
+      "liveSource": "process",
+      "limits": false,
+      "cost": null,
+      "serviceControls": false,
+      "serviceResume": false,
+      "backgroundJobs": false,
+      "archive": false,
+      "limitsStatusline": false,
+      "multiQuestion": false,
+      "screenStatus": false,
+      "terminalAnswer": false,
+      "terminalReply": false,
+      "terminalStop": false
     }
   }
 ]

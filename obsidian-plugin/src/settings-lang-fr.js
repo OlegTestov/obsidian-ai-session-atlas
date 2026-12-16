@@ -11,6 +11,7 @@ export default {
   "agentSettings.args.claude": "Options des onglets nouveaux ou repris, par exemple --model sonnet. Entourez de guillemets les valeurs avec espaces. Atlas ajoute ses propres options. Ces réglages ne modifient pas les tâches d’IA d’Atlas.",
   "agentSettings.args.codex": "Options des onglets nouveaux ou repris, par exemple --profile demo. Entourez de guillemets les valeurs avec espaces. Atlas ajoute ses propres options. Ces réglages ne modifient pas les tâches d’IA d’Atlas.",
   "agentSettings.args.opencode": "Options des onglets nouveaux ou repris, par exemple --model provider/model. Entourez de guillemets les valeurs avec espaces. Atlas ajoute ses propres options. Ces réglages ne modifient pas les tâches d’IA d’Atlas.",
+  "agentSettings.args.antigravity": "Options des onglets nouveaux ou repris, par exemple --mode plan. Entourez de guillemets les valeurs avec espaces. À la reprise, Atlas ajoute l’identifiant de session.",
   "agentSettings.atlasJson": "Configuration Atlas",
   "agentSettings.badExecutable": "Vérifiez que le programme existe et peut s’exécuter, ou effacez la Commande pour utiliser la détection automatique.",
   "agentSettings.badFolder": "Choisissez un dossier de données existant qu’Atlas peut lire.",

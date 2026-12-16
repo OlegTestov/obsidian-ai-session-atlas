@@ -211,7 +211,7 @@ def test_new_session_with_codex(atlas_env, folder):
     assert claude["agent"] == "claude" and _words(claude["command"])[1][:2] == ["claude", "--session-id"]
 
 
-@pytest.mark.parametrize("agent", ["gemini", "", None, ["codex"], {"codex": 1}, "Codex"])
+@pytest.mark.parametrize("agent", ["unknown-cli", "", None, ["codex"], {"codex": 1}, "Codex"])
 def test_unknown_agent_is_refused(atlas_env, folder, agent):
     with pytest.raises(launch.LaunchError):
         launch.new_session(_conn(atlas_env), folder, "привет", agent)

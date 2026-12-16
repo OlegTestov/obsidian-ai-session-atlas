@@ -2,3 +2,4 @@
 import "./claude";
 import "./codex";
 import "./opencode";
+import "./antigravity";

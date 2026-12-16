@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
+import { languages } from "./helpers/locales.mjs";
 import { compileScript, loadPage, pageOrder } from "./helpers/page.mjs";
 
 const claude = { live: true, windows: [
@@ -31,7 +32,7 @@ test("header variants keep both agents, localize the full text and select the hi
     "Claude 5h 27% · wk 3% · Codex wk 42%", "Claude 27% · Codex 42%", "Codex 42%",
   ]);
   assert.equal(model.label, text(model.variants[0]));
-  assert.match(model.title, /^Claude 5h 27% · wk 3% · Codex wk 42%\n/);
+  assert.equal(model.title, "Claude limits\n5 hours · 27% used\nWeek · 3% used\nStatus line\n\nCodex limits\nWeek · 42% used\n/status");
   p.I18N.setLang("ru");
   model = p.headerLimitsModel(payload, true);
   assert.deepEqual(Array.from(model.variants, text), [
@@ -47,6 +48,64 @@ test("header variants keep both agents, localize the full text and select the hi
   const claudeOnly = p.headerLimitsModel({ limits: claude, codex_limits: null }, true);
   assert.equal(claudeOnly.label, "Claude 5ч 27% · нед 3%");
   assert.doesNotMatch(claudeOnly.title, /Codex/);
+});
+
+test("render keeps the accessible label separate from both tooltip attributes", () => {
+  const p = page();
+  const header = {
+    dataset: {}, children: [], replaceChildren() {},
+    setAttribute(key, value) { this[key] = value; },
+    hasAttribute(key) { return key === "data-tip" && "tip" in this.dataset; },
+    getBoundingClientRect() { return { width: 400 }; },
+  };
+  p.document.querySelector = () => header;
+  p.renderHeaderLimits(payload);
+  assert.equal(header["aria-label"], "Claude 5h 27% · wk 3% · Codex wk 42%");
+  assert.equal(header.title, p.headerLimitsModel(payload, false).title);
+  header.dataset.tip = header.title;
+  delete header.title;
+  p.renderHeaderLimits({ limits: claude });
+  assert.equal(header.dataset.tip, "Claude limits\n5 hours · 27% used\nWeek · 3% used\nStatus line");
+  assert.equal(header.title, undefined);
+});
+
+test("tooltip separates windows, reset dates, stale snapshots and unavailable refreshes", () => {
+  const p = page();
+  vm.runInContext(`Date = class extends Date {
+    static now() { return new Date(2026, 11, 16, 17, 8).getTime(); }
+    constructor(...args) { super(...(args.length ? args : [Date.now()])); }
+  }`, p);
+  const model = p.headerLimitsModel({ limits_by_agent: {
+    claude: { live: false, age_seconds: 2220, captured_at: "2026-12-16T16:31:00", windows: [
+      { key: "five_hour", used_percentage: 23, resets_at: "2026-12-16T20:00:00" },
+      { key: "seven_day", used_percentage: 54, resets_at: "2026-12-22T12:00:00" },
+    ] },
+    codex: { source: "rollout", live: false, captured_at: "2026-12-16T17:04:00", windows: [
+      { key: "seven_day", used_percentage: 51, resets_at: "2026-12-21T12:00:00" },
+    ] },
+  } }, true);
+  assert.equal(model.title, [
+    "Claude limits", "5 hours · 23% used, resets 20:00", "Week · 54% used, resets 22/12",
+    "Status line · 16:31 · stale", "",
+    "Codex limits", "Week · 51% used, resets 21/12", "Last run · 17:04 · refresh unavailable",
+  ].join("\n"));
+  const stale = { ...codex, source: "live", live: false, captured_at: "bad", age_seconds: 600 };
+  assert.match(p.headerLimitsModel({ codex_limits: stale }, false).title, /\n\/status · 10 min ago · stale$/);
+});
+
+test("each locale groups agent limits without leaking raw labels, paths or unknown times", () => {
+  const p = page();
+  for (const lang of languages) {
+    p.I18N.setLang(lang);
+    const setup = p.headerLimitsModel({}, true).title;
+    assert.match(setup, /settings\.json/);
+    assert.doesNotMatch(setup, /~\/|\/Users\//);
+    const { title } = p.headerLimitsModel({ ...payload, codex_limits: {
+      ...codex, source: "rollout", live: false, windows: [{ key: "seven_day", label: "RAW", used_percentage: 100 }],
+    } }, true);
+    assert.match(title, /^[^\n]*Claude[^\n]*\n[^\n]*27%[^\n]*\n[^\n]*3%[^\n]*\n[^\n]+\n\n[^\n]*Codex[^\n]*\n[^\n]*100%[^\n]*\n[^\n]+ · [^\n]+$/, lang);
+    assert.doesNotMatch(title, /RAW|\?|Invalid Date|undefined|\{\w+\}|active\.|\d:\d/, lang);
+  }
 });
 
 test("compact variants use the highest raw usage for each agent and keep its tone", () => {

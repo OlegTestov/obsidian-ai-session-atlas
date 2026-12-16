@@ -79,6 +79,22 @@ export async function activeDomProjection(cards, header, root, extra = {}) {
 
 export async function activeDomGolden(name, cards, header, root, extra = {}) {
   const value = await activeDomProjection(cards, header, root, extra);
-  golden(name + "-dom", value);
+  // The historical snapshots predate the grouped tooltip. Check its exact replacement separately.
+  if (!captureHead) {
+    const ru = name.split("-").includes("ru");
+    const setup = ru ? 'В settings.json Claude Code настрой "statusLine" для запуска tools/statusline.py.'
+      : 'In Claude Code settings.json, set "statusLine" to run tools/statusline.py.';
+    const grouped = ru ? [
+      "Лимиты Claude", "5 часов · использовано 42%, сброс в <clock>", "Неделя · использовано 87%, сброс в <date>",
+      "Строка состояния · <clock> · данные устарели", "",
+      "Лимиты Codex", "5 часов · использовано 100%, сброс в <clock>", "Неделя · использовано 68%, сброс в <date>", "/status · <clock>",
+    ] : [
+      "Claude limits", "5 hours · 42% used, resets <clock>", "Week · 87% used, resets <date>",
+      "Status line · <clock> · stale", "",
+      "Codex limits", "5 hours · 100% used, resets <clock>", "Week · 68% used, resets <date>", "/status · <clock>",
+    ];
+    expect(value.limits.title).toBe(name.startsWith("opencode-") ? setup : grouped.join("\n"));
+  }
+  golden(name + "-dom", value, dom => ({ ...dom, limits: { ...dom.limits, title: undefined } }));
   return value;
 }

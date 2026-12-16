@@ -50,6 +50,7 @@ class Row {
   this.settingEl=container.createDiv();
   this.controlEl=this.settingEl.createDiv();
   this.descEl=this.settingEl.createDiv();
+  this.nameEl=this.settingEl.createDiv({cls:"setting-item-name"});
   this.handlers=formControls();
  }
  setName(name){this.settingEl.name=name;return this;}
@@ -103,7 +104,7 @@ function context({rendering=false,view}={}){
  const root=fs.mkdtempSync(path.join(appRoot,"fixture-"));
  const claude=path.join(root,"claude"), codex=path.join(root,"codex");
  fs.mkdirSync(claude);fs.mkdirSync(codex);
- const plugin={settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),t:(key,vars)=>vars?.agent ? `${key}.${vars.agent}` : key,
+ const plugin={lang:()=>"en",settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),t:(key,vars)=>vars?.agent ? `${key}.${vars.agent}` : key,
   readServerConfig:()=>config,writeServerConfig:cfg=>{
    Object.assign(config,cfg||{});
    const agents=serverAgentSettings(plugin.settings,config.agents);

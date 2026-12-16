@@ -11,6 +11,7 @@ export default {
   "agentSettings.args.claude": "Opciones para pestañas nuevas o reanudadas, p. ej., --model sonnet. Usa comillas si hay espacios. Atlas añade sus propias opciones. No afecta a las tareas de IA de Atlas.",
   "agentSettings.args.codex": "Opciones para pestañas nuevas o reanudadas, p. ej., --profile demo. Usa comillas si hay espacios. Atlas añade sus propias opciones. No afecta a las tareas de IA de Atlas.",
   "agentSettings.args.opencode": "Opciones para pestañas nuevas o reanudadas, p. ej., --model provider/model. Usa comillas si hay espacios. Atlas añade sus propias opciones. No afecta a las tareas de IA de Atlas.",
+  "agentSettings.args.antigravity": "Opciones para pestañas nuevas o reanudadas, p. ej., --mode plan. Usa comillas si hay espacios. Al reanudar, Atlas añade el ID de la sesión.",
   "agentSettings.atlasJson": "Configuración de Atlas",
   "agentSettings.badExecutable": "Comprueba que el programa exista y pueda ejecutarse, o borra el campo «Comando» para detectarlo automáticamente.",
   "agentSettings.badFolder": "Elige una carpeta de datos que ya exista y que Atlas pueda leer.",

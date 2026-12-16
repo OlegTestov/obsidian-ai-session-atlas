@@ -43,6 +43,7 @@ def _source(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
         raise ConvertError(msg("server.no_such_session"))
     agents.require_op(row["agent"], "convert_reader")
     cwd = actions.resume_cwd(conn, session_id)
+    cwd = actions.validated_workspace(conn, cwd, session_id, row["agent"])
     if not cwd:
         raise ConvertError(msg("server.no_workdir"))
     named = conn.execute("SELECT COALESCE(NULLIF(u.title, ''), s.title) AS title FROM sessions s "
@@ -54,7 +55,7 @@ def _source(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     return {"agent": row["agent"], "path": path, "cwd": cwd, "title": named["title"]}
 
 
-def _messages(src: dict, session_id: str, target: str):
+def _messages(src: dict, session_id: str, destination):
     try:
         conv = convert_read.read(src["path"], session_id, src["agent"])
     except FileNotFoundError:
@@ -62,7 +63,7 @@ def _messages(src: dict, session_id: str, target: str):
     if not conv.items and not conv.summary:
         raise ConvertError(msg("convert.empty"))
     conv.cwd = src["cwd"]
-    return convert_write.turns(conv)
+    return convert_write.turns(conv, separate_roles=destination.separate_roles)
 
 
 def plan(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
@@ -70,10 +71,11 @@ def plan(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     src = _source(conn, session_id, target)
     if src["agent"] == target:
         return {"agent": target, "same_agent": True, "cwd": src["cwd"]}
-    messages, omitted = _messages(src, session_id, target)
+    destination = _destination(target, os.path.realpath(src["cwd"]))
+    messages, omitted = _messages(src, session_id, destination)
     return {"agent": target, "same_agent": False, "cwd": src["cwd"], "messages": len(messages),
             "chars": sum(len(text) for _, text, _ in messages), "omitted": omitted,
-            "folder": _destination(target, os.path.realpath(src["cwd"])).folder}
+            "folder": destination.folder}
 
 
 def _destination(target, cwd):
@@ -103,12 +105,13 @@ def resume_with(conn: sqlite3.Connection, session_id: str, target: str) -> dict:
     if src["agent"] == target:
         return {"agent": target, "session_id": session_id, "cwd": src["cwd"], "converted": False,
                 **launch_response(actions.session_resume_launch(conn, src["cwd"], session_id, target)[0])}
-    messages, omitted = _messages(src, session_id, target)
     # Claude Code files a session under its physical working folder (getcwd resolves links).
     cwd = os.path.realpath(src["cwd"])
+    destination = _destination(target, cwd)
+    messages, omitted = _messages(src, session_id, destination)
     at = datetime.now(timezone.utc)
     stamp = convert_write.iso(at)
-    draft = _destination(target, cwd).prepare(messages, at)
+    draft = destination.prepare(messages, at)
     new_id, path = draft.session_id, draft.path
     # Share the indexer lock: a large indexing transaction can exceed SQLite's busy timeout.
     # Prepare history above, then publish the link before the discoverable transcript.

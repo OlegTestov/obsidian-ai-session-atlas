@@ -10,25 +10,28 @@ const RW = page.ResumeWith;
 const pick = (list) => Array.from(list, (c) => `${c.agent}:${c.own ? "own" : ""}${c.enabled ? "on" : "off"}`);
 
 describe("Resume with: the agents offered", () => {
-  test("outside Obsidian all registered destinations are offered", () => {
-    assert.deepEqual(pick(RW.choices("claude", null, false)), ["claude:ownon", "codex:on", "opencode:on"]);
-    assert.deepEqual(pick(RW.choices("codex", null, false)), ["claude:on", "codex:ownon", "opencode:on"]);
-  });
-  test("OpenCode is both a source and a destination", () => {
-    const host = { claude:true, codex:true, opencode:true };
-    assert.deepEqual(pick(RW.choices("opencode", host, true)), ["claude:on", "codex:on", "opencode:ownon"]);
-    assert.deepEqual(pick(RW.choices("codex", host, true)), ["claude:on", "codex:ownon", "opencode:on"]);
+  const kinds = ["claude", "codex", "opencode", "antigravity"];
+  const host = Object.fromEntries(kinds.map(kind => [kind, true]));
+  for (const source of kinds) {
+    test(source + " offers its own resume and all three transfers inside and outside Obsidian", () => {
+      const expected = kinds.map(kind => kind + (kind === source ? ":ownon" : ":on"));
+      assert.deepEqual(pick(RW.choices(source, null, false)), expected);
+      assert.deepEqual(pick(RW.choices(source, host, true)), expected);
+    });
+  }
+  test("even when disabled Antigravity can resume its own conversation", () => {
+    assert.equal(pick(RW.choices("antigravity", {}, true)).at(-1), "antigravity:ownon");
   });
   test("in Obsidian: the plugin's switches decide", () => {
-    assert.deepEqual(pick(RW.choices("claude", { claude: true, codex: true }, true)), ["claude:ownon", "codex:on", "opencode:off"]);
-    assert.deepEqual(pick(RW.choices("claude", { claude: true, codex: false }, true)), ["claude:ownon", "codex:off", "opencode:off"]);
-    assert.deepEqual(pick(RW.choices("codex", { claude: false, codex: true }, true)), ["claude:off", "codex:ownon", "opencode:off"]);
+    assert.deepEqual(pick(RW.choices("claude", { claude: true, codex: true }, true)), ["claude:ownon", "codex:on", "opencode:off", "antigravity:off"]);
+    assert.deepEqual(pick(RW.choices("claude", { claude: true, codex: false }, true)), ["claude:ownon", "codex:off", "opencode:off", "antigravity:off"]);
+    assert.deepEqual(pick(RW.choices("codex", { claude: false, codex: true }, true)), ["claude:off", "codex:ownon", "opencode:off", "antigravity:off"]);
   });
   test("a plugin that has not answered (or predates the switches): Claude Code on, Codex off", () => {
-    assert.deepEqual(pick(RW.choices("claude", null, true)), ["claude:ownon", "codex:off", "opencode:off"]);
+    assert.deepEqual(pick(RW.choices("claude", null, true)), ["claude:ownon", "codex:off", "opencode:off", "antigravity:off"]);
   });
   test("the session's own agent stays available even when switched off: it is the ordinary resume", () => {
-    assert.deepEqual(pick(RW.choices("codex", { claude: true, codex: false }, true)), ["claude:on", "codex:ownon", "opencode:off"]);
+    assert.deepEqual(pick(RW.choices("codex", { claude: true, codex: false }, true)), ["claude:on", "codex:ownon", "opencode:off", "antigravity:off"]);
   });
 });
 

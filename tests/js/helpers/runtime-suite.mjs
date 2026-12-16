@@ -80,7 +80,9 @@ export function defineRuntimeTests(bundle) {
       plugin.app = { vault: { adapter: { getBasePath: () => vault }, getName: () => "My Vault" } };
       plugin.dataDirOverride = path.join(tmp, "data");
       // Every agent folder points into the temp dir: the server never reads the real ~/.claude or ~/.codex.
-      plugin.serverEnvExtra = { ATLAS_OPENCODE_HOME: path.join(tmp, "opencode"),
+      plugin.serverEnvExtra = { ATLAS_ANTIGRAVITY_HOME: path.join(tmp, "antigravity"), ATLAS_ANTIGRAVITY_BIN: "",
+                                OBS_AGENT_TERMINAL_STATE_DIR: path.join(tmp, "tabs"),
+                                ATLAS_OPENCODE_HOME: path.join(tmp, "opencode"),
                                 ATLAS_OPENCODE_BIN: "", ATLAS_PROJECTS_ROOT: projects, ATLAS_CODEX_HOME: path.join(tmp, "codex"),
                                 ATLAS_CLAUDE_SESSIONS: path.join(tmp, "claude-sessions"),
                                 CLAUDE_CONFIG_DIR: path.join(tmp, "claude"), CODEX_HOME: path.join(tmp, "codex") };
@@ -201,7 +203,7 @@ export function defineRuntimeTests(bundle) {
       assert.ok(!fs.existsSync(path.join(runtime, "atlas/old_module.py")));
       assert.ok(fs.existsSync(path.join(runtime, "atlas/server.py")));
       const registry = JSON.parse(fs.readFileSync(path.join(runtime, "atlas/agents.json")));
-      assert.deepEqual(registry.map(row => row.id), ["claude", "codex", "opencode"]);
+      assert.deepEqual(registry.map(row => row.id), ["claude", "codex", "opencode", "antigravity"]);
     });
 
     it("without Command Line Tools never runs /usr/bin/python3", async () => {

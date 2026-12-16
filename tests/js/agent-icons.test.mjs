@@ -44,11 +44,11 @@ class Element {
   }
 }
 
-function catalog({ selected, available = true } = {}) {
+function catalog({ selected, available = true, antigravity = false } = {}) {
   const order = pageOrder();
   const page = loadPage(order.slice(0, order.indexOf("stats.js") + 1), {
     storage: selected && { "atlas.agents": JSON.stringify({ stats: { selected }, search: { selected } }) },
-    setup: ctx => { ctx.ATLAS_CATALOG_AVAILABILITY = { opencode_available: available }; },
+    setup: ctx => { ctx.ATLAS_CATALOG_AVAILABILITY = { opencode_available: available, antigravity_available: antigravity }; },
   });
   const sections = new Map();
   page.document = {
@@ -150,11 +150,12 @@ test("the page and Obsidian ribbon use the same source for every agent mark", ()
   } finally {
     Module._load = load;
   }
-  const page = catalog();
+  const page = catalog({ antigravity: true });
+  const all = [...agents, "antigravity"];
   page.renderStatsBar();
   const [button] = byClass(page.document.querySelector("#stats-bar"), "ms-btn");
-  assert.deepEqual([...registered.keys()], agents.map(kind => `atlas-${kind}`));
-  assert.deepEqual(iconKinds(button), agents);
+  assert.deepEqual([...registered.keys()], all.map(kind => `atlas-${kind}`));
+  assert.deepEqual(iconKinds(button), all);
   const source = readFileSync(`${JS}/agent-marks.js`, "utf8");
   const pageRender = readFileSync(`${JS}/agent-filter.js`, "utf8");
   const pluginRender = readFileSync(new URL("../../obsidian-plugin/src/agent-icons.js", import.meta.url), "utf8");

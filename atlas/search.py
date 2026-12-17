@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import agents as agents_mod, forks, query as q, search_rows
+from . import agents as agents_mod, card_excerpt, forks, query as q, search_rows
+from .card_excerpt import QUOTE_LIMIT as QUOTE_LIMIT
 from .highlight_chunks import LARGE_FIELD, ChunkHighlighter
 from .query import (  # noqa: F401
     FTS_COLUMNS,
@@ -567,29 +568,9 @@ def recent(conn: sqlite3.Connection, limit: int = 60, projects: list[str] | None
             break
     return out
 
-# The request is shown as is: line breaks in it carry meaning (lists, tables).
-# But the length is limited: full requests are read in their own card block.
-QUOTE_LIMIT = 900
-
-
-def _trim_quote(text: str, limit: int = QUOTE_LIMIT) -> str:
-    """Collapses blank lines and cuts at a line boundary, keeping the line breaks."""
-    lines = [ln.rstrip() for ln in (text or "").splitlines()]
-    kept: list[str] = []
-    for line in lines:
-        if not line and (not kept or not kept[-1]):
-            continue
-        kept.append(line)
-    out = "\n".join(kept).strip()
-    if len(out) <= limit:
-        return out
-    head = out[:limit]
-    edge = head.rfind("\n")
-    # Cut at a line boundary only if it is near the end: otherwise one long line
-    # cuts the whole excerpt back to the previous paragraph.
-    if edge > limit * 0.7:
-        head = head[:edge]
-    return head.rstrip() + " …"
+def indexed_state(data):
+    return {"last_prompt": card_excerpt.trim_quote(data["last_prompt"]),
+            "cwd": data["cwd_last"], "branch": data["branch_last"]}
 
 
 def local_state(conn: sqlite3.Connection, session_id: str) -> dict | None:
@@ -604,26 +585,15 @@ def local_state(conn: sqlite3.Connection, session_id: str) -> dict | None:
         return None
     if agents_mod.supports(row["agent"], "local_state"):
         detail = agents_mod.operation(row["agent"], "local_state")(conn, session_id)
-        return {"last_prompt": _trim_quote(row["last_prompt"]), "last_answer": detail["last_answer"],
+        return {"last_prompt": card_excerpt.trim_quote(row["last_prompt"]), "last_answer": detail["last_answer"],
                 "cwd": row["cwd_last"], **detail}
-    facts = agents_mod.parse_session(row["source_path"], session_id, row["agent"])
-    tail = facts.assistant_text[-1] if facts.assistant_text else ""
-    summary = facts.summaries[-1] if facts.summaries else None
-    if summary:
-        # The preamble is the same in all summaries and is not worth card space.
-        marker = "Summary:"
-        if marker in summary[:400]:
-            summary = summary.split(marker, 1)[1].lstrip()
-    return {
-        "last_prompt": _trim_quote(facts.user_text[-1] if facts.user_text else row["last_prompt"]),
-        "last_answer": " ".join(tail.split())[:600],
-        "compaction_summary": " ".join(summary.split())[:900] if summary else None,
-        "compactions": len(facts.summaries),
-        "cwd": row["cwd_last"],
-        "branch": row["branch_last"],
-        "files": len(set(facts.raw_files)),
-        "commands": len(facts.commands),
-    }
+    if agents_mod.supports(row["agent"], "card_excerpt"):
+        detail = agents_mod.operation(row["agent"], "card_excerpt")(row["source_path"], session_id)
+    else:
+        detail = card_excerpt.excerpt(agents_mod.parse_session(row["source_path"], session_id, row["agent"]))
+    prompt = detail["last_prompt"]
+    return {**detail, "last_prompt": prompt if prompt is not None else card_excerpt.trim_quote(row["last_prompt"]),
+            "cwd": row["cwd_last"], "branch": row["branch_last"]}
 
 
 def load_prompts(conn: sqlite3.Connection, session_id: str, limit: int = 40) -> list[str]:

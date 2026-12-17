@@ -286,4 +286,5 @@ agents.register(
     ai_model=N("codex_exec", "model_for"),
     convert_reader=N("convert_read", "read_codex"), convert_writer=conversion,
     parse_session=N("codex_parse", "parse_lineage"),
+    card_excerpt=N("codex_parse", "card_excerpt"),
 )

@@ -322,8 +322,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, workspaces.read())
             if url.path == "/api/stats":
                 # A count over a large index takes seconds: the last snapshot comes at once. Before
-                # any database access here: the reindex check below may wait for the indexer's
-                # writer lock, and the index pass itself runs a due full pass.
+                # any database access here: the index pass itself runs a due full pass.
                 catchup.catch_up(wait=False)
                 return self._json(200, stats_cache.SNAPSHOTS.get(stats_cache.key_for(
                     (query.get("period") or ["7d"])[0], (query.get("auto") or ["0"])[0] == "1",
@@ -332,8 +331,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 # A full pass after a schema upgrade or a settings change takes minutes on a large
                 # corpus: it runs in the background, and pages show "indexing" meanwhile.
-                if index.reindex_due(conn):
-                    catchup.catch_up(now=True)
+                if index.reindex_due(conn, read_only=True):
+                    catchup.catch_up(now=True, wait=False)
                 if url.path == "/api/index-status":           # the checks screen in settings
                     count = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
                     status = {"sessions": count, "indexing": catchup.catch_up()}
@@ -376,7 +375,10 @@ class Handler(BaseHTTPRequestHandler):
                     sid = url.path.rsplit("/", 1)[-1]
                     if "agent" in query:
                         agents.resolve_session(conn, sid, query["agent"][0])
-                    return self._json(200, self._card(conn, sid))
+                    card_view = query.get("view", [None])[0]
+                    if card_view == "state":
+                        return self._json(200, {"state": self._card_state(conn, sid)})
+                    return self._json(200, self._card(conn, sid, defer=card_view == "card"))
                 if url.path.startswith("/api/job/"):
                     job = actions.get_job(conn, url.path.rsplit("/", 1)[-1])
                     return self._json(200 if job else 404, job or {"error": msg("server.no_job")})
@@ -588,16 +590,24 @@ class Handler(BaseHTTPRequestHandler):
         except (FileNotFoundError, PermissionError):
             return {"prompts": []}
 
-    def _card(self, conn, session_id: str) -> dict:
+    @staticmethod
+    def _card_state(conn, session_id):
+        # A transcript can disappear between index passes. Keep the indexed card readable.
+        try:
+            return search.local_state(conn, session_id)
+        except (FileNotFoundError, PermissionError):
+            return None
+
+    def _card(self, conn, session_id: str, *, defer=False) -> dict:
         data = search.load_session(conn, session_id)
         if data is None:
             return {"error": msg("server.no_such_session")}
         data["actions"] = actions.actions_for(conn, session_id)
-        # A transcript can disappear between index passes. Keep the indexed card readable.
-        try:
-            data["state"] = search.local_state(conn, session_id)
-        except (FileNotFoundError, PermissionError):
-            data["state"] = None
+        if defer and not agents.supports(data["agent"], "local_state"):
+            data["state_pending"] = True
+            data["state"] = search.indexed_state(data)
+        else:
+            data["state"] = self._card_state(conn, session_id)
         data["summary"] = _summary_view(enrich.cached(conn, session_id, "catalog_summary"))
         data["handoff"] = _summary_view(enrich.cached(conn, session_id, "handoff"))
         return data

@@ -14,6 +14,12 @@ from .catalog_contract import CatalogPolicy, Discovery, SourceContext, SourceFac
 from .messages import msg
 
 
+def card_excerpt(path, sid):
+    from . import card_excerpt as excerpts, parse
+
+    return excerpts.read(parse.parse_file, path, sid, (path,))
+
+
 def source_root():
     return os.environ.get("ATLAS_PROJECTS_ROOT") or os.path.join(paths.claude_dir(), "projects")
 
@@ -351,5 +357,6 @@ agents.register(
     reply_cost=N("costs", "message_cost"),
     convert_reader=N("convert_read", "read_claude"), convert_writer=conversion,
     parse_session=N("parse", "parse_file"),
+    card_excerpt=card_excerpt,
     inferred_fork_parent=lambda facts: facts.copied_from,
 )

@@ -1,7 +1,7 @@
 {
   "id": "session-atlas",
   "name": "AI Session Atlas",
-  "version": "2.27.1",
+  "version": "2.27.2",
   "minAppVersion": "1.14.0",
   "description": "Search, watch and resume Claude Code, Codex, OpenCode and Antigravity sessions. Find past conversations, track usage and reopen agent tabs after a restart.",
   "author": "Oleg Testov",

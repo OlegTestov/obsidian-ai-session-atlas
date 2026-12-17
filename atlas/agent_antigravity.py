@@ -194,6 +194,14 @@ def _workspace(sid, expected=None):
     raise FileNotFoundError
 
 
+def card_excerpt(path, sid):
+    from . import card_excerpt as excerpts
+    from .antigravity_log import project
+
+    path = _current(path, sid)
+    return excerpts.read(project, path, sid, (path,))
+
+
 def parse_session(path, sid):
     from .antigravity_log import project
 
@@ -226,7 +234,7 @@ agents.register(
     list_live=N("antigravity_live", "list_live"), modes={"liveSource": "process"},
     catalog_status=catalog_status,
     launch_argv=launch_argv, terminal_launch=N("actions", "open_in_terminal"),
-    parse_session=parse_session, convert_reader=convert_reader, convert_writer=conversion,
+    card_excerpt=card_excerpt, parse_session=parse_session, convert_reader=convert_reader, convert_writer=conversion,
     validate_workspace=validate_workspace, rename=N("actions", "rename_session"),
     feed_page=N("antigravity_log", "feed_page"), live_transcript=live_transcript,
     touched_files=lambda path: {"cwd": None, "files": []},

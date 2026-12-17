@@ -383,11 +383,24 @@ def sensitive_copies(paths) -> bool:
 
 def parse_lineage(path: str, session_id: str) -> SessionFacts:
     """The selected conversation, for excerpts, prompts and model context."""
+    return _read_lineage(_selected_parts(path, session_id), session_id)
+
+
+def _selected_parts(path, session_id):
     from . import codex_procs, codex_rollouts
 
-    head = codex_procs.selected_rollout(session_id) or path
-    parts = codex_rollouts.lineage(head)
-    return _parse(head, session_id, None, None, None, None, parts, project=True)
+    return tuple(codex_rollouts.lineage(codex_procs.selected_rollout(session_id) or path))
+
+
+def _read_lineage(parts, session_id):
+    return _parse(parts[-1].path, session_id, None, None, None, None, parts, project=True)
+
+
+def card_excerpt(path, session_id):
+    from . import card_excerpt as excerpts
+
+    parts = _selected_parts(path, session_id)
+    return excerpts.read(_read_lineage, parts, session_id, (part.path for part in parts))
 
 
 def _keep_excerpt_record(raw: bytes) -> bytes:

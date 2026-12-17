@@ -8,7 +8,7 @@ import path from "node:path";
 import { expect, test } from "./fixtures.mjs";
 import { antigravity, assertNativeCopy, seed } from "./antigravity-corpus.mjs";
 
-async function withCatalog(check) {
+async function withCatalog(page, check) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "atlas-antigravity-e2e-")));
   const python = process.env.E2E_PYTHON || "/usr/bin/python3";
   const cwd = path.join(root, "Workspace with spaces");
@@ -35,6 +35,8 @@ print(json.dumps(dict(claude=x.CLAUDE_ID, codex=x.CODEX_ID)))
       catch { return 0; }
     }, { timeout: 15000 }).toBe(3);
     await check({ base, cwd, sources, root, python });
+    // Stop the catalog's background refresh before taking its private server offline.
+    await page.close();
   } finally {
     if (server?.exitCode === null) {
       server.kill();
@@ -65,7 +67,7 @@ async function embedded(page, lang, base, sid) {
 }
 
 test("Antigravity resumes directly and transfers a copy to Claude Code", async ({ page, lang }) => {
-  await withCatalog(async ({ base, cwd, root }) => {
+  await withCatalog(page, async ({ base, cwd, root }) => {
     const frame = await embedded(page, lang, base, antigravity);
     const launches = () => page.evaluate(() => window.launches.map(msg => msg.launch));
     await expect(frame.locator("#card .sub .agent-badge")).toHaveText("Antigravity");
@@ -93,7 +95,7 @@ test("Antigravity resumes directly and transfers a copy to Claude Code", async (
 
 for (const source of ["claude", "codex"]) {
   test("embedded Resume with Antigravity opens native history directly from " + source, async ({ page, lang }) => {
-    await withCatalog(async ({ base, cwd, sources, python, root }) => {
+    await withCatalog(page, async ({ base, cwd, sources, python, root }) => {
       const sid = sources[source];
       const frame = await embedded(page, lang, base, sid);
       const modal = frame.locator("#modal");
@@ -121,7 +123,7 @@ for (const source of ["claude", "codex"]) {
 }
 
 test("outside Obsidian Antigravity previews the copy before showing its resume command", async ({ page, lang }) => {
-  await withCatalog(async ({ base, cwd, sources, python, root }) => {
+  await withCatalog(page, async ({ base, cwd, sources, python, root }) => {
     await page.goto(`${base}/?lang=${lang}#s=${sources.claude}`);
     const writes = [];
     page.on("request", req => {

@@ -171,6 +171,7 @@ OPS = {
     "validate_workspace": ("validate_workspace", "(conn, cwd, sid)"),
     "commands": ("command catalog", "()"),
     "catalog_status": ("catalog availability", "(conn)"),
+    "card_excerpt": ("file-backed search detail", "(path, sid)"),
     "local_state": ("search detail", "(conn, sid)"),
     "load_prompts": ("catalog prompts", "(conn, sid, limit)"),
     "activity_price": ("query-time pricing", "(row, prices, *, warm=False)"),

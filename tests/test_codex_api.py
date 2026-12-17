@@ -144,3 +144,56 @@ def test_upgrade_from_schema_10_rebuilds_claude_rows_as_claude(atlas_env, write_
     row = conn.execute("SELECT agent FROM sessions WHERE session_id=?", (CLAUDE_ID,)).fetchone()
     assert row["agent"] == "claude"
     assert search.load_session(conn, CLAUDE_ID)["title"] == "ручное"
+
+
+def test_card_can_open_without_parsing_and_reuses_only_current_excerpts(both, live_server, monkeypatch):
+    from atlas import codex_parse
+
+    calls = []
+    parse = codex_parse._parse
+
+    def counted(*args, **kwargs):
+        calls.append(args[0])
+        return parse(*args, **kwargs)
+
+    monkeypatch.setattr(codex_parse, "_parse", counted)
+    base, _ = live_server
+
+    def get(query):
+        with urllib.request.urlopen(f"{base}/api/session/{TID}{query}", timeout=5) as response:
+            return json.load(response)
+
+    card = get("?view=card")
+    assert not calls
+    assert card["state_pending"] and card["actions"]["resume_command"]
+    state = get("?view=state&agent=codex")
+    assert state["state"]["last_answer"] == "готово"
+    assert get("")["state"] == state["state"]
+    assert len(calls) == 1
+    with open(both["rollout"], "a") as out:
+        out.write(cx_agent("fresh reply"))
+    assert get("?view=state&agent=codex")["state"]["last_answer"] == "fresh reply"
+    assert len(calls) == 2
+    Path(both["rollout"]).unlink()
+    assert get("?view=state&agent=codex") == {"state": None}
+
+
+def test_search_reads_do_not_wait_for_the_index_writer_after_config_change(both, live_server, monkeypatch):
+    from atlas import catchup
+
+    calls = []
+    monkeypatch.setattr(catchup, "catch_up", lambda **kw: calls.append(kw) or True)
+    conn = both["conn"]
+    db.set_meta(conn, "config_fingerprint", "previous")
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for url in ("/api/sessions", f"/api/session/{TID}?view=card", f"/api/session/{TID}?view=state&agent=codex"):
+            with urllib.request.urlopen(live_server[0] + url, timeout=2) as response:
+                assert json.load(response).get("error") is None
+        assert any(call.get("now") for call in calls)
+    finally:
+        conn.rollback()
+    assert db.get_meta(conn, "config_fingerprint") == "previous"
+    assert index.reindex_due(conn)
+    assert db.get_meta(conn, "config_fingerprint") != "previous"

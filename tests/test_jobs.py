@@ -206,3 +206,16 @@ def test_background_list_skips_stopped_jobs_spares_and_reused_pids(atlas_env, wr
     assert active.background_jobs(conn, table=table, **kw) == []
     _job(files)
     assert active.background_jobs(conn, table={k: v for k, v in table.items() if k != 300}, **kw) == []
+
+
+def test_unrelated_background_job_skips_process_inventory(files, monkeypatch):
+    def unexpected():
+        pytest.fail("No candidate job for this card")
+
+    monkeypatch.setattr(live_processes, "process_table", unexpected)
+    files(100, PARENT)
+    _job(files)
+    assert jobs.live_job(None, PARENT) is None
+    files(100, PARENT, parkedJobId=JOB_ID)
+    monkeypatch.setattr(live_processes, "process_table", lambda: TABLE)
+    assert jobs.live_job(None, PARENT)["job_id"] == JOB_ID

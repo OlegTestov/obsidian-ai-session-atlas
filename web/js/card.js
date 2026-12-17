@@ -163,7 +163,11 @@ function actionBar(s) {
   return bar;
 }
 
+let cardRequest;
 async function openCard(id) {
+  cardRequest?.abort();
+  cardRequest = new AbortController();
+  const { signal } = cardRequest;
   state.current = id;
   writeHash();
   document.querySelectorAll(".row").forEach(r =>
@@ -177,13 +181,36 @@ async function openCard(id) {
   // Skip the flash on fast reads. Announce the hint only if the request takes a while.
   const show = window.setTimeout(() => status.appendChild(el("strong", null, i18n("card.loading"))), 150);
   const hint = window.setTimeout(() => status.appendChild(el("span", null, i18n("card.loadingHint"))), 2500);
-  let s;
-  try { s = await api("/api/session/" + encodeURIComponent(id)); }
-  catch (e) { body.replaceChildren(el("p", "empty", i18n("common.error", { msg: e.message }))); return; }
-  finally { window.clearTimeout(show); window.clearTimeout(hint); }
-  // Another selection (even a second click on the same row) owns a different body.
-  if (!card.contains(body)) return;
+  const url = "/api/session/" + encodeURIComponent(id);
+  try {
+    const s = await api(url + "?view=card", null, signal);
+    if (signal.aborted || !card.contains(body)) return;
+    if (s.error) throw new Error(s.error);
+    const lead = renderCard(card, body, s);
+    if (!s.state_pending) return;
+    // Keep the indexed prompt and actions usable while reading the transcript.
+    lead.appendChild(status);
+    let detail;
+    try {
+      detail = await api(url + "?view=state&agent=" + encodeURIComponent(s.agent), null, signal);
+    } catch (error) {
+      if (signal.aborted) return;
+      const retry = el("button", "ghost", i18n("feed.retry"));
+      retry.addEventListener("click", () => openCard(id));
+      status.replaceWith(el("p", "note", i18n("common.error", { msg: error.message })), retry);
+      return;
+    }
+    if (!signal.aborted) lead.replaceWith(stateBlock(detail.state));
+  } catch (error) {
+    if (!signal.aborted) body.replaceChildren(el("p", "empty", i18n("common.error", { msg: error.message })));
+  } finally {
+    window.clearTimeout(show);
+    window.clearTimeout(hint);
+  }
+}
 
+function renderCard(card, body, s) {
+  const id = s.session_id;
   const frag = document.createDocumentFragment();
   const h3 = el("h3", null, s.title || id);
   const caps = AtlasLogic.capabilities(s);
@@ -210,7 +237,8 @@ async function openCard(id) {
   const lineage = lineageBlock(s);
   if (lineage) frag.appendChild(lineage);
 
-  frag.appendChild(stateBlock(s.state));
+  const lead = stateBlock(s.state);
+  frag.appendChild(lead);
   if (AtlasLogic.findAgent(s.agent)?.ai_backend) {
     frag.appendChild(summaryBlock(s.summary, s.card_line, s.topic_confidence));
   }
@@ -253,6 +281,7 @@ async function openCard(id) {
 
   body.replaceChildren(frag);
   card.replaceChildren(body, actionBar(s));
+  return lead;
 }
 
 // The title goes both to the catalog and to the agent itself: Claude Code reads an appended record,

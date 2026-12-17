@@ -165,6 +165,23 @@ def test_skills_in_an_ancestor_are_available_after_revert(codex_home, rollout):
     assert codex_skills.available(codex_home, []) == [{"name": "review", "description": "Review changes"}]
 
 
+def test_excerpt_tracks_selected_head_and_replaced_ancestor(atlas_env, codex_home, rollout, monkeypatch):
+    base = Path(rollout(*turn("base", 1)))
+    old = rollout(*turn("old", 2), segment=A)
+    selected = old
+    monkeypatch.setattr(codex_procs, "selected_rollout", lambda _: selected)
+    assert codex_parse.card_excerpt(old, TID)["last_answer"] == "reply old"
+    selected = rollout(segment=B, history=base_ref(TID, base.stat().st_size))
+    assert codex_parse.card_excerpt(old, TID)["last_answer"] == "reply base"
+    # Same size and mtime, same head, new file.
+    replacement = base.with_suffix(".tmp")
+    replacement.write_bytes(base.read_bytes().replace(b"reply base", b"reply next"))
+    stamp = base.stat().st_mtime_ns
+    os.utime(replacement, ns=(stamp, stamp))
+    replacement.replace(base)
+    assert codex_parse.card_excerpt(old, TID)["last_answer"] == "reply next"
+
+
 def test_selected_sqlite_rollout_and_live_writer_precedence(atlas_env, codex_home, rollout):
     base = rollout(*turn("base", 1))
     old = rollout(*turn("selected", 2), segment=A)

@@ -39,9 +39,6 @@ def live_job(conn: sqlite3.Connection | None, session_id: str, sessions_dir: str
              table: dict | None = None) -> dict | None:
     """The running job a session goes on in, or None: {job_id, session_id, cwd}."""
     files = claude_live._read_files(sessions_dir or claude_live.session_directory())
-    jobs = running_jobs(files, live_processes.process_table() if table is None else table)
-    if not jobs:
-        return None
     wanted = {str(d.get("parkedJobId")) for d in files
               if str(d["sessionId"]) == session_id and d.get("parkedJobId")}
     sessions = {session_id}
@@ -49,6 +46,11 @@ def live_job(conn: sqlite3.Connection | None, session_id: str, sessions_dir: str
         row = conn.execute("SELECT continued_in FROM sessions WHERE session_id=?", (session_id,)).fetchone()
         if row and row["continued_in"]:
             sessions.add(row["continued_in"])
+    # A process inventory is costly on a busy Mac. Check liveness only for a possible match.
+    if not any(d.get("jobId") and (str(d["jobId"]) in wanted or str(d["sessionId"]) in sessions)
+               for d in files):
+        return None
+    jobs = running_jobs(files, live_processes.process_table() if table is None else table)
     for job, d in sorted(jobs.items()):
         if job in wanted or str(d["sessionId"]) in sessions:
             return {"job_id": job, "session_id": str(d["sessionId"]), "cwd": d.get("cwd")}

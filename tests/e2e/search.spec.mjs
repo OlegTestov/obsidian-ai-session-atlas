@@ -341,11 +341,12 @@ test("live search: an emptied box drops the search at once, Enter skips the typi
 async function delayCard(page, error = false) {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  await page.route(`**/api/session/${ids.codexLedger}`, async route => {
-    await gate;
-    if (error) await route.fulfill({ status: 503, json: { error: "session unavailable" } });
-    else await route.continue();
-  }, { times: 1 });
+  await page.route(url => url.pathname === `/api/session/${ids.codexLedger}` && url.searchParams.get("view") === "card",
+    async route => {
+      await gate;
+      if (error) await route.fulfill({ status: 503, json: { error: "session unavailable" } });
+      else await route.continue();
+    }, { times: 1 });
   return release;
 }
 
@@ -395,4 +396,41 @@ test("session error replaces the loading status", async ({ page, open }) => {
   await expect(status).toHaveCount(0);
   await row(page, ids.codexLedger).click();
   await expect(page.locator("#card h3")).toHaveText(PHRASES.codexTitle);
+});
+
+test("the session opens while its history is pending and a late excerpt stays with its own card", async ({ page, open }) => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route(url => url.pathname === `/api/session/${ids.codexLedger}` && url.searchParams.get("view") === "state",
+    async route => {
+      await gate;
+      await route.fulfill({ json: { state: { last_answer: "STALE_EXCERPT" } } });
+    });
+  await open();
+  const card = page.locator("#card");
+  try {
+    await row(page, ids.codexLedger).waitFor();
+    await page.evaluate(id => { window.firstCard = window.openCard(id); }, ids.codexLedger);
+    await expect(card.locator("h3")).toHaveText(PHRASES.codexTitle);
+    await expect(card.locator("#bar button.primary")).toBeEnabled();
+    await expect(card.locator(".lead [role=status] strong")).toBeVisible();
+    await row(page, ids.claudeMain).click();
+    await expect(card.locator(".lead")).toContainText("raising the retry count");
+  } finally { release(); }
+  await page.evaluate(() => window.firstCard);
+  await expect(card.locator(".lead")).not.toContainText("STALE_EXCERPT");
+});
+
+test("a failed excerpt can be retried without losing the session actions", async ({ page, open }) => {
+  page.expectHttpError(/\/api\/session\//);
+  await page.route(url => url.pathname === `/api/session/${ids.codexLedger}` && url.searchParams.get("view") === "state",
+    route => route.fulfill({ status: 503, json: { error: "history unavailable" } }), { times: 1 });
+  await open();
+  await row(page, ids.codexLedger).click();
+  const lead = page.locator("#card .lead");
+  await expect(lead).toContainText("history unavailable");
+  await expect(page.locator("#bar button.primary")).toBeEnabled();
+  await lead.locator("button").click();
+  await expect(lead).toContainText("Rounding fixed in ledger.py.");
+  await expect(lead.locator("[role=status]")).toHaveCount(0);
 });

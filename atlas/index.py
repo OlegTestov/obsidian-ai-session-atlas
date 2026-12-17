@@ -42,10 +42,14 @@ def index_all(conn: sqlite3.Connection, roots: Mapping[str, str] | None = None,
                            paced=paced, rebuild=rebuild, agent=agent)
 
 
-def reindex_due(conn: sqlite3.Connection) -> bool:
+def reindex_due(conn: sqlite3.Connection, *, read_only: bool = False) -> bool:
     """Settings invalidate all projections; parser revisions refresh only their own kind."""
     fingerprint = config.index_fingerprint()
     if db.get_meta(conn, "config_fingerprint") != fingerprint:
+        # A page read must not wait on the writer. The index command records the change
+        # and the due flag together before starting its pass.
+        if read_only:
+            return True
         db.set_meta(conn, "config_fingerprint", fingerprint)
         db.set_meta(conn, "needs_reindex", "1")
         conn.commit()

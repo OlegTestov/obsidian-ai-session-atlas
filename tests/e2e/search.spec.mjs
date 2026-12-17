@@ -337,3 +337,62 @@ test("live search: an emptied box drops the search at once, Enter skips the typi
   await sent;
   await expect(page.locator("#list")).toHaveAttribute("data-q", word);
 });
+
+async function delayCard(page, error = false) {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route(`**/api/session/${ids.codexLedger}`, async route => {
+    await gate;
+    if (error) await route.fulfill({ status: 503, json: { error: "session unavailable" } });
+    else await route.continue();
+  }, { times: 1 });
+  return release;
+}
+
+test("slow session shows progress, explains the wait and clears on success", async ({ page, open, lang }) => {
+  const release = await delayCard(page);
+  await open();
+  await row(page, ids.codexLedger).click();
+  const status = page.locator("#card [role=status]");
+  try {
+    await expect(status).toBeVisible();
+    await expect(status).toHaveText(lang === "ru" ? "Загружаем сессию…" : "Loading session…");
+    const animation = () => status.locator("strong").evaluate(node => getComputedStyle(node, "::before").animationName);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    expect(await animation()).not.toBe("none");
+    await expect(status).toContainText(lang === "ru" ? "чуть больше времени" : "a little longer");
+    await search(page, PHRASES.codexOnly);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await animation()).toBe("none");
+    await expect(status).toBeVisible();
+  } finally { release(); }
+  await expect(page.locator("#card h3")).toHaveText(PHRASES.codexTitle);
+  await expect(status).toHaveCount(0);
+});
+
+test("a late session response cannot replace a newer selection", async ({ page, open }) => {
+  const release = await delayCard(page);
+  await open();
+  await row(page, ids.codexLedger).waitFor();
+  await page.evaluate(id => { window.firstCard = window.openCard(id); }, ids.codexLedger);
+  await row(page, ids.claudeMain).click();
+  const title = page.locator("#card h3");
+  try { await expect(title).toContainText("flaky login"); }
+  finally { release(); }
+  await page.evaluate(() => window.firstCard);
+  await expect(title).toContainText("flaky login", { timeout: 500 });
+});
+
+test("session error replaces the loading status", async ({ page, open }) => {
+  page.expectHttpError(/\/api\/session\//);
+  const release = await delayCard(page, true);
+  await open();
+  await row(page, ids.codexLedger).click();
+  const status = page.locator("#card [role=status]");
+  try { await expect(status.locator("strong")).toBeVisible(); }
+  finally { release(); }
+  await expect(page.locator("#card")).toContainText("session unavailable");
+  await expect(status).toHaveCount(0);
+  await row(page, ids.codexLedger).click();
+  await expect(page.locator("#card h3")).toHaveText(PHRASES.codexTitle);
+});

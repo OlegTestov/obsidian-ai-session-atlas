@@ -366,6 +366,8 @@ window.I18N.add({ "es": {
   "search.autoOnTitle": "Tema, descripción y “Qué se hizo” — para nuevas sesiones (más antiguas de media hora) y con mensajes nuevos; hasta {max} por ejecución. Ejecuta mediante {agent} sin vista previa y usa tus límites de suscripción. Última ejecución: {last}, siguiente: {next}.",
   "search.autoOffTitle": "Desactivado. Al activarse, cada {interval} min se actualizan el tema, descripción y “Qué se hizo” para sesiones nuevas y cambiadas (hasta {max} por ejecución) — mediante {agent}, sin vista previa, usando tus límites de suscripción.",
   "card.pick": "Selecciona una sesión a la izquierda",
+  "card.loading": "Cargando la sesión…",
+  "card.loadingHint": "Puede tardar un poco más. Puedes seguir buscando.",
   "delete.menu": "Eliminar sesión…",
   "delete.title": "¿Eliminar “{title}”?",
   "delete.note": "Elimina la sesión de este equipo permanentemente ({size}): no va a la papelera, no se puede deshacer. Ya no se puede reanudar.",

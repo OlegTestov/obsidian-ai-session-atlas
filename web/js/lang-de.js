@@ -366,6 +366,8 @@ window.I18N.add({ "de": {
   "search.autoOnTitle": "Thema, Beschreibung und „Erledigte Aufgaben“ — für neue Sitzungen (älter als eine halbe Stunde) und solche mit neuen Nachrichten; bis zu {max} pro Durchlauf. Ausführung über {agent} ohne Vorschau und Nutzung deiner Abonnement-Limits. Letzter Durchlauf: {last}, nächster: {next}.",
   "search.autoOffTitle": "Aus. Wenn aktiviert, werden alle {interval} Min. das Thema, die Beschreibung und „Erledigte Aufgaben“ für neue und geänderte Sitzungen (bis zu {max} pro Durchlauf) aktualisiert — über {agent}, ohne Vorschau, unter Verwendung deiner Abonnement-Limits.",
   "card.pick": "Sitzung links auswählen",
+  "card.loading": "Sitzung wird geladen…",
+  "card.loadingHint": "Das kann etwas länger dauern. Du kannst weitersuchen.",
   "delete.menu": "Sitzung löschen…",
   "delete.title": "„{title}“ löschen?",
   "delete.note": "Löscht die Sitzung dauerhaft von diesem Computer ({size}): nicht in den Papierkorb, kann nicht rückgängig gemacht werden. Sie kann nicht mehr fortgesetzt werden.",

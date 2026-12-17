@@ -117,6 +117,8 @@
 
       // --- session card ---
       "card.pick": "Pick a session on the left",
+      "card.loading": "Loading session…",
+      "card.loadingHint": "This may take a little longer. You can keep searching.",
       "delete.menu": "Delete session…",
       "delete.title": "Delete “{title}”?",
       "delete.note": "Deletes the session from this computer for good ({size}): not to the Trash, it cannot be undone. It can no longer be resumed.",
@@ -411,6 +413,8 @@
 
       // --- session card ---
       "card.pick": "Выбери сессию слева",
+      "card.loading": "Загружаем сессию…",
+      "card.loadingHint": "Нужно чуть больше времени. Можно продолжать поиск.",
       "delete.menu": "Удалить сессию…",
       "delete.title": "Удалить «{title}»?",
       "delete.note": "Сессия удаляется с компьютера насовсем ({size}): не в Корзину, отменить нельзя. Продолжить её больше не получится.",

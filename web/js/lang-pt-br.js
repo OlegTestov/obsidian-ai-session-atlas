@@ -366,6 +366,8 @@ window.I18N.add({ "pt-BR": {
   "search.autoOnTitle": "Tópico, descrição e “O que foi feito” — para novas sessões (mais antigas que meia hora) e aquelas com novas mensagens; até {max} por execução. Executa através do {agent} sem prévia e usa seus limites de assinatura. Última execução: {last}, próxima: {next}.",
   "search.autoOffTitle": "Desativado. Quando ativado, a cada {interval} min o tópico, descrição e “O que foi feito” são atualizados para sessões novas e alteradas (até {max} por execução) — através do {agent}, sem prévia, usando seus limites de assinatura.",
   "card.pick": "Escolha uma sessão à esquerda",
+  "card.loading": "Carregando a sessão…",
+  "card.loadingHint": "Pode demorar um pouco mais. Você pode continuar pesquisando.",
   "delete.menu": "Excluir sessão…",
   "delete.title": "Excluir “{title}”?",
   "delete.note": "Exclui a sessão deste computador permanentemente ({size}): não vai para a Lixeira, não pode ser desfeito. Não poderá mais ser retomada.",

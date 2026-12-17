@@ -366,6 +366,8 @@ window.I18N.add({ "zh-CN": {
   "search.autoOnTitle": "主题、描述和“已完成的工作” — 用于新会话（超过半小时）及包含新消息的会话；每轮最多 {max} 个。通过 {agent} 运行且不显示预览，消耗你的订阅额度。上次运行：{last}，下次：{next}。",
   "search.autoOffTitle": "关闭。开启后，每 {interval} 分钟将更新新和更改的会话的主题、描述和“已完成的工作”（每轮最多 {max} 个）— 通过 {agent} 运行，不显示预览，消耗你的订阅额度。",
   "card.pick": "在左侧选择一个会话",
+  "card.loading": "正在加载会话…",
+  "card.loadingHint": "可能还需要一点时间。加载期间仍可继续搜索。",
   "delete.menu": "删除会话…",
   "delete.title": "删除 “{title}”？",
   "delete.note": "从此电脑永久删除会话 ({size})：不会进入回收站，无法撤销。将无法继续运行。",

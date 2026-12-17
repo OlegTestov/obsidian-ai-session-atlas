@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.27.1] - 2026-12-17
+
+### Changed
+
+- Search shows a loading indicator while a session opens and lets you know you can keep searching during a longer wait.
+
+### Fixed
+
+- When you switch sessions quickly, a late response can no longer replace the session you just selected.
+
 ## [2.27.0] - 2026-12-16
 
 ### Added

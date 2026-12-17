@@ -366,6 +366,8 @@ window.I18N.add({ "fr": {
   "search.autoOnTitle": "Sujet, description et « Travail effectué » — pour les nouvelles sessions (plus vieilles d’une demi-heure) et celles avec de nouveaux messages ; jusqu’à {max} par exécution. Exécuté via {agent} sans aperçu et utilise vos limites d’abonnement. Dernière exécution : {last}, prochaine : {next}.",
   "search.autoOffTitle": "Désactivé. Lorsqu’il est activé, le sujet, la description et le « Travail effectué » sont mis à jour toutes les {interval} min pour les sessions nouvelles et modifiées (jusqu’à {max} par exécution) — via {agent}, sans aperçu, en utilisant vos limites d’abonnement.",
   "card.pick": "Choisir une session à gauche",
+  "card.loading": "Chargement de la session…",
+  "card.loadingHint": "Cela peut prendre un peu plus de temps. Vous pouvez poursuivre la recherche.",
   "delete.menu": "Supprimer la session…",
   "delete.title": "Supprimer «{title}» ?",
   "delete.note": "Supprime définitivement la session de cet ordinateur ({size}) : pas vers la corbeille, l’action est irréversible. Elle ne pourra plus être reprise.",

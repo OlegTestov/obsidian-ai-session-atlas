@@ -170,11 +170,19 @@ async function openCard(id) {
     r.setAttribute("aria-selected", String(r.dataset.id === id)));
   const card = $("#card");
   const body = el("div", null); body.id = "card-body";
+  const status = el("div", "card-loading");
+  status.setAttribute("role", "status");
+  body.appendChild(status);
   card.replaceChildren(body);
-  body.replaceChildren(el("p", "empty", "…"));
+  // Skip the flash on fast reads. Announce the hint only if the request takes a while.
+  const show = window.setTimeout(() => status.appendChild(el("strong", null, i18n("card.loading"))), 150);
+  const hint = window.setTimeout(() => status.appendChild(el("span", null, i18n("card.loadingHint"))), 2500);
   let s;
   try { s = await api("/api/session/" + encodeURIComponent(id)); }
   catch (e) { body.replaceChildren(el("p", "empty", i18n("common.error", { msg: e.message }))); return; }
+  finally { window.clearTimeout(show); window.clearTimeout(hint); }
+  // Another selection (even a second click on the same row) owns a different body.
+  if (!card.contains(body)) return;
 
   const frag = document.createDocumentFragment();
   const h3 = el("h3", null, s.title || id);

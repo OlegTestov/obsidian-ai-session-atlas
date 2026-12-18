@@ -21,7 +21,7 @@ from .parse import SessionFacts, _add_seen, _harvest_all, _harvest_tickets, _tur
 AGENT = agents.CODEX
 PARSE_VERSION = 5     # 5: all rollout locations participate in sensitivity
 _UUID = agents.id_pattern(AGENT)[1:-1]
-ROLLOUT_ID = re.compile(rf"^rollout-.*?-({_UUID})(?:_({_UUID}))?\.jsonl$")
+ROLLOUT_ID = re.compile(rf"^rollout-.*?-({_UUID})(?:_({_UUID}))?\.jsonl(?:\.zst)?$")
 PATCH_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): *(.+?)\s*$", re.M)
 # `exec` runs model-written JavaScript; the shell command is the `cmd:` string inside it.
 JS_CMD = re.compile(r"""\bcmd\s*:\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)""")

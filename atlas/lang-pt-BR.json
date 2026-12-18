@@ -9,6 +9,7 @@
     "opencode.starting": "O serviço OpenCode ainda está iniciando. Tente novamente em instantes.",
     "opencode.unauthorized": "Atlas não pôde autenticar o serviço local OpenCode.",
     "opencode.ready": "O serviço OpenCode está pronto.",
+    "codex.zst_unreadable": "Sessões compactadas do Codex não lidas: {n}. Instale o zstd (brew install zstd) para incluí-las.",
     "opencode.version_warning": "Esta versão do serviço está fora do intervalo testado (2.3.2).",
     "opencode.session_missing": "O ID da sessão não pôde ser confirmado no banco de dados do OpenCode.",
     "opencode.profile": "O serviço OpenCode usa um banco de dados diferente do catálogo Atlas: {path}. Selecione essa pasta de dados no Atlas ou inicie o serviço com o perfil pretendido.",

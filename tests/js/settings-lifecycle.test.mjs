@@ -315,6 +315,19 @@ it("Sessions and classification wait for startup and share a single slow status 
   } finally { start.resolve(true); await tab.hide(); }
 });
 
+it("Sessions adds the server's note about compressed Codex files it cannot read", async () => {
+  const { tab, open, plugin } = context({ rendering: true });
+  plugin.healthInfo = async () => ({ app: "session-atlas" });
+  const note = "Compressed Codex sessions not read: 2. Install zstd (brew install zstd) to include them.";
+  plugin.atlasRequest = async () => ({ status: 200,
+    data: { sessions: 5, sources_note: { unreadable: 2, message: note } } });
+  open();
+  try {
+    await settled();
+    assert.equal(status(tab).desc, "setup.indexed " + note);
+  } finally { await tab.hide(); }
+});
+
 it("Sessions retries transient failures without reopening, backs off, then recovers", async () => {
   const ticks = [];
   const view = { setTimeout(fn, ms) { ticks.push({fn, ms}); }, clearTimeout() {} };

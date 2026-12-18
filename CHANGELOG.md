@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.27.3] - 2026-12-18
+
+### Added
+
+- Codex sessions that Codex compressed to `.jsonl.zst` stay in search, cards and the conversation view. Reading them needs Python 3.14 or the `zstd` program; otherwise Settings shows how many were not read.
+
+### Changed
+
+- The Claude Code status line shows the effort level next to the model, for example `Opus 5.5 (medium)`.
+
 ## [2.27.2] - 2026-12-17
 
 ### Changed

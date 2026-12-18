@@ -47,6 +47,10 @@ MESSAGES: dict[str, dict] = {
     "opencode.unauthorized": {"en": "Atlas could not authenticate the local OpenCode service.",
                                "ru": "Atlas не смог подтвердить подлинность локального сервиса OpenCode."},
     "opencode.ready": {"en": "The OpenCode service is ready.", "ru": "Сервис OpenCode готов."},
+    "codex.zst_unreadable": {
+        "en": "Compressed Codex sessions not read: {n}. Install zstd (brew install zstd) to include them.",
+        "ru": "Не прочитано сжатых сессий Codex: {n}. Установи zstd (brew install zstd), "
+              "чтобы они попали в каталог."},
     "opencode.version_warning": {"en": "This service version is outside the tested range (2.3.2).",
                                   "ru": "Эта версия сервиса не проверена в Atlas (проверена 2.3.2)."},
     "opencode.session_missing": {"en": "The session ID could not be confirmed in the OpenCode database.",

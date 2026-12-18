@@ -9,6 +9,7 @@
     "opencode.starting": "OpenCode 服务仍在启动中。请稍后重试。",
     "opencode.unauthorized": "Atlas 无法验证本地 OpenCode 服务。",
     "opencode.ready": "OpenCode 服务就绪。",
+    "codex.zst_unreadable": "未读取的 Codex 压缩会话：{n}。安装 zstd（brew install zstd）即可包含它们。",
     "opencode.version_warning": "此服务版本超出测试范围 (2.3.2)。",
     "opencode.session_missing": "在 OpenCode 数据库中无法确认会话 ID。",
     "opencode.profile": "OpenCode 服务使用的数据库与 Atlas 目录不同：{path}。请在 Atlas 中选择该数据文件夹或使用目标配置启动服务。",

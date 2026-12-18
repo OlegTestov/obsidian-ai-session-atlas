@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from itertools import islice
 from threading import Lock
 
-from . import codex_parse, codex_projection, codex_rollouts
+from . import codex_parse, codex_projection, codex_rollouts, codex_zst
 
 # Reasoning and message items (they carry base64 images) are never needed here: skipped undecoded.
 _SKIP = re.compile(rb'"payload":\s*\{"type":\s*"(?:message|reasoning)"'
@@ -481,6 +481,7 @@ def session_files(path: str) -> dict:
     if len(parts) > 1:
         return _file_list(_files_in_lineage(parts), codex_rollouts.session_meta(path).get("cwd"))
     try:
+        path = codex_zst.local(path)
         st = os.stat(path)
     except OSError:
         return {"cwd": None, "files": []}

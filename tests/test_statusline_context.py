@@ -66,6 +66,21 @@ def test_english_and_russian(isolated):
     assert statusline.line(SAMPLE, "ru") == "Opus 5.5 · контекст 227k · сжатие ~467k · окно 1M"
 
 
+def test_effort_follows_the_model():
+    data = {"model": {"display_name": "Opus 5.5"}, "effort": {"level": "medium"}}
+    assert statusline.line(data) == "Opus 5.5 (medium)"
+    assert statusline.line({"model": {"display_name": "M"}, "effort": {"level": " xhigh "}}) == "M (xhigh)"
+
+
+@pytest.mark.parametrize("effort", [None, "high", {}, {"level": ""}, {"level": 3}, {"level": None}])
+def test_missing_or_bad_effort_shows_the_model_alone(effort):
+    assert statusline.line({"model": {"display_name": "M"}, "effort": effort}) == "M"
+
+
+def test_effort_without_a_model_name_is_not_shown():
+    assert statusline.line({"effort": {"level": "low"}}) == ""
+
+
 def test_no_setting_means_window_minus_buffer():
     assert compact(payload()) == "compact at ~967k"
 

@@ -9,6 +9,7 @@
     "opencode.starting": "OpenCodeサービスを起動中です。しばらく待ってから再度お試しください。",
     "opencode.unauthorized": "AtlasはローカルのOpenCodeサービスを認証できませんでした。",
     "opencode.ready": "OpenCodeサービスの準備が完了しました。",
+    "codex.zst_unreadable": "読み込めなかった圧縮済みCodexセッション：{n}件。zstd（brew install zstd）をインストールすると含まれます。",
     "opencode.version_warning": "このサービスバージョンはテスト範囲外です (2.3.2)。",
     "opencode.session_missing": "OpenCodeデータベースでセッションIDを確認できませんでした。",
     "opencode.profile": "OpenCodeサービスはAtlasのカタログとは異なるデータベースを使用しています: {path}。Atlasでそのデータフォルダを選択するか、意図したプロファイルでサービスを開始してください。",

@@ -27,6 +27,8 @@ from . import (
     catchup,
     classify,
     codex_exec,
+    codex_rollouts,
+    codex_zst,
     config,
     convert,
     db,
@@ -340,6 +342,10 @@ class Handler(BaseHTTPRequestHandler):
                         status["ai_busy"] = True
                     status["search_index"] = search_health.status(conn)
                     status["opencode"] = agent_opencode.status(conn)
+                    unread = codex_zst.unreadable(codex_rollouts.codex_home())
+                    if unread:
+                        status["sources_note"] = {"unreadable": unread,
+                                                  "message": msg("codex.zst_unreadable", n=unread)}
                     found = opencode_service.discover()
                     status["opencode_service"] = {"state": found.state, "version": found.version,
                                                   "message": msg("opencode." + found.state)}

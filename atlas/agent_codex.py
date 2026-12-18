@@ -8,7 +8,7 @@ import sys
 import uuid
 from collections import defaultdict
 
-from . import agents, catalog, codex_app, codex_parse, codex_procs, codex_rollouts
+from . import agents, catalog, codex_app, codex_parse, codex_procs, codex_rollouts, codex_zst
 from .catalog_contract import CatalogPolicy, Discovery, SourceContext, SourceFacts, SourceRef, missing_root_is_empty
 from .messages import msg
 
@@ -30,6 +30,8 @@ def discover(context: SourceContext) -> Discovery:
     except OSError:
         root_complete = False
     threads, _, complete = codex_rollouts.scan_inventory(context.root, folders=folders)
+    if complete:
+        codex_zst.prune()
     refs = sorted(SourceRef(agents.CODEX, path) for paths in threads.values() for path in paths)
     return Discovery("complete" if root_complete and complete else "partial", refs)
 

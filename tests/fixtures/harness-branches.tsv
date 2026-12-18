@@ -27,6 +27,7 @@ atlas/feed.py	import claude_tail	Conversation projection still uses native trans
 atlas/feed.py	import codex_feed	Conversation projection still uses native transcript records.
 atlas/feed.py	import codex_parse	Conversation projection still uses native transcript records.
 atlas/feed.py	import codex_rollouts	Conversation projection still uses native transcript records.
+atlas/feed.py	import codex_zst	Conversation projection reads compressed Codex rollouts through an unpacked copy.
 atlas/feed_seek.py	import claude_tail	Feed cursor recovery still uses native transcript records.
 atlas/feed_seek.py	import codex_feed	Feed cursor recovery still uses native transcript records.
 atlas/feed_seek.py	import codex_parse	Feed cursor recovery still uses native transcript records.
@@ -46,6 +47,8 @@ atlas/server.py	'opencode'	Legacy 2.23.x catalog/index response field; see docs/
 atlas/server.py	agents.OPENCODE	Legacy 2.23.x catalog/index response field; see docs/compat.md.
 atlas/server.py	import agent_opencode	The server still owns native routes or lifecycle dependencies.
 atlas/server.py	import codex_exec	The server still owns native routes or lifecycle dependencies.
+atlas/server.py	import codex_rollouts	The index status counts compressed Codex rollouts it cannot read.
+atlas/server.py	import codex_zst	The index status counts compressed Codex rollouts it cannot read.
 atlas/server.py	import opencode_live	The server still owns native routes or lifecycle dependencies.
 atlas/server.py	import opencode_mail	The server still owns native routes or lifecycle dependencies.
 atlas/server.py	import opencode_service	The server still owns native routes or lifecycle dependencies.

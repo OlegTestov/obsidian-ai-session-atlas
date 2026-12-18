@@ -51,7 +51,16 @@ async function indexStatus(plugin, timeout) {
 
 const hasCount = info => Number.isSafeInteger(info?.sessions) && info.sessions >= 0;
 
+// The server words this note in the page language, e.g. source files it has no decoder for.
+const sourcesNote = info => (typeof info?.sources_note?.message === "string" ? info.sources_note.message : "");
+
 function catalogDetail(tab, info) {
+  const detail = indexDetail(tab, info);
+  const note = sourcesNote(info);
+  return note ? detail + " " + note : detail;
+}
+
+function indexDetail(tab, info) {
   const { plugin } = tab;
   if (info?.indexing) return plugin.t("setup.indexing");
   if (!hasCount(info)) return plugin.t("setup.indexUnknown");

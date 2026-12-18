@@ -11,7 +11,18 @@ import json
 import os
 from collections import OrderedDict, deque
 
-from . import agents, cards, claude_tail, codex_feed, codex_parse, codex_rollouts, feed_seek, prompt_queue, steps
+from . import (
+    agents,
+    cards,
+    claude_tail,
+    codex_feed,
+    codex_parse,
+    codex_rollouts,
+    codex_zst,
+    feed_seek,
+    prompt_queue,
+    steps,
+)
 from .messages import msg, plural as nplural
 
 DEFAULT_TURNS = 8
@@ -368,6 +379,7 @@ def feed_page(path: str | None, turns: int = DEFAULT_TURNS, with_events: bool = 
         return {"turns": [], "has_more": False}
     turns = max(1, min(MAX_TURNS, int(turns)))
     try:
+        path = codex_zst.local(path)   # byte offsets below count unpacked bytes
         stat = os.stat(path)
     except OSError:
         return {"turns": [], "has_more": False}

@@ -83,33 +83,32 @@ test("subscription limits fit in the header on every view", async ({ page, open,
     for (const [width, allowed] of [[360, steps.slice(1)], [600, steps], [900], [1400, [full]]]) {
       await page.setViewportSize({ width, height: 900 });
       if (width === 360) await expectHeaderControlsInBounds(page);
-      if (allowed) {
-        await expect.poll(async () => {
-          // Hidden (the last step) is allowed at 360 px only off macOS, whose fonts the steps are tuned for.
-          if (!await shown.count()) return width === 360 && process.platform !== "darwin";
-          const text = await shown.textContent();
-          return allowed.some(step => step instanceof RegExp ? step.test(text) : text === step);
-        }).toBe(true);
-      }
-      if (await shown.count()) await expect(shown.locator(".limits.warn")).toContainText("Codex");
-      await expect.poll(() => header.evaluate(node => {
-        const available = node.parentElement.getBoundingClientRect().width;
-        const versions = [...node.children];
-        const fits = versions.find(version => version.getBoundingClientRect().width <= available);
-        return fits ? fits.classList.contains("shown") : !node.querySelector(".shown");   // nothing fits: hidden
-      })).toBe(true);
-      if (!await shown.count()) continue;
-      expect(await shown.evaluate(part => {
-        const slot = document.querySelector("#header-limits-slot");
-        const nav = slot.parentElement;
-        const box = nav.getBoundingClientRect();
-        const tab = document.querySelector("#view-stats").getBoundingClientRect();
-        const help = document.querySelector("#help-btn").getBoundingClientRect();
-        const limit = part.getBoundingClientRect();
-        return getComputedStyle(slot).whiteSpace === "nowrap" && box.height === 32
-          && help.right <= box.right && limit.left >= tab.right && limit.right <= help.left
-          && limit.top >= box.top && limit.bottom <= box.bottom;
-      })).toBe(true);
+      // ResizeObserver can remove .shown between two Playwright calls. Inspect one layout per poll.
+      await expect.poll(async () => {
+        const state = await header.evaluate(node => {
+          const slot = node.parentElement;
+          const available = slot.getBoundingClientRect().width;
+          const fits = [...node.children].find(version => version.getBoundingClientRect().width <= available);
+          const part = node.querySelector(".shown");
+          if (!part || part !== fits) return { hidden: !part && !fits };
+          const nav = slot.parentElement;
+          const box = nav.getBoundingClientRect();
+          const tab = document.querySelector("#view-stats").getBoundingClientRect();
+          const help = document.querySelector("#help-btn").getBoundingClientRect();
+          const limit = part.getBoundingClientRect();
+          return {
+            text: part.textContent,
+            warning: part.querySelector(".limits.warn")?.textContent,
+            inBounds: getComputedStyle(slot).whiteSpace === "nowrap" && box.height === 32
+              && help.right <= box.right && limit.left >= tab.right && limit.right <= help.left
+              && limit.top >= box.top && limit.bottom <= box.bottom,
+          };
+        });
+        // Only a narrow Linux/Windows header can legitimately hide every step.
+        if (state.hidden) return width === 360 && process.platform !== "darwin";
+        return Boolean(state.inBounds && state.warning?.includes("Codex") &&
+          (!allowed || allowed.some(step => step instanceof RegExp ? step.test(state.text) : state.text === step)));
+      }).toBe(true);
     }
   }
   const nextLang = lang === "ru" ? "en" : "ru";

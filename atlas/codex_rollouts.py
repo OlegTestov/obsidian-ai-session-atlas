@@ -7,7 +7,7 @@ from collections import defaultdict
 from functools import lru_cache
 from typing import NamedTuple
 
-from . import agents, codex_parse
+from . import agents, codex_parse, codex_zst
 from .parse import iter_complete_lines
 from .paths import codex_dir
 
@@ -50,7 +50,7 @@ CODEX_FORK_HEAD_BYTES = 4096
 def is_codex_fork_head(path: str) -> bool:
     """A Codex fork names its source near the start of its first line (session_meta)."""
     try:
-        with open(path, "rb") as fh:
+        with open(codex_zst.local(path), "rb") as fh:
             return b'"forked_from_id"' in fh.read(CODEX_FORK_HEAD_BYTES)
     except OSError:
         return False
@@ -102,8 +102,13 @@ def scan_inventory(home, *, folders=None):
         except OSError:
             complete = False
         children.sort(key=lambda entry: entry.name)
+        plain = {entry.name for entry in children}
         for entry in children:
             try:
+                # Codex removes the source after compressing and may unpack it again on resume:
+                # while both exist, the plain file is the current one.
+                if codex_zst.compressed(entry.name) and entry.name[:-len(".zst")] in plain:
+                    continue
                 if entry.is_dir():
                     scan(entry.path, ancestors | {real}, True)
                 elif ids := codex_parse.rollout_ids(entry.name):
@@ -147,7 +152,7 @@ def preferred_copies(paths, home: str) -> dict[str, str]:
         ids = codex_parse.rollout_ids(path)
         if ids:
             try:
-                st = os.stat(path)
+                st = os.stat(codex_zst.local(path))   # a compressed copy competes by its real length
             except OSError:
                 continue
             physical = ids[1]
@@ -166,7 +171,7 @@ def session_meta(path: str, *, on_error=None) -> dict:
         cached = _meta_cache.get(path)
         if cached and cached[0] == stamp:
             return cached[1]
-        with open(path, "rb") as fh:
+        with open(codex_zst.local(path), "rb") as fh:
             raw = fh.readline(META_LINE_LIMIT)
         rec = json.loads(raw)
     except OSError:
@@ -211,27 +216,33 @@ def select(paths: list[str], saved: str | None = None, *, allow_subagent: bool =
     return max(eligible, key=lambda path: (mtime(path), path), default=None)
 
 
+def _plain(path: str) -> str:
+    return path[:-len(".zst")] if codex_zst.compressed(path) else path
+
+
 def saved_copy(paths, saved, home):
     """Resolve Codex's selected path to the most complete copy of that physical rollout."""
     physical = preferred_copies(paths, home)
     if saved:
-        target = os.path.realpath(saved)
+        target = _plain(os.path.realpath(saved))
         for path in paths:
-            if os.path.realpath(path) == target:
+            # Codex may still name the file it has since compressed, or the other way round.
+            if _plain(os.path.realpath(path)) == target:
                 saved = physical.get(codex_parse.rollout_ids(path)[1])
                 break
     return list(physical.values()), saved
 
 
 def file_stamp(path: str) -> tuple[int, int, int, int, int]:
-    st = os.stat(path)
+    """Identity and length of the readable bytes: a compressed rollout is measured unpacked."""
+    st = os.stat(codex_zst.local(path))
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
 @lru_cache(maxsize=512)
 def _boundary(path: str, offset: int, stamp: tuple) -> int:
     """Clamp an ancestor cutoff to a complete JSONL record."""
-    with open(path, "rb") as fh:
+    with open(codex_zst.local(path), "rb") as fh:
         end = min(offset, stamp[2])
         while end:
             start = max(0, end - 65536)
@@ -275,7 +286,7 @@ def lineage(head: str, home: str | None = None, *, on_error=None) -> list[Part]:
 
 
 def lines(part: Part):
-    with open(part.path, "rb") as fh:
+    with open(codex_zst.local(part.path), "rb") as fh:
         if part.end is None:
             yield from iter_complete_lines(fh)
         else:

@@ -106,7 +106,11 @@ test("three real polls apply a read-only recovery once", async ({ page, open }) 
         snapshots.push({ generation: snapshot.generation, recovery: snapshot.recovery, applied: apply(snapshot) });
         return snapshots.at(-1).applied;
       };
-      window.renderActive = (...args) => { renders++; return render(...args); };
+      // Count only renders the workspace sync asks for: Active's own polls may redraw meanwhile.
+      window.renderActive = (...args) => {
+        if (/\bsyncWorkspaces\b/.test(new Error().stack)) renders++;
+        return render(...args);
+      };
       try {
         for (let i = 0; i < 3; i++) await window.syncWorkspaces();
         return { snapshots, renders };

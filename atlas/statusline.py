@@ -1,4 +1,4 @@
-"""Claude Code status line: model, subscription limits and context window; the limits also go to a file for the catalog.
+"""Claude Code status line: model, effort, limits and context window; the limits also go to a file for the catalog.
 
 Claude Code passes the script JSON on stdin with `rate_limits` (5-hour and 7-day windows:
 `used_percentage`, `resets_at`). These numbers exist nowhere else locally, so the script
@@ -208,7 +208,11 @@ def context_segment(data: dict, lang: str = "en") -> str:
 def line(data: dict, lang: str = "en") -> str:
     five, week, until = LABELS.get(lang, LABELS["en"])
     model = data.get("model")
-    parts = [str((model.get("display_name") if isinstance(model, dict) else "") or "").strip()]
+    name = str((model.get("display_name") if isinstance(model, dict) else "") or "").strip()
+    effort = data.get("effort")
+    level = effort.get("level") if isinstance(effort, dict) else None
+    level = level.strip() if isinstance(level, str) else ""
+    parts = [f"{name} ({level})" if name and level else name]
     limits = data.get("rate_limits")
     limits = limits if isinstance(limits, dict) else {}
     for key, label in (five, week):

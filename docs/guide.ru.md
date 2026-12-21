@@ -342,6 +342,7 @@ Atlas ищет `opencode2`. Homebrew, Node, tmux и другие плагины 
   | New Claude Code session | `open-claude-code-terminal` |
   | New Codex session (когда Codex включён) | `open-codex-terminal` |
   | New OpenCode session (когда OpenCode включён) | `new-opencode-session` |
+  | Go to the next session that needs you | `next-attention` |
   | Reload the plugin (tabs and sessions stay) | `reload-plugin` |
 
   Названия команд в палитре зависят от языка плагина. У переименованных команд сохраняются ID и назначенные горячие клавиши.
@@ -583,7 +584,7 @@ Codex сначала запускается `codex delete --force <id>`: Codex �
 | `rate-limits.json` | Лимиты подписки, если строка состояния включена |
 
 Во время работы с каталогом сервер проверяет поисковый индекс каждые шесть часов и автоматически устраняет подтверждённые повреждения.
-В `search-journal.jsonl` записываются результаты проверок и изменения индекса с идентификаторами сессий и количеством строк. Текста сессий в журнале нет.
+В `search-journal.jsonl` записываются результаты проверок и изменения индекса с идентификаторами сессий и количеством строк. Текста сессий в журнале нет. В `search-checks.jsonl` результаты проверок хранятся дольше. Если проверка подтвердила повреждение индекса, журнал сохраняется в `search-corruption/` (последние пять).
 
 Настройки плагина (язык, агенты, уведомления) Obsidian хранит в
 `<vault>/.obsidian/plugins/session-atlas/data.json`. Вкладки терминала OpenCode Obsidian сохраняет

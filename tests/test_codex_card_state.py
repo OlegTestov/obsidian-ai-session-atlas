@@ -113,6 +113,30 @@ def test_background_commands_are_children_that_are_not_mcp_servers(codex_home):
     assert codex_state.background_commands(101, t, codex_home) == 2
 
 
+def test_the_terminal_tells_servers_from_background_commands(codex_home):
+    # Servers from a project's settings or `-c` are not in CODEX_HOME/config.toml.
+    mail = "/usr/bin/python3 /Users/u/Library/Application Support/session-atlas/agent_mail.py"
+    t = table((101, CODEX))
+    t[101] = (*t[101][:3], "ttys005")
+    t.update({
+        201: (101, START, mail, "ttys005"),
+        202: (101, START, "/opt/homebrew/bin/uv tool uvx mcp-atlassian", "ttys005"),
+        203: (101, START, "sleep 600", "??"),
+        204: (101, START, "/bin/zsh -f", "ttys030"),
+    })
+    assert codex_state.background_commands(101, t, codex_home) == 2
+    t = {pid: (*row[:3], "??") for pid, row in t.items()}       # no terminal to compare: count as before
+    assert codex_state.background_commands(101, t, codex_home) == 4
+
+
+def test_the_process_table_knows_terminals():
+    from atlas.live_processes import process_table
+
+    ppid, start, command, terminal = process_table()[os.getpid()]
+    assert ppid == os.getppid() and len(start.split()) == 5
+    assert "python" in command.lower() and " " not in terminal and terminal
+
+
 def test_only_the_exact_server_command_is_hidden(codex_home):
     # "run" from `uv run …` must not hide `npm run dev`; a multi-line array keeps its arguments, so an
     # unrelated python3 child still counts.

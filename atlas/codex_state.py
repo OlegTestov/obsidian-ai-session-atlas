@@ -201,13 +201,19 @@ def _is_server(command: str, servers: list[list[str]]) -> bool:
 
 
 def background_commands(pid: int, table: dict, home: str | None = None) -> int:
-    """Commands Codex left running (its "background terminals"): children of the codex process."""
+    """Commands Codex left running (its "background terminals"): children of the codex process.
+
+    MCP servers keep Codex's own terminal, wherever they are configured (project settings and `-c`
+    included); a background command gets another one or none (checked on codex-cli 0.177 and 0.179)."""
     home = home or codex_rollouts.codex_home()
     servers = mcp_servers(home)
     homes = {home, os.path.realpath(home)}
+    own = (table.get(pid) or ())[3:]
     count = 0
     for row in table.values():
         if row[0] != pid or len(row) < 3 or not row[2]:
+            continue
+        if own and own[0].startswith("tty") and row[3:] == own:
             continue
         command = row[2]
         first = os.path.basename(command.split()[0])

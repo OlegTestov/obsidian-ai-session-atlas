@@ -2753,7 +2753,7 @@ const CODEX_ID = "019a0000-0000-7000-8000-000000000001";
 
 describe("Codex screens", () => {
   const states = { idle: "idle", idle_draft: "idle", idle_after_turn: "idle", interrupted: "idle", esc_idle: "idle",
-                   status: "idle", busy: "busy", busy_queued: "busy", busy_queued_tab: "busy", exec: "waiting", exec_moved: "waiting",
+                   status: "idle", status_window: null, status_window_narrow: null, busy: "busy", busy_queued: "busy", busy_queued_tab: "busy", exec: "waiting", exec_moved: "waiting",
                    exec_long: "waiting", edit: "waiting", question: "waiting", question_multi: "waiting",
                    plan_implement: "waiting", rate_limit: "waiting",
                    // Reconstructed from a codex-cli 0.171 report: the start-up hook review, drawn at the top of a
@@ -2854,6 +2854,25 @@ describe("Codex screens", () => {
     assert.match(out.text, /Collaboration mode: {2}Default/);
     assert.match(out.text, /Permissions: +Workspace \(Ask for approval\)/);
     assert.doesNotMatch(out.text, /›|Ask Codex/);
+  });
+  it("the /status window of Codex 0.179 goes to the card and is closed over the composer", async () => {
+    const { commandOutput } = loadSrc("agents/codex-input");
+    const written = [];
+    const plugin = { screenLines: () => cx.status_window, ptyInput: async () => ({ write: (k) => written.push(k) }) };
+    const out = commandOutput(plugin, { leaf: {} }, "/status");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(out.panel, false);
+    assert.match(out.text, /^Session status\n\nModel: +gpt-5\.1 .*\n[\s\S]*Token usage:[\s\S]*Limits: .*account$/);
+    assert.doesNotMatch(out.text, /Overview|esc close|v0\.179|PROBE-OK/);
+    assert.deepEqual(written, ["\x1b"]);
+    plugin.screenLines = () => cx.status_window_narrow;
+    assert.match(commandOutput(plugin, { leaf: {} }, "/status").text, /^Session status[\s\S]*Model:/);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(written.splice(1), ["\x1b"]);
+    plugin.screenLines = () => cx.status;
+    assert.match(commandOutput(plugin, { leaf: {} }, "/status").text, /Collaboration mode/);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(written.length, 1);                       // no window: Esc would interrupt or go back
   });
   it("Claude Code screens are not Codex dialogs, and Codex screens are not Claude ones", () => {
     const claude = { ...readJson("dialog_screens.json"), ...readJson("command_screens.json") };

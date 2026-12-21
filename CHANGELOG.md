@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.0] - 2026-12-21
+
+### Added
+
+- New command **Go to the next session that needs you**. It opens the tab with a pending question first, then unread answers, longest wait first. Assign a key in Obsidian's hotkey settings.
+
+### Fixed
+
+- An idle Codex session no longer looks busy with background commands when its MCP servers come from project settings or the command line. It is listed under **Waiting for you** and sends notifications again.
+- `/status` sent from a card works with Codex 0.179: the card shows the text, and Atlas closes the window that Codex opens over its input field.
+- When Codex's own database cannot be read, the catalog keeps the titles of Codex sessions instead of indexing all of them again.
+
+### Changed
+
+- Results of the search index check are kept apart from the journal of index writes. When the check confirms a damaged index, the writes that led to it are saved.
+
 ## [2.27.3] - 2026-12-18
 
 ### Added

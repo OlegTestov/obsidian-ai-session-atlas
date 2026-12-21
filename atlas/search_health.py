@@ -24,7 +24,6 @@ RETRY_META = "search_check_retry_seconds"
 CHECK_DIR = "search-check"
 CHECK_LOCK = "search-check.lock"
 CORRUPTION_LABELS = {"malformed", "fts5 corruption", "fts5 checksum mismatch"}
-SQLITE_CORRUPT = getattr(sqlite3, "SQLITE_CORRUPT", 11)
 PERMANENT_CLONE_ERRORS = {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.ENOSYS}
 _thread = None
 _thread_lock = threading.Lock()
@@ -41,25 +40,6 @@ def _clone_file(source: Path, target: Path) -> None:
     if clonefile(os.fsencode(source), os.fsencode(target), 0):
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code))
-
-
-def _sqlite_error(exc: sqlite3.Error) -> str:
-    # Older Python lacks SQLite error codes, and FTS5 diagnostics can include blob IDs.
-    message = str(exc)
-    if isinstance(exc, sqlite3.DatabaseError) and not isinstance(exc, sqlite3.OperationalError):
-        if message == "database disk image is malformed":
-            return "malformed"
-        if message.startswith("fts5:"):
-            return "fts5 checksum mismatch" if message == "fts5: checksum mismatch" else "fts5 corruption"
-    name = getattr(exc, "sqlite_errorname", None)
-    if name and name.startswith("SQLITE_CORRUPT"):
-        return name
-    if (getattr(exc, "sqlite_errorcode", 0) & 0xFF) == SQLITE_CORRUPT:
-        return "SQLITE_CORRUPT"
-    if message in ("database is locked", "database table is locked", "database is busy",
-                   "database or disk is full", "disk I/O error"):
-        return message
-    return name or type(exc).__name__
 
 
 def _integrity(conn, table: str) -> None:
@@ -107,12 +87,12 @@ def _check_clone(path: Path, report: dict, tables, results) -> None:
                     try:
                         _integrity(conn, table)
                     except sqlite3.Error as exc:
-                        results[table] = _sqlite_error(exc)
+                        results[table] = search_journal.error_label(exc)
                     else:
                         results[table] = "ok"
         except sqlite3.Error as exc:
             for table in tables:
-                results.setdefault(table, _sqlite_error(exc))
+                results.setdefault(table, search_journal.error_label(exc))
     finally:
         _remove_clone(folder)
 
@@ -140,7 +120,7 @@ def _rebuild(path: Path, tables, report) -> None:
             try:
                 conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
             except sqlite3.Error as exc:
-                report.setdefault("checkpoint_errors", {})[table] = _sqlite_error(exc)
+                report.setdefault("checkpoint_errors", {})[table] = search_journal.error_label(exc)
 
 
 def _corruption(result: str) -> bool:
@@ -177,6 +157,7 @@ def _run_check(path, report):
         search_journal.write(path.parent, "clone_false_alarm", tables=false_alarms)
     if not confirmed:
         return
+    search_journal.keep_evidence(path.parent)
     with _timed(report, "rebuild"):
         try:
             _rebuild(path, confirmed, report)
@@ -236,7 +217,7 @@ def _new_report() -> dict:
 
 def _error(exc: Exception) -> str:
     if isinstance(exc, sqlite3.Error):
-        return _sqlite_error(exc)
+        return search_journal.error_label(exc)
     if isinstance(exc, OSError):
         return errno.errorcode.get(exc.errno, type(exc).__name__)
     return type(exc).__name__
@@ -260,6 +241,8 @@ def _finish(path: Path, report: dict, start: float) -> None:
         _record(path, report)
     except Exception as exc:
         report["status_error"] = _error(exc)
+    if report["result"] in ("ok", "repaired"):
+        search_journal.close_evidence(path.parent)
     report["seconds"] = round(time.monotonic() - start, 3)
     search_journal.write(path.parent, "check", **report)
 

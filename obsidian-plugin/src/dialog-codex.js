@@ -18,6 +18,11 @@ const COMPOSER = /^› /;
 // Messages typed while a turn runs: Enter steers the turn, Tab queues a follow-up (codex-cli 0.167).
 const QUEUE_HEAD = /^\s*• (Queued follow-up inputs|Messages to be submitted after next tool call)\b/;
 const QUEUED = /^(\s*)↳ (.*)$/;
+// /status since codex-cli 0.179: a window over the composer, ">_ Session status … v0.179.0" on top.
+// In a narrow tab the footer shortens to "←→  ↑/↓/j/k  c all  esc".
+const PANEL_FOOTER = /(· esc close|\sc all\s+esc)$/;
+const PANEL_HEAD = /^\s*>_ (\S.*?)(\s{2,}v[\d.]+)?$/;
+const PANEL_TABS = /^\s*Overview\s{2,}\S/;
 const MAX_DETAIL_LINES = 12;
 const MAX_OUTPUT_LINES = 60;
 
@@ -188,22 +193,38 @@ function codexQueued(lines) {
   return out.filter(Boolean);
 }
 
-/** What a slash command printed: the rows between its echo and the composer. {text, panel} or null. */
+/** The text of an open window such as /status, or null. */
+function codexPanel(rows) {
+  const end = lastFilled(rows) - 1;
+  if (end < 0 || !PANEL_FOOTER.test(rows[end])) return null;
+  const head = rows.slice(0, end).map((l) => PANEL_HEAD.test(l)).lastIndexOf(true);
+  if (head < 0) return null;
+  return [PANEL_HEAD.exec(rows[head])[1], ...rows.slice(head + 1, end).filter((l) => !PANEL_TABS.test(l))];
+}
+
+/** What a slash command printed: an open window, or the rows between its echo and the composer. {text, panel} or null. */
 function extractCodexCommandOutput(lines, command) {
   const rows = clean(lines);
+  const panel = codexPanel(rows);
+  if (panel) return { text: outputText(panel.slice(1), panel[0]), panel: true };
   const at = composerRow(rows);
   if (at < 0 || parseCodexDialog(rows)) return null;
   const cmd = String(command || "").trim();
   let body = rows.slice(0, at);
   const echo = cmd ? body.map((l) => l.trim() === cmd).lastIndexOf(true) : -1;
   if (echo < 0) return null;
-  body = body.slice(echo + 1);
+  body = outputText(body.slice(echo + 1));
+  return body ? { text: body, panel: false } : null;
+}
+
+function outputText(lines, title = "") {
+  let body = [...lines];
   while (body.length && !body[0].trim()) body.shift();
   while (body.length && !body[body.length - 1].trim()) body.pop();
   body = body.slice(-MAX_OUTPUT_LINES);
-  if (!body.length) return null;
   const indent = Math.min(...body.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length));
-  return { text: body.map((l) => l.slice(indent)).join("\n"), panel: false };
+  const text = body.map((l) => l.slice(indent)).join("\n");
+  return title && text ? `${title}\n\n${text}` : title || text;
 }
 
 export { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput, codexQueued };

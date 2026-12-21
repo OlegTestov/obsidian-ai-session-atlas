@@ -8,7 +8,7 @@ import sys
 import uuid
 from collections import defaultdict
 
-from . import agents, catalog, codex_app, codex_parse, codex_procs, codex_rollouts, codex_zst
+from . import agents, catalog, codex_app, codex_parse, codex_procs, codex_rollouts, codex_zst, db, search_journal
 from .catalog_contract import CatalogPolicy, Discovery, SourceContext, SourceFacts, SourceRef, missing_root_is_empty
 from .messages import msg
 
@@ -71,13 +71,16 @@ def _index_one(conn, ref, st):
     sid = codex_parse.session_id_of(ref.locator)
     paths = rollout_paths(home)
     rollouts = [p for p in paths if codex_parse.session_id_of(p) == sid]
-    selected = codex_parse.selected_paths(home, sid).get(sid)
-    path = _index_head(rollouts, selected, home) or ref.locator
+    titles, selected, error = codex_parse.catalog_state(home, (sid,) if sid else ())
+    known = {row["path"]: row for row in conn.execute("SELECT * FROM sources WHERE session_id=?", (sid,))}
+    path = _index_head(rollouts, _saved_path(selected, sid, known, rollouts), home) or ref.locator
     siblings = [p for p in rollouts if p != path]
     subagents = codex_rollouts.codex_subagents(paths).get(path, [])
-    title = codex_parse.thread_titles(home, (sid,)).get(sid) if sid else None
-    store.store_full(conn, path, st if path == ref.locator else os.stat(path),
-                    _codex_signature(path, title, siblings + subagents), subagents, None,
+    title = titles.get(sid)
+    sig = _codex_signature(path, None if error else title, siblings + subagents)
+    if error:
+        title = _stored_title(conn, sid) or title
+    store.store_full(conn, path, st if path == ref.locator else os.stat(path), sig, subagents, None,
                     agent=ref.agent, title=title, rollouts=siblings, home=home)
 
 
@@ -86,6 +89,20 @@ def _codex_signature(path: str, title: str | None, files=()) -> str:
     sig = catalog.signature(path, files, include_ctime=True) + f"|p:{codex_parse.PARSE_VERSION}"
     return sig + ("|t:" + hashlib.sha1(title.encode()).hexdigest()[:12] if title else "")
 
+
+def _untitled(sig: str | None) -> str:
+    return re.sub(r"\|t:[0-9a-f]{12}$", "", sig or "")
+
+
+def _saved_path(selected, sid, known, rollouts):
+    """Without Codex's own choice, stay on the rollout the catalog already uses."""
+    return next((path for path in known if path in rollouts), None) if selected is None else selected.get(sid)
+
+
+def _stored_title(conn, sid):
+    """The title Codex gave earlier, never one derived from the first prompt."""
+    row = conn.execute("SELECT title FROM sessions WHERE session_id=? AND title_source='recorded'", (sid,)).fetchone()
+    return row["title"] if row else None
 
 def index(conn, discovery, context, run):
     from . import store
@@ -102,15 +119,18 @@ def index(conn, discovery, context, run):
         sid = codex_parse.session_id_of(path)
         if path not in folded:
             threads[sid].append(path)
-    titles = codex_parse.thread_titles(home, threads)
-    selected = codex_parse.selected_paths(home)
+    titles, selected, error = codex_parse.catalog_state(home, threads)
+    if error:
+        # The raw message can quote a title.
+        search_journal.write(db.atlas_home(), "codex_state_unavailable", error=search_journal.error_label(error))
     previous = defaultdict(list)
     for path, row in run.known.items():
         previous[row["session_id"]].append(path)
     for sid, rollouts in threads.items():
         if sid and agents.collision(conn, sid, agents.CODEX):
             continue
-        path = _index_head(rollouts, selected.get(sid), home)
+        saved = _saved_path(selected, sid, previous[sid], rollouts)
+        path = _index_head(rollouts, saved, home)
         if not path:
             run.present.update(previous[sid])
             continue
@@ -121,10 +141,14 @@ def index(conn, discovery, context, run):
         subagents = children.get(path, [])
         siblings = [p for p in rollouts if p != path]
         stats["subagent_files"] += len(subagents)
-        sig = _codex_signature(path, title, siblings + subagents)
-        if not full and not catalog.changed(run.known.get(path), sig):
+        # Stored without a title mark, so the next successful read refreshes the title.
+        sig = _codex_signature(path, None if error else title, siblings + subagents)
+        row = run.known.get(path)
+        if not full and (_untitled(row["sig"]) == sig if error and row else not catalog.changed(row, sig)):
             run.stats["skipped"] += 1
             continue
+        if error:
+            title = _stored_title(conn, sid) or title
         try:
             store.store_full(conn, path, os.stat(path), sig, subagents, None, agent=agents.CODEX,
                              title=title, rollouts=siblings, home=home)

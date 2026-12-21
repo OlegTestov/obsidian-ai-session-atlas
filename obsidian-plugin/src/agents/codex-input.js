@@ -77,6 +77,10 @@ export function screenCommand(name) {
   return CODEX_SCREEN_COMMANDS.has(name);
 }
 
+/** The card shows the text, so a window the command opened is closed: it covers the composer. */
 export function commandOutput(plugin, tab, command) {
-  return extractCodexCommandOutput(plugin.screenLines(tab.leaf), command);
+  const out = extractCodexCommandOutput(plugin.screenLines(tab.leaf), command);
+  if (!out?.panel) return out;
+  plugin.ptyInput(tab.leaf).then((stdin) => stdin?.write("\x1b"));
+  return { ...out, panel: false };
 }

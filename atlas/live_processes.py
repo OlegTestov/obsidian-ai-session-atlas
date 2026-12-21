@@ -10,15 +10,15 @@ AGENT_FRESH_SECONDS = 90
 
 
 def process_table() -> dict[int, tuple]:
-    """pid → (ppid, start time, command). `TZ=UTC`: Claude Code writes `procStart` in UTC."""
-    out = subprocess.run(["ps", "-axo", "pid=,ppid=,lstart=,command="], capture_output=True,
+    """pid → (ppid, start time, command, terminal). `TZ=UTC`: Claude Code writes `procStart` in UTC."""
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,lstart=,tty=,command="], capture_output=True,
                          text=True, env=dict(os.environ, TZ="UTC", LC_ALL="C"), timeout=10, check=True).stdout
     table = {}
     for line in out.splitlines():
-        parts = line.split(None, 7)          # pid, ppid, 5 lstart fields, command
-        if len(parts) >= 7 and parts[0].isdigit() and parts[1].isdigit():
+        parts = line.split(None, 8)          # pid, ppid, 5 lstart fields, terminal, command
+        if len(parts) >= 8 and parts[0].isdigit() and parts[1].isdigit():
             table[int(parts[0])] = (int(parts[1]), " ".join(parts[2:7]),
-                                    parts[7] if len(parts) > 7 else "")
+                                    parts[8] if len(parts) > 8 else "", parts[7])
     return table
 
 

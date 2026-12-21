@@ -322,6 +322,7 @@ many sessions the first index can take a few minutes.
   | New Claude Code session | `open-claude-code-terminal` |
   | New Codex session (when Codex is enabled) | `open-codex-terminal` |
   | New OpenCode session (when OpenCode is enabled) | `new-opencode-session` |
+  | Go to the next session that needs you | `next-attention` |
   | Reload the plugin (tabs and sessions stay) | `reload-plugin` |
 
   Command names follow the plugin language. The renamed commands keep their IDs and saved hotkeys.
@@ -561,7 +562,7 @@ created with permissions that only your user can read. It contains:
 | `rate-limits.json` | Subscription limits, when the status line is enabled |
 
 While the catalog server is in use, it checks the search index every six hours and repairs confirmed damage automatically.
-`search-journal.jsonl` records check results and index writes with session IDs and row counts. It contains no session text.
+`search-journal.jsonl` records check results and index writes with session IDs and row counts. It contains no session text. `search-checks.jsonl` keeps the check results longer. When a check confirms a damaged index, the journal is also saved to `search-corruption/` (the last five).
 
 Plugin settings (language, agents, notifications) are stored by Obsidian in
 `<vault>/.obsidian/plugins/session-atlas/data.json`. Obsidian saves OpenCode terminal tabs with its

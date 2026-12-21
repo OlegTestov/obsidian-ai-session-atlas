@@ -12,18 +12,18 @@ const source = esbuild.buildSync({
 
 const cards = {
   en: [
-    ["Antigravity sessions", "Search, start and resume Antigravity sessions in Obsidian."],
-    ["Transfer a conversation", "Follow the transfer progress. Antigravity opens with your messages and replies shown separately."],
-    ["Back to your terminal", "Close a linked note to return to the terminal where you opened it."],
+    ["Idle Codex sessions are back in view", "A Codex session that has finished is listed under Waiting for you and sends a notification."],
+    ["Next session in one command", "Open the tab with a pending question or an unread answer. Assign a key in Obsidian’s hotkey settings."],
+    ["/status on a Codex card", "Atlas shows the answer on the card and closes the window that Codex opens in the terminal."],
   ],
   ru: [
-    ["Сессии Antigravity", "Ищи, запускай и продолжай сессии Antigravity в Obsidian."],
-    ["Перенос переписки", "Atlas показывает ход переноса. В Antigravity твои сообщения отделены от ответов агента."],
-    ["Возврат в терминал", "Закрой заметку, чтобы вернуться в терминал, из которого ты её открыл."],
+    ["Свободные сессии Codex снова видны", "Сессия Codex, которая закончила работу, стоит в «Ждут тебя» и присылает уведомление."],
+    ["Следующая сессия одной командой", "Команда открывает вкладку, где тебя ждёт вопрос или непрочитанный ответ. Клавишу назначь в настройках Obsidian."],
+    ["Команда /status на карточке Codex", "Atlas показывает ответ на карточке и закрывает окно, которое Codex открывает в терминале."],
   ],
 };
 
-test("What's new shows the localized 2.27.0 highlights", async ({ page, lang }) => {
+test("What's new shows the localized 2.28.0 highlights", async ({ page, lang }) => {
   await page.evaluate(() => {
     // Supply the Obsidian APIs that the real modal uses to render into the browser DOM.
     const element = HTMLElement.prototype;
@@ -60,11 +60,11 @@ test("What's new shows the localized 2.27.0 highlights", async ({ page, lang }) 
   }, lang);
 
   const modal = page.locator(".sa-updates");
-  await expect(modal.locator(".sa-updates-version")).toHaveText("AI Session Atlas · 2.27.0");
+  await expect(modal.locator(".sa-updates-version")).toHaveText("AI Session Atlas · 2.28.0");
   await expect(modal.locator(".sa-update-card h3")).toHaveText(cards[lang].map(([title]) => title));
   await expect(modal.locator(".sa-update-card p")).toHaveText(cards[lang].map(([, description]) => description));
-  for (const icon of ["orbit", "arrow-right-left", "corner-down-left"]) {
+  for (const icon of ["bell", "skip-forward", "gauge"]) {
     await expect(modal.locator(`.sa-update-icon[data-icon='${icon}']`)).toHaveCount(1);
   }
-  await expect(modal.getByRole("link")).toHaveAttribute("href", /\/releases\/tag\/2\.27\.0$/);
+  await expect(modal.getByRole("link")).toHaveAttribute("href", /\/releases\/tag\/2\.28\.0$/);
 });

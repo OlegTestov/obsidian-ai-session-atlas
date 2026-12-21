@@ -165,7 +165,7 @@ def codex_table(child_pid, app):
     def table_fn():
         table = dict(live_processes.process_table())
         if child_pid in table:                    # an exited child shows as <defunct> until reaped
-            _, start, command = table[child_pid]
+            start, command = table[child_pid][1:3]
             table[child_pid] = (900001, start, command if "defunct" in command else CODEX)
         table[900001] = (1, "x", app)
         return table

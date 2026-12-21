@@ -12,7 +12,7 @@ import json
 import os
 import re
 import sqlite3
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from urllib.parse import quote
 
 from . import activity, agents, codex_skills, resolve
@@ -531,12 +531,12 @@ def _index_names(home: str):
 
 
 @contextmanager
-def _state_connection(home: str):
+def _state_connection(home: str, timeout=0.25):
     path = _state_db(home)
     conn = None
     try:
         if path:
-            conn = sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True, timeout=0.25)
+            conn = sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True, timeout=timeout)
             conn.execute("PRAGMA query_only=ON")
         yield conn
     finally:
@@ -548,31 +548,57 @@ def selected_paths(home: str, thread_id: str | None = None) -> dict[str, str]:
     """The path selected by Codex 0.171/0.172 in threads.rollout_path."""
     try:
         with _state_connection(home) as conn:
-            if conn is None:
-                return {}
-            sql = "SELECT id, rollout_path FROM threads"
-            rows = conn.execute(sql + " WHERE id=?", (thread_id,)) if thread_id else conn.execute(sql)
-            return {tid: os.path.join(home, path) for tid, path in rows if tid and isinstance(path, str) and path}
+            return _read_paths(conn, home, thread_id)
     except sqlite3.Error:
         return {}
+
+
+def _read_paths(conn, home, thread_id=None):
+    if conn is None:
+        return {}
+    sql = "SELECT id, rollout_path FROM threads"
+    rows = conn.execute(sql + " WHERE id=?", (thread_id,)) if thread_id else conn.execute(sql)
+    return {tid: os.path.join(home, path) for tid, path in rows if tid and isinstance(path, str) and path}
 
 
 def _state_titles(home: str) -> dict[str, tuple[str | None, str | None]]:
     """{thread id: (name, title)} from the state database. Read-only: any failure means none."""
     try:
         with _state_connection(home) as conn:
-            if conn is None:
-                return {}
-            cols = {row[1] for row in conn.execute("PRAGMA table_info(threads)")}
-            if "id" not in cols or not cols & {"name", "title"}:
-                return {}
-            name = "name" if "name" in cols else "NULL"
-            title = "title" if "title" in cols else "NULL"
-            return {str(i): (_clean_title(n), _clean_title(t))
-                    for i, n, t in conn.execute(f"SELECT id, {name}, {title} FROM threads") if i}
+            return _read_titles(conn)
     except sqlite3.Error:
         return {}
 
+
+def _read_titles(conn):
+    if conn is None:
+        return {}
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(threads)")}
+    if "id" not in cols or not cols & {"name", "title"}:
+        return {}
+    name = "name" if "name" in cols else "NULL"
+    title = "title" if "title" in cols else "NULL"
+    return {str(i): (_clean_title(n), _clean_title(t))
+            for i, n, t in conn.execute(f"SELECT id, {name}, {title} FROM threads") if i}
+
+
+def catalog_state(home: str, rollout_ids=()) -> tuple[dict[str, str], dict[str, str] | None, sqlite3.Error | None]:
+    """Titles, selected paths (None when unreadable) and the error that kept the titles from being read.
+
+    The catalog must tell "Codex has no title" from "its database could not be read":
+    the second would otherwise look like a rename of every session."""
+    state, selected, error = {}, None, None
+    try:
+        with _state_connection(home, timeout=2) as conn:
+            try:
+                state = _read_titles(conn)
+            except sqlite3.Error as exc:
+                error = exc
+            with suppress(sqlite3.Error):              # titles do not depend on this column
+                selected = _read_paths(conn, home)
+    except sqlite3.Error as exc:
+        error = exc
+    return thread_titles(home, rollout_ids, state=state), selected, error
 
 def _title_key(tid: str):
     # Codex's older title sidecars can spell the same UUID in either case.
@@ -580,9 +606,9 @@ def _title_key(tid: str):
     return int(tid.replace("-", ""), 16) if agents.valid_id(AGENT, tid) else tid
 
 
-def thread_titles(home: str, rollout_ids=()) -> dict[str, str]:
+def thread_titles(home: str, rollout_ids=(), *, state=None) -> dict[str, str]:
     """A user name wins (the state database, then the session index), then the automatic title."""
-    state = _state_titles(home)
+    state = _state_titles(home) if state is None else state
     keys = {_title_key(tid): value for tid, value in state.items()}
     spellings = set(rollout_ids) | state.keys()
     names = {}

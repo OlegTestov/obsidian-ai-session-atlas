@@ -28,7 +28,7 @@ def fake_table(child_pid, app_command):
     def table_fn():
         table = dict(live_processes.process_table())
         if child_pid in table:
-            _, start, command = table[child_pid]
+            start, command = table[child_pid][1:3]
             table[child_pid] = (900001, start, command)
         table[900001] = (900002, "x", PROXY)
         table[900002] = (1, "x", app_command)

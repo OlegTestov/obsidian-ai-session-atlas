@@ -32,6 +32,7 @@ import { adoptIntegrations } from "./integrations";
 import { ReloadMethods } from "./reload";
 import { ExplorerMethods } from "./explorer";
 import { resolveLanguage, obsidianLanguage, translate } from "./i18n";
+import { NextAttentionMethods } from "./next-attention";
 import { NotifyMethods } from "./notify";
 import { UnreadMethods } from "./unread";
 import { RestoreMethods } from "./restore";
@@ -81,6 +82,11 @@ class SessionAtlasPlugin extends PluginData {
       id: "open-catalog",
       name: this.t("atlas.open"),
       callback: () => this.openAtlas(),
+    });
+    this.addCommand({
+      id: "next-attention",
+      name: this.t("next.command"),
+      callback: () => this.goToNextAttention(),
     });
     this.addCommand({
       id: "reload-plugin",
@@ -427,7 +433,7 @@ class SessionAtlasPlugin extends PluginData {
 }
 
 // Methods from the other files are mixed into the plugin class and run with the plugin as `this`.
-for (const methods of [TerminalMethods, InputMethods, MultiQuestionMethods, NotifyMethods,
+for (const methods of [TerminalMethods, InputMethods, MultiQuestionMethods, NotifyMethods, NextAttentionMethods,
                        UnreadMethods, RestoreMethods, WorkspaceHostMethods, HeldMethods,
                        AgentMethods, GuardMethods, BackgroundTabMethods, ExplorerMethods, RuntimeMethods,
                        ReloadMethods, StartupMethods, OpenPathMethods, GroupMethods,

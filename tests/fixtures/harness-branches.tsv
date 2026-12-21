@@ -75,7 +75,7 @@ obsidian-plugin/src/agents/codex-input.js	import { parseCodexDialog, codexScreen
 obsidian-plugin/src/agents/codex-input.js	import { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput } from "../dialog-codex";	The shared module depends on this native implementation.
 obsidian-plugin/src/agents/codex-input.js	import { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput } from "../dialog-codex";	The shared module depends on this native implementation.
 obsidian-plugin/src/agents/codex-input.js	return CODEX_SCREEN_COMMANDS.has(name);	The plugin retains native process, transcript, integration, or compatibility behavior.
-obsidian-plugin/src/agents/codex-input.js	return extractCodexCommandOutput(plugin.screenLines(tab.leaf), command);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/agents/codex-input.js	const out = extractCodexCommandOutput(plugin.screenLines(tab.leaf), command);	The plugin retains native process, transcript, integration, or compatibility behavior.
 obsidian-plugin/src/agents/codex-input.js	return parseCodexDialog(plugin.screenLines(tab.leaf));	The plugin retains native process, transcript, integration, or compatibility behavior.
 obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_ID = idPattern("codex").slice(1, -1);	Native Codex rollout ownership grammar.
 obsidian-plugin/src/agents/codex-rollouts.js	const CODEX_ID = idPattern("codex").slice(1, -1);	The plugin retains native process, transcript, integration, or compatibility behavior.
@@ -148,6 +148,8 @@ obsidian-plugin/src/dialog-codex.js	export { parseCodexDialog, codexScreenState,
 obsidian-plugin/src/dialog-codex.js	export { parseCodexDialog, codexScreenState, composerText, extractCodexCommandOutput, codexQueued };	The plugin retains native process, transcript, integration, or compatibility behavior.
 obsidian-plugin/src/dialog-codex.js	function codexQueued(lines) {	The plugin retains native process, transcript, integration, or compatibility behavior.
 obsidian-plugin/src/dialog-codex.js	function codexScreenState(lines) {	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	const panel = codexPanel(rows);	The plugin retains native process, transcript, integration, or compatibility behavior.
+obsidian-plugin/src/dialog-codex.js	function codexPanel(rows) {	The plugin retains native process, transcript, integration, or compatibility behavior.
 obsidian-plugin/src/dialog-codex.js	function extractCodexCommandOutput(lines, command) {	The plugin retains native process, transcript, integration, or compatibility behavior.
 obsidian-plugin/src/dialog-codex.js	function parseCodexDialog(lines) {	The plugin retains native process, transcript, integration, or compatibility behavior.
 obsidian-plugin/src/dialog-codex.js	if (at < 0 || parseCodexDialog(rows)) return null;	The plugin retains native process, transcript, integration, or compatibility behavior.

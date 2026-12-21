@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import gzip
 import json
 import sqlite3
 from contextlib import closing
@@ -161,6 +162,11 @@ def test_snapshot_confirmation_and_verification(atlas_env, monkeypatch, persiste
     rebuilt = [sql for sql in trace if "VALUES('rebuild')" in sql]
     journal = _journal(atlas_env["home"])
     events = [entry["event"] for entry in journal]
+    assert (atlas_env["home"] / "search-corruption" / "open").exists() is persistent   # broken: the case stays open
+    if persistent:
+        monkeypatch.setattr(search_health, "_integrity", integrity)
+        search_health.check()
+        assert [p.suffix for p in (atlas_env["home"] / "search-corruption").iterdir()] == [".gz"]
     assert journal[-1]["clone_tables"]["fts"] == "fts5 checksum mismatch"
     if persistent:
         assert len(rebuilt) == 1 and calls[3:] == [(True, "fts")]
@@ -295,6 +301,38 @@ def test_journal_rotation_and_io_errors(atlas_env, monkeypatch):
     path.unlink()
     path.mkdir()
     search_journal.write(home, "check", result="ok")
+
+
+def test_check_results_outlive_session_writes(atlas_env, monkeypatch):
+    from atlas import search_journal
+
+    home = atlas_env["home"]
+    monkeypatch.setattr(search_journal, "MAX_BYTES", 100)
+    search_journal.write(home, "check", result="repaired")
+    for _ in range(20):
+        search_journal.write(home, "fts_write", op="tail", session_id="s")
+    assert "repaired" not in "".join(p.read_text() for p in home.glob("search-journal*.jsonl"))
+    kept = [json.loads(line) for line in (home / "search-checks.jsonl").read_text().splitlines()]
+    assert [e["result"] for e in kept] == ["repaired"]
+
+
+def test_corruption_keeps_the_writes_before_it(atlas_env, monkeypatch):
+    from atlas import search_journal
+
+    home = atlas_env["home"]
+    (home / "search-journal.1.jsonl").write_text("older\n")
+    (home / "search-journal.jsonl").write_text("newer\n")
+    folder = home / "search-corruption"
+    search_journal.keep_evidence(home)
+    first = list(folder.glob("*.gz"))
+    search_journal.keep_evidence(home)                        # the repair failed: still the same case
+    assert list(folder.glob("*.gz")) == first
+    for _ in range(7):
+        search_journal.close_evidence(home)
+        search_journal.keep_evidence(home)
+    saved = sorted(folder.glob("*.gz"))
+    assert len(saved) == search_journal.EVIDENCE_KEPT
+    assert gzip.decompress(saved[-1].read_bytes()) == b"older\nnewer\n"
 
 
 def test_index_status_reports_search_health(live_server, monkeypatch):

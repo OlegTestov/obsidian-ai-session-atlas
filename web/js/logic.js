@@ -300,15 +300,22 @@
 
   /** Card order while you are on the tab: existing cards keep their places, new ones go to the end,
    *  departed ones drop out. frozen = null means no order yet: take a fresh sort and remember it. */
-  function applyFrozenOrder(sorted, frozen) {
+  // Pinned cards first, in pin order; the rest by their remembered places, new ones at the end.
+  // A session that is away keeps its place for its return; the oldest such places are dropped.
+  const ORDER_LIMIT = 300;
+  function applyFrozenOrder(sorted, frozen, pinned) {
+    const pins = new Map((pinned || []).map((id, i) => [id, i]));
     const ids = sorted.map(s => s.session_id);
-    if (!frozen) return { list: sorted, frozen: ids };
-    const known = new Map(frozen.map((id, i) => [id, i]));
-    const kept = sorted.filter(s => known.has(s.session_id))
-      .sort((a, b) => known.get(a.session_id) - known.get(b.session_id));
-    const fresh = sorted.filter(s => !known.has(s.session_id));
-    const list = kept.concat(fresh);
-    return { list, frozen: list.map(s => s.session_id) };
+    const known = new Set(frozen || []);
+    const order = (frozen || []).concat(ids.filter(id => !known.has(id)));
+    let extra = order.length - ORDER_LIMIT;
+    const here = new Set(ids);
+    const next = extra > 0 ? order.filter(id => here.has(id) || extra-- <= 0) : order;
+    const place = new Map(next.map((id, i) => [id, i]));
+    const pin = s => pins.has(s.session_id) ? pins.get(s.session_id) : Infinity;
+    const list = sorted.slice().sort((a, b) => (pin(a) === pin(b) ? 0 : pin(a) - pin(b))
+      || place.get(a.session_id) - place.get(b.session_id));
+    return { list, frozen: next };
   }
 
   /** Notes on the Recently closed rows: a session that left the list (opened) loses its note,

@@ -220,7 +220,7 @@ it("settings layout keeps section order and every shipped agent has its own fiel
  const defs=tab.getSettingDefinitions();
  assert.deepEqual(defs.map(def=>def.heading||def.name),[
   "cfg.heading","settings.general","settings.terminal",
-  "settings.agentsHeading","ai.heading","settings.notificationsHeading","adv.mail","adv.diagnostics",
+  "settings.agentsHeading","ai.heading","settings.notificationsHeading","adv.mail","adv.diagnostics","support.title",
  ]);
  assert.deepEqual(defs[1].items.map(d=>d.name),["settings.language","updates.setting","settings.explorer","settings.loadAgentTabs"]);
  assert.deepEqual(defs[2].items.map(d=>d.name),["adv.shell","settings.fontSize"]);

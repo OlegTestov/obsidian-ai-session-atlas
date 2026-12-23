@@ -9,6 +9,7 @@ import { NOTICE_HOLDS } from "./notify";
 import { DEFAULT_FONT_SIZE, DEFAULT_NOTICE_HOLD } from "./constants";
 import { styleSettings } from "./settings-clickable";
 import { agentDefinitions } from "./settings-agents";
+import { supportDefinition } from "./support";
 
 class AtlasSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
@@ -137,6 +138,7 @@ class AtlasSettingTab extends PluginSettingTab {
     const definitions = [
       catalog, ...this.generalDefinitions(), agentDefinitions(this), aiDefinitions(this, watchIndex),
       this.notificationDefinitions(), mailDefinitions(this), diagnostics,
+      supportDefinition(this),
     ];
     // Fluent Setting methods return the row itself; Obsidian expects a teardown callback.
     const safe = def => {

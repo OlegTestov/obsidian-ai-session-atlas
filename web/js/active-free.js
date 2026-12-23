@@ -74,9 +74,8 @@ function sendFreeAnswer(s, pid, o) {
 }
 
 /** The text field for the typed answer and its send button; Enter sends, Esc leaves the mode. */
-function freeField(s, pid, o, cls) {
+function freeField(s, pid, o, cls, info) {
   const sid = s.session_id;
-  const box = el("div", cls);
   const area = el("textarea");
   area.rows = cls.includes("freefb") ? 2 : 1;
   area.dataset.id = sid;
@@ -99,13 +98,15 @@ function freeField(s, pid, o, cls) {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeFree(sid); }
   });
   const send = el("button", "icon send");
-  send.appendChild(svgIcon(PLANE_SVG));
+  send.appendChild(svgIcon(SEND_SVG));
   send.type = "button";
   send.title = i18n("active.sendAnswerHint", { n: o.n });
   send.setAttribute("aria-label", i18n("active.sendAnswer"));
   send.disabled = busy;
   send.addEventListener("click", () => sendFreeAnswer(s, pid, o));
-  box.append(area, send);
+  const inCard = cls.includes("freefb");
+  const box = inCard ? el("div", cls) : composerBox(area, info, send);
+  if (inCard) box.append(area, send);
   if (!cls.includes("freefb")) window.setTimeout(() => { if (area.value) autosize(area); }, 0);
   return box;
 }
@@ -114,7 +115,7 @@ function freeField(s, pid, o, cls) {
  * Detailed card: the reply field in "answer to the question" mode, in place of the usual one, right
  * under the dialog. null when the mode is off or the option is no longer on screen.
  */
-function freeAnswerForm(s, pid) {
+function freeAnswerForm(s, pid, info) {
   if (!AtlasLogic.liveEligible(s, "answer")) return null;
   const sid = s.session_id;
   const got = dialogs.get(sid);
@@ -130,6 +131,6 @@ function freeAnswerForm(s, pid) {
   cancel.title = i18n("active.cancelAnswerHint");
   cancel.addEventListener("click", () => closeFree(sid));
   head.appendChild(cancel);
-  form.append(head, freeField(s, pid, o, "row2"));
+  form.append(head, freeField(s, pid, o, "", info));
   return form;
 }

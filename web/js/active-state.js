@@ -11,7 +11,9 @@ function currentLiveControl(s) {
   return !s.stale && !activeRaw.some(card => card.agent === s.agent && card.session_id === s.session_id && card.stale);
 }
 
-const ACTIVE_POLL_MS = 5000;
+const ACTIVE_POLL_MS = 2000;
+// Tabs and workspaces keep a slower beat: a rebind waits for two polls that agree.
+const HOST_POLL_MS = 4500;
 let activeSessions = [];
 let activeRaw = [];             // sessions as the server sent them; activeSessions adds tab screens
 let failedActiveSources = [];
@@ -29,6 +31,7 @@ let activeTimer = null;
 let activeLoading = false;
 let activeUpdated = null;
 let activeWorkspacePoll = 0;
+let hostPolledAt = -Infinity;    // performance.now(): a clock set back must not stop the beat
 
 // Active filters: each list allows several values, as in Excel.
 const ACTIVE_FILTERS = [
@@ -200,7 +203,7 @@ function heldFor(s) {
 }
 
 registerView("active", { tab: "#view-active", panel: "#active",
-                         show: () => rerenderOrder(true),
+                         show: () => rerenderOrder(),
                          refresh: loadActive,
                          hide: () => {
                            for (const panel of cardPanels.values()) panel.suspend?.();
@@ -216,6 +219,7 @@ async function loadActive() {
   window.clearTimeout(activeTimer);
   if (activeLoading || !needsActiveSnapshot()) return;
   activeLoading = true;
+  let hostDue = true;
   const limitsSeq = markLimitsRequested();
   try {
     // The header needs Codex usage even if the cards are filtered to Claude.
@@ -238,8 +242,12 @@ async function loadActive() {
     pruneBackgroundNotes();
     AtlasLogic.pruneClosedNotes(closedNotes, recentClosed.map(c => c.session_id), Date.now());
     activeUpdated = new Date();
-    activeWorkspacePoll++;
-    if (state.view === "active") void syncWorkspaces();
+    hostDue = performance.now() - hostPolledAt >= HOST_POLL_MS;
+    if (hostDue) {
+      hostPolledAt = performance.now();
+      activeWorkspacePoll++;
+      if (state.view === "active") void syncWorkspaces();
+    }
   } catch (e) {
     // If the server is down, cards stay as they are and the banner on top reports it.
     if (!serverDown || !activeSessions.length) {
@@ -252,7 +260,7 @@ async function loadActive() {
     if (needsActiveSnapshot()) activeTimer = window.setTimeout(loadActive, ACTIVE_POLL_MS);
   }
   $("#active-count").textContent = activeSessions.length ? String(activeSessions.length) : "";
-  if (EMBEDDED) {                             // the answer arrives as a message and redraws the cards
+  if (EMBEDDED && hostDue) {                  // the answer arrives as a message and redraws the cards
     if (!tabsAskedAt) tabsAskedAt = Date.now();
     tellHost("list-tabs", {});
   }

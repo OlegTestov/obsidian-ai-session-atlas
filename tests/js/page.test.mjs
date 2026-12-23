@@ -467,10 +467,24 @@ describe("quick jump and frozen order", () => {
   test("order: the first time sorts fresh and remembers it", () => {
     assert.ok(first.list.map((s) => s.session_id).join() === "a,b,c" && first.frozen.join() === "a,b,c");
   });
-  test("order: on the tab, old cards keep places, a new one goes last, a departed one drops", () => {
+  test("order: on the tab, old cards keep places, a new one goes last, a departed one keeps its place", () => {
     const later = L.applyFrozenOrder([S("d"), S("c"), S("a")], first.frozen);
-    assert.ok(later.list.map((s) => s.session_id).join() === "a,c,d" && later.frozen.join() === "a,c,d",
+    assert.ok(later.list.map((s) => s.session_id).join() === "a,c,d" && later.frozen.join() === "a,b,c,d",
       json(later.frozen));
+  });
+  test("order: a session that comes back returns to its place; only a pin moves a card", () => {
+    const away = L.applyFrozenOrder([S("a"), S("c")], first.frozen);
+    const order = (list, pins) => L.applyFrozenOrder(list, away.frozen, pins).list.map(s => s.session_id).join();
+    assert.equal(order([S("c"), S("b"), S("a")]), "a,b,c");
+    assert.equal(order([S("c"), S("b"), S("a")], ["c"]), "c,a,b");
+    assert.equal(order([S("c"), S("b"), S("a")], []), "a,b,c");
+  });
+  test("order: the memory is bounded and never drops a session on screen", () => {
+    const old = Array.from({ length: 400 }, (_, i) => "s" + i);
+    const next = L.applyFrozenOrder([S("s0"), S("s399"), S("new")], old);
+    assert.equal(next.frozen.length, 300);
+    assert.equal(next.list.map(s => s.session_id).join(), "s0,s399,new");
+    assert.ok(!next.frozen.includes("s1") && next.frozen.includes("s398"));
   });
   const notes = new Map([["gone", { text: "opening…", pending: true, at: 0 }],
                          ["waiting", { text: "opening…", pending: true, at: 1000 }],

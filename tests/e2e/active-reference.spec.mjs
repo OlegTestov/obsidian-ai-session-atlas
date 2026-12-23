@@ -129,6 +129,7 @@ test("Active sections, dialogs and screen states match HEAD", async ({ page, lan
     })),
   })));
   await activeDomGolden("sections-" + lang, cards, header, run.root, { sections });
+  if (!captureHead) expect(sections.filter(s => s.class === "asec all").map(s => s.heading.replace(/\D/g, ""))).toEqual(["21"]);
 
   await page.evaluate(({ id, multi, codexId }) => {
     window.dialogs[id] = multi;

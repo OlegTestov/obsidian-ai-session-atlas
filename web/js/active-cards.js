@@ -163,7 +163,10 @@ function activeCard(s) {
     head.appendChild(actions);
     // The dialog sits right on the reply field, so it rises with the field as it grows.
     const dialog = dialogBlock(s, pid, true);
-    card.append(info);
+    // The state line shares the row with the reply buttons. Without a reply field on screen it stays on top.
+    const reply = (caps.terminalReply || (service && pid)) && visibleCardView(s, pid) !== "terminal";
+    if (!reply) card.append(info);
+    else (head.querySelector(".bgico") || title).before(headDot(state));
     const cmdOut = commandOutputBlock(s, pid);
     if (cmdOut) card.appendChild(cmdOut);
     card.appendChild(el("div", "card-view-slot"));
@@ -173,7 +176,8 @@ function activeCard(s) {
       card.classList.add("has-dialog");
       card.appendChild(dialog);
     }
-    if (caps.terminalReply || (service && pid)) card.appendChild(freeAnswerForm(s, pid) || answerForm(s, pid));
+    if (reply) card.appendChild(freeAnswerForm(s, pid, info) || answerForm(s, pid, info));
+    else if (caps.terminalReply || (service && pid)) card.appendChild(answerForm(s, pid));
     return card;
   }
   const foot = el("div", "foot");
@@ -226,6 +230,13 @@ function tabButtons(s, pid, heldPid, title) {
   return [go, close];
 }
 
+/** The state's dot by the title, when its words are down in the reply field. */
+function headDot(state) {
+  const dot = el("span", "dot");
+  dot.title = state.title || state.textContent;
+  return dot;
+}
+
 function pendingActiveCard(s) {
   const card = el("article", "acard pending");
   card.dataset.id = s.session_id;
@@ -237,6 +248,8 @@ function pendingActiveCard(s) {
   titleNode.title = title;
   const status = el("span", "state");
   status.append(el("span", "dot"), i18n(s.stale ? "active.stale" : "active.pendingStatus"));
+  const reply = activeMode === "full" && pid && visibleCardView(s, pid) !== "terminal";
+  if (reply) head.appendChild(headDot(status));
   head.appendChild(titleNode);
   card.appendChild(head);
   if (s.cwd) {
@@ -247,7 +260,9 @@ function pendingActiveCard(s) {
   const tags = el("div", "tags");
   tags.appendChild(agentBadge(s));
   const full = activeMode === "full";
-  card.append(tags, infoLine("info", [shortStart(s.started_at)].filter(Boolean), null, status));
+  const info = infoLine("info", [shortStart(s.started_at)].filter(Boolean), null, status);
+  card.append(tags);
+  if (!reply) card.append(info);
   const [go, close] = tabButtons(s, pid, heldPid, title);
   if (full) {
     const actions = el("div", "card-head-actions");
@@ -268,7 +283,7 @@ function pendingActiveCard(s) {
     if (pid || heldPid) actions.appendChild(iconify(go, GO_SVG, i18n("active.go")));
     if (pid) {
       actions.appendChild(iconify(close, CLOSE_SVG, i18n("active.close")));
-      card.appendChild(answerForm(s, pid));
+      card.appendChild(answerForm(s, pid, reply ? info : null));
     }
     head.appendChild(actions);
   } else if (pid || heldPid) {

@@ -59,7 +59,7 @@ def restore_candidate(conn: sqlite3.Connection, sid: str) -> dict:
         return {"session_id": None, "title": None}
     title = None
     if root and head:
-        native = codex_parse.thread_titles(home, (root,)).get(root)
+        native = codex_parse.titles_of(home, (root,)).get(root)
         info = search._load_session(conn, root, native_title=native) or {"title": native}
         title = _title(info, {} if info.get("title") else codex_tail.read(head, home), root)
     return {"session_id": root, "title": title}
@@ -146,7 +146,7 @@ def list_live(conn: sqlite3.Connection, table: dict, run=None,
     paths = {pid: path for pid, path in paths.items() if ids[pid] not in collisions}
     ids = sorted({sid for sid in ids.values() if sid and sid not in collisions})
     state = {"goals": codex_state.goals(ids, home), "queued": codex_state.queued(ids, home),
-             "titles": codex_parse.thread_titles(home or codex_rollouts.codex_home(), ids) if ids else {}}
+             "titles": codex_parse.titles_of(home or codex_rollouts.codex_home(), ids)}
     out, seen = [], set()
     for pid, path in sorted(paths.items()):
         made = card(conn, pid, path, table, state, home)

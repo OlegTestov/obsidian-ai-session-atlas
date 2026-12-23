@@ -12,18 +12,18 @@ const source = esbuild.buildSync({
 
 const cards = {
   en: [
-    ["Idle Codex sessions are back in view", "A Codex session that has finished is listed under Waiting for you and sends a notification."],
-    ["Next session in one command", "Open the tab with a pending question or an unread answer. Assign a key in Obsidian’s hotkey settings."],
-    ["/status on a Codex card", "Atlas shows the answer on the card and closes the window that Codex opens in the terminal."],
+    ["Cards keep their place", "In All sessions, a card stays put when its session changes state, also after you restart Obsidian. Only a pin moves it."],
+    ["New messages arrive sooner", "They reach a card in 2 to 3 seconds. A card no longer gets stuck on old messages."],
+    ["More room for your reply", "The text takes the whole width. The session’s state, attach and send share one row below it."],
   ],
   ru: [
-    ["Свободные сессии Codex снова видны", "Сессия Codex, которая закончила работу, стоит в «Ждут тебя» и присылает уведомление."],
-    ["Следующая сессия одной командой", "Команда открывает вкладку, где тебя ждёт вопрос или непрочитанный ответ. Клавишу назначь в настройках Obsidian."],
-    ["Команда /status на карточке Codex", "Atlas показывает ответ на карточке и закрывает окно, которое Codex открывает в терминале."],
+    ["Карточки остаются на своих местах", "Во «Все сессии» карточка не переезжает, когда сессия меняет состояние, и после перезапуска Obsidian тоже. Двигает её только закрепление."],
+    ["Новые сообщения видны быстрее", "Они появляются на карточке за 2–3 секунды. Карточка больше не застревает на старых сообщениях."],
+    ["Просторное поле ответа", "Текст занимает всю ширину. Состояние сессии, вложение и отправка стоят одной строкой под ним."],
   ],
 };
 
-test("What's new shows the localized 2.28.0 highlights", async ({ page, lang }) => {
+test("What's new shows the localized 2.28.1 highlights", async ({ page, lang }) => {
   await page.evaluate(() => {
     // Supply the Obsidian APIs that the real modal uses to render into the browser DOM.
     const element = HTMLElement.prototype;
@@ -60,11 +60,15 @@ test("What's new shows the localized 2.28.0 highlights", async ({ page, lang }) 
   }, lang);
 
   const modal = page.locator(".sa-updates");
-  await expect(modal.locator(".sa-updates-version")).toHaveText("AI Session Atlas · 2.28.0");
+  await expect(modal.locator(".sa-updates-version")).toHaveText("AI Session Atlas · 2.28.1");
   await expect(modal.locator(".sa-update-card h3")).toHaveText(cards[lang].map(([title]) => title));
   await expect(modal.locator(".sa-update-card p")).toHaveText(cards[lang].map(([, description]) => description));
-  for (const icon of ["bell", "skip-forward", "gauge"]) {
+  for (const icon of ["layout-grid", "refresh-cw", "message-square"]) {
     await expect(modal.locator(`.sa-update-icon[data-icon='${icon}']`)).toHaveCount(1);
   }
-  await expect(modal.getByRole("link")).toHaveAttribute("href", /\/releases\/tag\/2\.28\.0$/);
+  const links = modal.getByRole("link");
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveAttribute("href", /\/releases\/tag\/2\.28\.1$/);
+  await expect(links.last()).toHaveAttribute("aria-label", lang === "ru" ? "Угостить кофе" : "Buy me a coffee");
+  await expect(links.last().and(page.locator("[data-icon=coffee]"))).toHaveCount(1);
 });

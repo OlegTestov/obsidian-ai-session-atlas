@@ -114,6 +114,7 @@ class LiveCards(list):
         self.catalog_requested = set()
         self.observed = {}
         self.service_available = {}
+        self.processes = None      # the process table this snapshot was made from
 
 
 _poll_errors = set()
@@ -182,6 +183,7 @@ def list_active(conn: sqlite3.Connection, *, table=None, run=None, roots=None,
                 snapshot.observed[kind, card["session_id"]] = now, _process_identity(context, card.get("pid"))
         else:
             _retain_cards(snapshot, previous, context, kind, poll, now)
+    snapshot.processes = vars(context).get("processes")
     snapshot.sort(key=lambda card: as_datetime(card["last_message_at"]), reverse=True)
     ready = {(card["agent"], card["session_id"]) for card in snapshot
              if card.get("catalog_pending") and not card.get("stale")}

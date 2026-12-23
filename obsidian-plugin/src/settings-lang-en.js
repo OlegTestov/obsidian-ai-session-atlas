@@ -228,6 +228,9 @@ export default {
   "setup.replaceCatalog": "Replace running catalog",
   "setup.goDiagnostics": "Go to Diagnostics → Restart catalog",
 
+  "support.title": "Support Session Atlas",
+  "support.desc": "Atlas is free and open source. If it saves you time, you can buy me a coffee.",
+  "support.action": "Buy me a coffee",
   "updates.setting": "Show “What’s new” once per version",
 
   "settings.unsaved": "Not saved. Previous settings still apply.",

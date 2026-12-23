@@ -46,6 +46,7 @@ DEFAULTS = {
     "codex_bin": None,                # path to codex, the same way; reads Codex's usage limits
     "codex_usage_enabled": True,      # automatic account usage checks while the catalog is visible
     "opencode_home": "",              # empty: XDG_DATA_HOME/opencode or ~/.local/share/opencode
+    "debug": False,                   # development: log slow page reads (atlas/slow_log.py)
     "service_label": "io.github.session-atlas",
 }
 for _kind in agents.all():

@@ -95,6 +95,14 @@ export async function activeDomGolden(name, cards, header, root, extra = {}) {
     ];
     expect(value.limits.title).toBe(name.startsWith("opencode-") ? setup : grouped.join("\n"));
   }
-  golden(name + "-dom", value, dom => ({ ...dom, limits: { ...dom.limits, title: undefined } }));
+  // The references had a section per state and ordered the cards by it. Now it is one grid: compare the
+  // cards by id; the order and the counters have their own checks in active-places.spec.mjs.
+  const byId = cards => cards.toSorted((a, b) => a.id < b.id ? -1 : 1).map(card => ({ ...card,
+    // The state line and the attach button now stand below the reply text.
+    content: card.content.toSorted(),
+    controls: card.controls.toSorted((a, b) => (a.class === "icon clip") - (b.class === "icon clip")).map(c => ({ ...c, text: c.text.replace(/^(h|с)(?=ide$|крыть$)/, x => x.toUpperCase()), title: c.title.replace(/^(Pin to the top) of the section$|^(Закрепить вверху) раздела$/, "$1$2") })) }));
+  const oneGrid = sections => sections?.filter(s => !["asec", "asec decide", "asec all"].includes(s.class));
+  golden(name + "-dom", value, dom => ({ ...dom, cards: byId(dom.cards), limits: { ...dom.limits, title: undefined },
+    ...(dom.sections && { sections: oneGrid(dom.sections) }) }));
   return value;
 }

@@ -530,13 +530,31 @@ def _index_names(home: str):
         return
 
 
+def _open_state(path: str, timeout: float):
+    """With no Codex running its database has no `-wal` file, and macOS's own SQLite then refuses
+    a read-only open. Nobody writes to it at that moment, so it is read as an unchanging file."""
+    uri = f"file:{quote(path)}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=timeout)
+    try:
+        conn.execute("PRAGMA schema_version")
+        return conn
+    except sqlite3.OperationalError as exc:
+        conn.close()
+        if "unable to open" not in str(exc) or os.path.exists(path + "-wal"):
+            raise
+    except BaseException:
+        conn.close()
+        raise
+    return sqlite3.connect(uri + "&immutable=1", uri=True, timeout=timeout)
+
+
 @contextmanager
 def _state_connection(home: str, timeout=0.25):
     path = _state_db(home)
     conn = None
     try:
         if path:
-            conn = sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True, timeout=timeout)
+            conn = _open_state(path, timeout)
             conn.execute("PRAGMA query_only=ON")
         yield conn
     finally:
@@ -561,16 +579,17 @@ def _read_paths(conn, home, thread_id=None):
     return {tid: os.path.join(home, path) for tid, path in rows if tid and isinstance(path, str) and path}
 
 
-def _state_titles(home: str) -> dict[str, tuple[str | None, str | None]]:
+def _state_titles(home: str, only=None) -> dict[str, tuple[str | None, str | None]]:
     """{thread id: (name, title)} from the state database. Read-only: any failure means none."""
     try:
         with _state_connection(home) as conn:
-            return _read_titles(conn)
+            return _read_titles(conn, only)
     except sqlite3.Error:
         return {}
 
 
-def _read_titles(conn):
+def _read_titles(conn, only=None):
+    """`only`: these threads, in either case. A live poll needs a few names out of thousands."""
     if conn is None:
         return {}
     cols = {row[1] for row in conn.execute("PRAGMA table_info(threads)")}
@@ -578,8 +597,12 @@ def _read_titles(conn):
         return {}
     name = "name" if "name" in cols else "NULL"
     title = "title" if "title" in cols else "NULL"
-    return {str(i): (_clean_title(n), _clean_title(t))
-            for i, n, t in conn.execute(f"SELECT id, {name}, {title} FROM threads") if i}
+    sql, wanted = f"SELECT id, {name}, {title} FROM threads", ()
+    if only is not None:
+        # The spellings are listed, not compared through lower(id): that would read the whole index.
+        wanted = sorted({spelling for tid in only for spelling in (tid, tid.lower(), tid.upper())})
+        sql += f" WHERE id IN ({','.join('?' * len(wanted))})"
+    return {str(i): (_clean_title(n), _clean_title(t)) for i, n, t in conn.execute(sql, wanted) if i}
 
 
 def catalog_state(home: str, rollout_ids=()) -> tuple[dict[str, str], dict[str, str] | None, sqlite3.Error | None]:
@@ -609,6 +632,19 @@ def _title_key(tid: str):
 def thread_titles(home: str, rollout_ids=(), *, state=None) -> dict[str, str]:
     """A user name wins (the state database, then the session index), then the automatic title."""
     state = _state_titles(home) if state is None else state
+    return _pick_titles(home, rollout_ids, state)
+
+
+def titles_of(home: str, ids) -> dict[str, str]:
+    """`thread_titles` for these threads alone, without reading the rest of the state database."""
+    ids = set(ids)
+    if not ids:
+        return {}
+    titles = _pick_titles(home, ids, _state_titles(home, ids))
+    return {tid: titles[tid] for tid in ids if tid in titles}
+
+
+def _pick_titles(home, rollout_ids, state):
     keys = {_title_key(tid): value for tid, value in state.items()}
     spellings = set(rollout_ids) | state.keys()
     names = {}

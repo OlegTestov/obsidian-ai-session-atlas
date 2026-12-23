@@ -227,7 +227,10 @@ test("the card header gives the title more room, with status first in the metada
       return node.querySelector(".head .t").getBoundingClientRect().width;
     }, 460);
     await expect(title).toHaveAttribute("title", await title.textContent());
-    await expect(claude.locator(".info > .state:first-child .dot")).toBeVisible();
+    await expect(claude.locator(".info > .state:first-child")).toBeVisible();
+    // One dot: in the state line, or by the title when the line is down in the reply field.
+    await expect(claude.locator(mode === "full" ? ".head > .dot" : ".info .dot")).toBeVisible();
+    await expect(claude.locator(".dot:visible")).toHaveCount(1);
     await expect(claude.locator(".head .state")).toHaveCount(0);
   }
   // At this width, 2067baa allocated at most 366 px to the title in both languages.

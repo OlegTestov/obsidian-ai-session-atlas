@@ -176,3 +176,34 @@ test("the message omission marker counts steps between the kept reply and next m
     "Final reply", "2 earlier messages hidden · 3 steps hidden", "Next kept message",
   ].includes(text)), ["Final reply", "2 earlier messages hidden · 3 steps hidden", "Next kept message"]);
 });
+
+// The live failure: the header was fresh, the panel believed it was hidden and never asked for its feed.
+for (const [label, reports, box, asks] of [
+  ["several reports at once end with visible", [[false, true]], null, true],
+  ["the last report is wrong but the card is in view", [[true], [false]], [10, 200], true],
+  ["the card is scrolled out of the grid", [[true], [false]], [900, 1100], false],
+  ["the pane is hidden", [[true], [false]], [0, 0], false],
+]) {
+  test(`a card feed ${asks ? "updates" : "stays idle"} when ${label}`, async () => {
+    const page = fixture();
+    const run = code => vm.runInContext(code, page);
+    const grid = { getBoundingClientRect: () => ({ top: 0, bottom: 800, left: 0, right: 600 }) };
+    const query = page.document.querySelector.bind(page.document);
+    page.document.querySelector = selector => selector === "#active-grid" ? grid : query(selector);
+    let requests = 0;
+    page.api = async () => { requests++; return { turns: [], has_more: false }; };
+    run(`IntersectionObserver = class { constructor(cb) { observerCallback = cb; } observe() {} };
+         var observerCallback;
+         renderSteps = () => [];
+         var panel = conversationPanel({ session_id: "synthetic", status: "idle" }, "steps");
+         panel.mount();`);
+    const [top, bottom] = box || [900, 1100];
+    run("panel").body.getBoundingClientRect = () => ({ top, bottom, height: bottom - top, left: 0, right: 600 });
+    for (const report of reports) run("observerCallback")(report.map(isIntersecting => ({ isIntersecting })));
+    await new Promise(setImmediate);
+    const before = requests;
+    run('panel.session.reply_at = "later"; panel.refresh();');
+    await new Promise(setImmediate);
+    assert.equal(requests - before, asks ? 1 : 0);
+  });
+}

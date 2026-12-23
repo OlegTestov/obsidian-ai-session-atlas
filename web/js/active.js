@@ -3,10 +3,10 @@
 /* exported renderActive -- used by other page scripts */
 function section(title, list, cls) {
   const box = el("section", "asec" + (cls ? " " + cls : ""));
-  const h = el("h3", null, title);
-  h.appendChild(el("span", "n", String(list.length)));
+  const h = el("h3");
+  if (Array.isArray(title)) h.append(...title);
+  else h.append(title, el("span", "n", String(list.length)));
   box.appendChild(h);
-  if (!list.length) { box.appendChild(el("p", "none", i18n("active.none"))); return box; }
   const l = layout[activeMode];
   const grid = el("div", (activeMode === "full" ? "agrid full" : "agrid")
     + (l ? ` c${l.c} r${l.r}` : ""));
@@ -14,6 +14,41 @@ function section(title, list, cls) {
   box.appendChild(grid);
   return box;
 }
+
+/** How many cards are in each state; a click goes to the next such card and selects it. */
+function stateButtons(states) {
+  return states.filter(([, , list]) => list.length).map(([cls, key, list]) => {
+    const button = el("button", "st " + cls, i18n(key));
+    button.type = "button";
+    button.appendChild(el("span", "n", String(list.length)));
+    button.addEventListener("click", () => {
+      const ids = list.map(s => s.session_id);
+      selectedCard = ids[(ids.indexOf(selectedCard) + 1) % ids.length];
+      applySelection(true);
+    });
+    return button;
+  });
+}
+
+// A redraw between press and release would replace the button under the pointer and lose the click
+// (or a text selection being made), so it waits for the release.
+const PRESS_LIMIT_MS = 5000;         // a scrollbar press may never report its release
+let pressedAt = 0;
+let redrawWaits = false;
+const gridPressed = () => !!pressedAt && performance.now() - pressedAt < PRESS_LIMIT_MS;
+
+function releaseGrid() {
+  if (!pressedAt) return;
+  pressedAt = 0;
+  if (!redrawWaits) return;
+  redrawWaits = false;
+  window.setTimeout(renderActive, 0);     // after the click itself
+}
+document.addEventListener("pointerdown", e => {
+  if (e.button === 0 && e.target?.closest?.("#active-grid")) pressedAt = performance.now();
+}, true);
+for (const type of ["pointerup", "pointercancel", "dragend"]) document.addEventListener(type, releaseGrid, true);
+window.addEventListener("blur", releaseGrid);
 
 const RERENDER_EVERY_MS = 60000;     // "N min ago" ages, so redraw once a minute anyway
 
@@ -107,16 +142,16 @@ function renderActive(skipKey, force) {
     failedActiveSources, recentClosed, backgroundJobs, [...backgroundNotes], agentPick.active, closedOpen, [...closedNotes], [...planForms], [...freeModes],
     [...planTexts].map(([k, v]) => [k, v.name, (v.text || "").length])]);
   if (!force && signature === lastSignature && Date.now() - lastRenderAt < RERENDER_EVERY_MS) return;
+  if (gridPressed()) { redrawWaits = true; return; }
   lastSignature = signature;
   lastRenderAt = Date.now();
-  // On top, who waits for you (open dialogs first); below, who is working.
-  // Background goes with working: the turn ended, but a monitor, agent or /loop wakes it, not you.
+  // One grid: a card shows its own state and stays in its place, so you never have to look for it.
+  // Background counts as working: the turn ended, but a monitor, agent or /loop wakes it, not you.
   const isWorking = activity => activity === "busy" || activity === "background";
-  // Order comes from arrangeSessions: pinned, then by start; freshness does not reorder.
   const decide = [], waitingYou = [], working = [], openCode = [];
   for (const s of shown) {
     if (s.service_placeholder) { openCode.push(s); continue; }
-    const activity = sectionActivity(s);
+    const activity = s.activity || s.status;
     (activity === "waiting" ? decide : isWorking(activity) ? working : waitingYou).push(s);
   }
   // A long dialog scrolls inside itself: the reader's place in it survives the redraw too.
@@ -130,11 +165,10 @@ function renderActive(skipKey, force) {
   const caret = focused && { id: focused.dataset.id, start: focused.selectionStart,
                              end: focused.selectionEnd, direction: focused.selectionDirection, top: focused.scrollTop };
   const scroll = grid.scrollTop;
-  // A dialog blocks the session: such cards get their own section on top, shown only when there are any.
-  const standard = !openCode.length || decide.length || waitingYou.length || working.length;
-  const sections = board ? [workspaceGrid(board, shown)] : [decide.length ? section(i18n("active.sectionDecision"), decide, "decide") : null,
-                    standard ? section(i18n("active.sectionWaiting"), waitingYou) : null,
-                    standard ? section(i18n("active.sectionWorking"), working) : null,
+  const states = [["decide", "active.sectionDecision", decide], ["waits", "active.sectionWaiting", waitingYou],
+                  ["works", "active.sectionWorking", working]];
+  const cards = shown.filter(s => !s.service_placeholder);
+  const sections = board ? [workspaceGrid(board, shown)] : [cards.length ? section(stateButtons(states), cards, "all") : null,
                     openCode.length ? section(i18n("opencode.active"), openCode, "open-code") : null];
   const terminalFocus = document.activeElement?.closest(".card-terminal")?.closest(".acard")?.dataset.id;
   const contentFocus = document.activeElement?.matches(".card-view-body")
@@ -155,6 +189,8 @@ function renderActive(skipKey, force) {
       if (formSelection) formControl.setSelectionRange(...formSelection);
     }
   }
+  // Before the conversations take their places: a long draft must not appear small and then jump.
+  grid.querySelectorAll(".composer textarea").forEach(area => { if (area.value) autosize(area); });
   mountCardPanels(grid, shown, positions);
   for (const [sid, top] of positions) {
     const panel = cardPanels.get(sid);

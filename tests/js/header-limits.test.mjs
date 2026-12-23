@@ -136,6 +136,7 @@ const response = (json, ok = true) => ({ ok, json: async () => json });
 function polling({ start = "search", hidden = false, embedded = false, active = () => response(activeData) } = {}) {
   const paths = [];
   const shown = [];
+  const sent = [];
   const timers = new Map();
   const events = new Map();
   const listeners = new Map();
@@ -157,10 +158,11 @@ function polling({ start = "search", hidden = false, embedded = false, active = 
     };
     ctx.document.addEventListener = (event, fn) => on("document:" + event, fn);
     ctx.addEventListener = (event, fn) => on("window:" + event, fn);
+    ctx.performance = { now: () => now };
     ctx.document.hidden = hidden;
     ctx.location.hash = "#view=" + start;
     if (embedded) {
-      ctx.parent = { postMessage() {} };
+      ctx.parent = { postMessage: message => sent.push(message.type) };
       ctx.location.search = "?host_visibility=1";
     }
   } });
@@ -202,28 +204,40 @@ function polling({ start = "search", hidden = false, embedded = false, active = 
     source, data: { source: "session-atlas-host", type: "pane-visibility", visible },
   });
   compileScript("init.js").runInContext(p);
-  return { p, paths, shown, tick, view, visibility, pane };
+  return { p, paths, shown, sent, tick, view, visibility, pane };
 }
 
 test("Active feeds the header, then Search and Statistics share a minute", async () => {
   const { p, paths, shown, tick, view } = polling({ start: "active" });
   vm.runInContext('agentPick.active = ["claude"]', p);
-  await tick(5000);
+  await tick(2000);
   assert.deepEqual(paths, [ACTIVE, ACTIVE]);
   assert.equal(shown.at(-1).limits, null);
   assert.equal(shown.at(-1).codex_limits, codex);
   view("search");
-  await tick(64999);
+  await tick(61999);
   assert.deepEqual(paths, [ACTIVE, ACTIVE]);
-  await tick(65000);
+  await tick(62000);
   assert.deepEqual(paths, [ACTIVE, ACTIVE, LIGHT]);
   assert.equal(shown.at(-1).limits, claude);
   view("stats");
-  await tick(124999);
+  await tick(121999);
   assert.equal(paths.length, 3);
-  await tick(125000);
+  await tick(122000);
   assert.equal(paths.at(-1), LIGHT);
   assert.equal(paths.length, 4);
+});
+
+test("cards poll every 2 s, tabs and workspaces keep their slower beat even when the clock goes back", async () => {
+  const { p, paths, sent, tick, pane } = polling({ start: "active", embedded: true });
+  pane(true);
+  await tick(0);
+  vm.runInContext("Date.now = () => -1e12", p);
+  const before = [sent.filter(type => type === "list-tabs").length, vm.runInContext("activeWorkspacePoll", p)];
+  await tick(24000);
+  assert.equal(paths.filter(path => path === ACTIVE).length, 13);
+  assert.equal(sent.filter(type => type === "list-tabs").length - before[0], 4);
+  assert.equal(vm.runInContext("activeWorkspacePoll", p) - before[1], 4);
 });
 
 test("document visibility pauses requests and restarts due limits and Active polling", async () => {
@@ -274,7 +288,7 @@ test("host pane visibility pauses both pollers while the iframe document is visi
   await tick(360000);
   assert.equal(paths.length, 3);
   pane(true);
-  await tick(365000);
+  await tick(362000);
   assert.deepEqual(paths, [ACTIVE, LIGHT, ACTIVE, ACTIVE, ACTIVE]);
 });
 

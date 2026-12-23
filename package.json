@@ -1,6 +1,6 @@
 {
   "name": "session-atlas",
-  "version": "2.28.0",
+  "version": "2.28.1",
   "private": true,
   "description": "AI Session Atlas: an Obsidian plugin to search, watch and resume Claude Code, Codex, OpenCode and Antigravity sessions on macOS.",
   "license": "MIT",

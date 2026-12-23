@@ -12,7 +12,7 @@ export const ids = run.ids;
 // Interface text the specs look for, in both languages (web/js/lang-*.js).
 export const TEXT = {
   en: { agent: "Agent", agents: "Agents", sessions: n => `${n} session${n === 1 ? "" : "s"}`,
-        resume: "Resume", rename: "rename", save: "Save",
+        resume: "Resume", rename: "Rename", save: "Save",
         renameNote: "The name is also saved in Claude Code itself — in the `claude --resume` list.",
         renameNoteCodex: "Codex renames the session itself too — in its session list and `codex resume`.", userPrompts: "User prompts",
         editedFiles: n => `Changed files (${n})`, deleteMenu: "Delete session…",
@@ -27,7 +27,7 @@ export const TEXT = {
         claudeLimits: "Claude 5h 42% · wk 87% · 3 h ago", claudeAsOf: "Status line · \\d{2}:\\d{2} · stale", tokensTile: "Tokens", sessionsTile: "Sessions", you: "You", exit: "exit 1" },
   ru: { agent: "Агент", agents: "Агенты",
         sessions: n => `${n} ${pluralRu(n, "сессия", "сессии", "сессий")}`,
-        resume: "Продолжить", rename: "переименовать", save: "Сохранить",
+        resume: "Продолжить", rename: "Переименовать", save: "Сохранить",
         renameNote: "Имя сохранится и в самом Claude Code — в списке `claude --resume`.",
         renameNoteCodex: "Codex тоже переименует сессию у себя — в своём списке и в `codex resume`.", userPrompts: "Запросы пользователя",
         editedFiles: n => `Изменённые файлы (${n})`, deleteMenu: "Удалить сессию…",
@@ -84,6 +84,8 @@ export const test = base.extend({
     page.expectHttpError = re => allowed.push(re);
     page.expectConsoleError = re => expectedLogs.push(re);
     await use(page);
+    // A poll still in flight when the test ends is not the test's failure.
+    if (!page.isClosed()) await page.unrouteAll({ behavior: "ignoreErrors" });
     expect(problems, "console errors and failed requests").toEqual([]);
   },
 

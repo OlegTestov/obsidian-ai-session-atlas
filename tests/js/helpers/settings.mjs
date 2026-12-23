@@ -27,13 +27,17 @@ class Modal {
 class Element {
  constructor(view=globalThis){this.children=[];this.isConnected=true;Object.defineProperty(this,"view",{value:view});}
  get ownerDocument(){
-  if(!documents.has(this.view))documents.set(this.view,{defaultView:this.view});
+  if(!documents.has(this.view))documents.set(this.view,{defaultView:this.view,createElementNS:()=>new Element(this.view)});
   return documents.get(this.view);
  }
  contains(el){return this===el||this.children.some(child=>child.contains(el));}
  empty(){for(const child of this.children)child.disconnect();this.children=[];}
  disconnect(){this.isConnected=false;for(const child of this.children)child.disconnect();}
  addClass(){}
+ classList={add(){},remove(){}};
+ closest(){return null;}
+ setAttribute(){}
+ remove(){this.disconnect();}
  appendChild(node){this.children=this.children.filter(child=>child!==node);this.children.push(node);return node;}
  createDiv(options){const el=new Element(this.view);this.children.push(el);
   if(options?.text)el.textContent=options.text;

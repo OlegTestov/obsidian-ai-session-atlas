@@ -44,6 +44,34 @@ test("the Catalog controls and label align with native sibling rows", async ({ p
   expect(await right(open)).toBe(await right(other));
 });
 
+test("the support badge stays in the corner of the settings while they scroll", async ({ page }) => {
+  await page.setContent(`
+    <div class="vertical-tab-content session-atlas-settings">
+      <div class="setting-group" style="height:1200px"></div>
+      <div class="setting-group sa-support-corner"><div class="setting-items"><div class="setting-item">
+        <div class="setting-item-info">Support Session Atlas</div>
+        <a class="sa-support-badge" href="https://ko-fi.com/"><svg></svg>Ko-fi</a>
+      </div></div></div>
+    </div>`);
+  // The values and rules Obsidian gives its settings page.
+  await page.addStyleTag({ content: `
+    body { margin: 0; --size-4-1: 4px; --size-4-2: 8px; --size-4-3: 12px; --size-4-8: 32px; --size-4-16: 64px; }
+    .vertical-tab-content { box-sizing: border-box; width: 600px; height: 400px; overflow-y: auto; padding: 48px 32px 64px; }
+    .setting-group { width: 100%; max-width: 700px; margin-inline: auto; }
+    .setting-group .setting-item { padding: 20px; }
+  ` });
+  await page.addStyleTag({ content: fs.readFileSync(new URL("../../obsidian-plugin/settings.css", import.meta.url), "utf8") });
+  await expect(page.locator(".setting-item-info")).toBeHidden();
+  const pane = page.locator(".vertical-tab-content"), badge = page.locator(".sa-support-badge");
+  for (const top of [0, 500, 5000]) {
+    await pane.evaluate((el, top) => { el.scrollTop = top; }, top);
+    const box = await badge.boundingBox();
+    expect(400 - box.y - box.height).toBeGreaterThanOrEqual(4);
+    expect(400 - box.y - box.height).toBeLessThan(70);
+    expect(600 - box.x - box.width).toBeLessThan(40);
+  }
+});
+
 test("the Catalog wait reads a replacement row and requires a complete Ready status", async ({ page }) => {
   await page.setContent(pane);
   const panel = page.locator(".vertical-tab-content");

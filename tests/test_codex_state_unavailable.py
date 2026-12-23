@@ -56,6 +56,63 @@ def test_a_failed_read_keeps_titles_and_indexes_nothing(catalog):
     assert [(e["event"], e["error"]) for e in events] == [("codex_state_unavailable", "database is locked")]
 
 
+def _closed_by_codex(home):
+    """The state database as Codex leaves it on exit: WAL mode, no `-wal` and no `-shm` file."""
+    path = os.path.join(home, "state_5.sqlite")
+    with sqlite3.connect(path) as state:
+        assert state.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+        state.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    state.close()
+    for suffix in ("-wal", "-shm"):
+        Path(path + suffix).unlink(missing_ok=True)
+    return path
+
+
+def test_titles_are_read_while_no_codex_runs(catalog, codex_home):
+    conn, env, _, _ = catalog
+    write_codex_state_name(codex_home, TID, "Renamed before exit")
+    _closed_by_codex(codex_home)
+    _pass(conn, env)
+    assert _titles(conn)[TID] == "Renamed before exit"
+    assert not (Path(env["home"]) / "search-checks.jsonl").exists()
+
+
+def _refusing(monkeypatch, message):
+    """SQLite that refuses the ordinary read-only open, on any platform."""
+    real, opened = sqlite3.connect, []
+
+    class Refused:
+        def execute(self, *_):
+            raise sqlite3.OperationalError(message)
+
+        def close(self):
+            pass
+
+    def connect(target, *args, **kwargs):
+        opened.append(str(target))
+        return real(target, *args, **kwargs) if "immutable=1" in str(target) else Refused()
+
+    monkeypatch.setattr(codex_parse.sqlite3, "connect", connect)
+    return opened
+
+
+def test_only_a_database_without_a_writer_is_read_as_unchanging(catalog, codex_home, monkeypatch):
+    path = _closed_by_codex(codex_home)
+    opened = _refusing(monkeypatch, "unable to open database file")
+    assert codex_parse.titles_of(codex_home, [TID]) == {TID: "Named one"}
+    assert len(opened) == 2
+    Path(path + "-wal").touch()                     # a writer: its last changes are in this file
+    assert codex_parse.catalog_state(codex_home)[2] is not None
+    assert len(opened) == 3
+
+
+def test_a_locked_database_is_not_read_as_unchanging(catalog, codex_home, monkeypatch):
+    _closed_by_codex(codex_home)
+    opened = _refusing(monkeypatch, "database is locked")
+    assert str(codex_parse.catalog_state(codex_home)[2]) == "database is locked"
+    assert len(opened) == 1
+
+
 def test_an_older_name_in_the_session_index_does_not_replace_the_title(catalog, codex_home):
     conn, env, _, state = catalog
     write_codex_state_name(codex_home, TID, "Newest name")

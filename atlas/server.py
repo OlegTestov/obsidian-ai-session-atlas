@@ -45,6 +45,7 @@ from . import (
     search,
     search_health,
     session_identity,
+    slow_log,
     stats_cache,
     uploads,
     workspaces,
@@ -158,10 +159,10 @@ def export_destinations(lang: str | None = None) -> dict[str, str]:
     return out
 
 
-# The active list is polled by the page (every 5 s) and the plugin (every 10 s). A cold pass
+# The active list is polled by the page (every 2 s) and the plugin (every 10 s). A cold pass
 # takes seconds to read transcript tails; parallel copies share the GIL and take 20 s each.
 # So one pass serves everyone, and a fresh response is reused for ACTIVE_REUSE_SECONDS.
-ACTIVE_REUSE_SECONDS = 2.0
+ACTIVE_REUSE_SECONDS = 1.0
 _active_lock = threading.Lock()
 _active_cached: dict = {"at": 0.0, "sessions": None}
 
@@ -192,7 +193,10 @@ def background_sessions(conn, kinds=None) -> list[dict]:
         if _background_cached.get("kinds") == kinds and _background_cached["jobs"] is not None and \
                 time.monotonic() - _background_cached["at"] < ACTIVE_REUSE_SECONDS:
             return _background_cached["jobs"]
-        found = active.background_jobs(conn, kinds=kinds)
+        # The cards of this very response were just made from a process table: `ps` runs once, not twice.
+        fresh = time.monotonic() - _active_cached["at"] < ACTIVE_REUSE_SECONDS
+        table = getattr(_active_cached["sessions"], "processes", None) if fresh else None
+        found = active.background_jobs(conn, kinds=kinds, **({} if table is None else {"table": table}))
         _background_cached.update(at=time.monotonic(), jobs=found, kinds=kinds)
         return found
 
@@ -236,6 +240,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):  # quieter than the standard logger
         pass
+
+    def log_request(self, code="-", size="-"):
+        self.answered = int(code) if isinstance(code, int) else None
 
     # --- response infrastructure ---
 
@@ -298,6 +305,10 @@ class Handler(BaseHTTPRequestHandler):
             _warm_stats(messages.request_lang())
 
     def do_GET(self) -> None:
+        with slow_log.watch(self):
+            self._get()
+
+    def _get(self) -> None:
         self._lang()
         if not self._guard(mutating=False):
             return

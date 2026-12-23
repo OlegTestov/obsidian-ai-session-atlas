@@ -280,7 +280,6 @@ web/js/active-reply.js	tellTabHost("send-text", { ptyPid: pid, claudePid: s.pid,
 web/js/active-restore.js	if (!await openCodeInTab(data, s.title, crypto.randomUUID())) throw new Error(i18n("opencode.openFailed"));	The catalog service UI still routes through OpenCode handlers.
 web/js/active-state.js	reconcileOpenCode(managed.filter(s => health[s.agent] !== false), health);	The catalog service UI still routes through OpenCode handlers.
 web/js/active.js	const decide = [], waitingYou = [], working = [], openCode = [];	The catalog service UI still routes through OpenCode handlers.
-web/js/active.js	const standard = !openCode.length || decide.length || waitingYou.length || working.length;	The catalog service UI still routes through OpenCode handlers.
 web/js/active.js	if (s.service_placeholder) { openCode.push(s); continue; }	The catalog service UI still routes through OpenCode handlers.
 web/js/active.js	openCode.length ? section(i18n("opencode.active"), openCode, "open-code") : null];	The catalog service UI still routes through OpenCode handlers.
 web/js/active.js	openCode.length ? section(i18n("opencode.active"), openCode, "open-code") : null];	The catalog service UI still routes through OpenCode handlers.

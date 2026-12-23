@@ -1,6 +1,6 @@
 // The common Active composer, attachments and send status.
-/* exported answerForm, setSendNote, renderThumbs, attachImages -- used by the Active cards and dialogs */
-const PLANE_SVG = [["path", { d: "M22 2 11 13" }], ["path", { d: "M22 2 15 22 11 13 2 9z" }]];
+/* exported composerBox, answerForm, setSendNote, renderThumbs, attachImages -- used by the Active cards and dialogs */
+const SEND_SVG = [["path", { d: "M12 19V5M6 11l6-6 6 6" }]];
 const CLIP_SVG = [["path", { d: "M21.4 11 12.2 20.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7"
   + "l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" }]];
 
@@ -8,6 +8,16 @@ const MAX_ROWS = 6;
 function autosize(area) {
   area.rows = 1;
   while (area.scrollHeight > area.clientHeight + 1 && area.rows < MAX_ROWS) area.rows += 1;
+}
+
+/** One frame: the text over its full width, and below it the session's state line with the buttons. */
+function composerBox(area, info, ...buttons) {
+  const box = el("div", "composer");
+  const bar = el("div", "bar");
+  bar.append(info || el("span", "info"), ...buttons);
+  box.append(area, bar);
+  box.addEventListener("click", e => { if (e.target === box || e.target === bar) area.focus(); });
+  return box;
 }
 
 function readAsDataURL(file) {
@@ -62,7 +72,7 @@ function thumbsInto(box, sid) {
   });
 }
 
-function answerForm(s, pid) {
+function answerForm(s, pid, info) {
   const sid = s.session_id;
   const openCode = AtlasLogic.capabilities(s).serviceControls;
   const form = el("div", "answer");
@@ -74,7 +84,7 @@ function answerForm(s, pid) {
   area.value = openCode ? openCodeComposerText(sid) : drafts.get(sid) || "";
   area.setAttribute("aria-label", i18n("active.replyAria"));
   const send = el("button", "icon send");
-  send.appendChild(svgIcon(PLANE_SVG));
+  send.appendChild(svgIcon(SEND_SVG));
   send.title = i18n("active.sendHint");
   send.setAttribute("aria-label", i18n("active.send"));
   const clip = el("button", "icon clip");
@@ -164,8 +174,7 @@ function answerForm(s, pid) {
     area.addEventListener("input", () => chooser.show(area.value));
     chooser.show(area.value);
   }
-  const row = el("div", "row2");
-  row.append(clip, area, send, picker);
+  const row = composerBox(area, info, clip, send, picker);
   if (openCode) {
     const discard = el("button", "discard-reply", i18n("opencode.discardReply"));
     discard.hidden = !pendingOpenCodeReply(sid);

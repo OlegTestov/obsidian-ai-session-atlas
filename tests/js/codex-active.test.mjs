@@ -85,7 +85,7 @@ describe("pending Codex cards", () => {
     });
   }
 
-  test("the first rollout inherits the frozen slot and section of its exact process", () => {
+  test("the first rollout inherits the place of its exact process", () => {
     const page = loadPage();
     const run = code => vm.runInContext(code, page);
     run(`var pending = ${JSON.stringify(pending)};
@@ -96,11 +96,12 @@ describe("pending Codex cards", () => {
          cardViews.set(pending.session_id, "terminal");
          replacePendingSlots([a, pending, b], [b, a, real]);`);
     assert.deepEqual(Array.from(run("AtlasLogic.applyFrozenOrder([b, a, real], frozenOrder).frozen")), ["a", "real", "b"]);
-    assert.equal(run("sectionActivity(real)"), "idle");
     assert.equal(run("selectedCard"), "real");
     assert.equal(run("cardViewMode('real')"), "terminal");
     assert.equal(run("cardViewMode(pending.session_id)"), "turns");
-    assert.equal(run("sectionActivity({ ...real, status: 'waiting' })"), "waiting");
+    // The session was known before (resumed): it takes the pending card's place, not its old one, and once.
+    assert.deepEqual(Array.from(run(`frozenOrder = ["real", "a", pending.session_id];
+      replacePendingSlots([a, pending], [a, real]); frozenOrder`)), ["a", "real"]);
     run(`drafts.set(pending.session_id, "half-typed"); attachments.set(pending.session_id, [{ path: "/a.png" }]);
          sendState.set(pending.session_id, { note: "x" }); var real2 = { ...real, session_id: "real2" };
          replacePendingSlots([pending], [real2]);`);

@@ -150,6 +150,17 @@ test("in a short card the dialog stays on the growing field and scrolls; nothing
   await expectFits(card);
 });
 
+test("a long answer never pushes the field out of the card, at any card height", async ({ page, lang }) => {
+  const { card } = await openWithDialog(page, lang, await questionDialog(), "am=full&lf=2x1");
+  await card.locator(".dialog button.free").click();
+  const area = card.locator(".answer.free textarea");
+  for (const height of [1000, 700, 560, 540, 520, 510, 500, 480, 460, 440, 380, 300]) {
+    await page.setViewportSize({ width: 1280, height });
+    await area.fill("a long answer that wraps onto more lines of the field ".repeat(12));
+    await expectFits(card);
+  }
+});
+
 test("a dialog taller than the card scrolls inside itself; the reply field stays visible", async ({ page, lang }) => {
   for (const hash of ["am=full", "am=full&lf=2x1", "am=full&lf=2x4", "lc=5x5"]) {
     await page.unrouteAll({ behavior: "ignoreErrors" });

@@ -137,4 +137,5 @@ OpenCode нужен ровно 2.3.2 для импорта разговора и
   [Безопасность](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/SECURITY.md) ·
   [Правила поведения](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/CODE_OF_CONDUCT.md) ·
   [Сторонние компоненты](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/THIRD-PARTY-NOTICES.md)
+- Поддержать проект: [угостить автора кофе](https://ko-fi.com/olegtestov).
 - Лицензия: [MIT](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/LICENSE) © Oleg Testov

@@ -53,14 +53,14 @@
 
 .spanels{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
 .spanels .wide{grid-column:1/-1}
-.brow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(40px,1fr) auto;gap:8px;
+.brow{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(40px,1fr) auto;gap:8px;
   align-items:center;font-size:12.5px;padding:2px 0}
 .brow.link{cursor:pointer;border-radius:5px}
 .brow.link:hover{background:var(--accent-soft)}
 .brow .bn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .brow .bt{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
 .brow .bf{display:block;height:100%;background:var(--accent)}
-.brow .bv{font-variant-numeric:tabular-nums;color:var(--dim);text-align:right;min-width:64px}
+.brow .bv{font-variant-numeric:tabular-nums;color:var(--dim);text-align:right;min-width:52px}
 
 .heat{display:grid;grid-template-columns:24px repeat(24,minmax(0,1fr));gap:2px;font-size:10.5px;
   color:var(--dim)}

@@ -74,13 +74,13 @@ async function open(page, lang, hash = "am=full") {
 
 const sentOf = (page, type) => page.evaluate(t => window.sent.filter(m => m.type === t), type);
 
-test("a question with previews: its own section on top, a strip, options in a column and the preview below",
+test("a question with previews: a counter above the cards, a strip, options in a column and the preview below",
   async ({ page, lang }) => {
     await page.clock.setFixedTime(run.now);
     const tx = TEXT[lang];
     const { frame, card } = await open(page, lang);
-    await expect(frame.locator(".asec").first().locator("h3")).toContainText(tx.section);
-    await expect(frame.locator(".asec.decide .acard")).toHaveCount(1);
+    await expect(frame.locator(".asec h3 .st.decide")).toHaveText(tx.section + "1");
+    await expect(frame.locator("#active-grid .acard.waiting")).toHaveCount(1);
     await expect(card.locator(".decide")).toHaveText(`❓ ${tx.strip}`);
     await expect(card.locator(".pvrow .pvpick")).toHaveText(["1. Yes, all 5", "2. Yes, with changes", "3. Not now"]);
     await expect(card.locator(".pvrow.on .pvpick")).toHaveText("1. Yes, all 5");

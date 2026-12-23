@@ -330,6 +330,8 @@ body.theme-dark {
 .sa-update-card p { color: var(--text-muted); margin: 0; font-size: var(--font-ui-small); }
 .sa-update-actions { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 24px; }
 .sa-update-actions a { font-size: var(--font-ui-small); }
+.sa-update-actions .sa-support-link { margin-inline-start: auto; color: var(--text-faint); }
+.sa-update-actions .sa-support-link:is(:hover, :focus-visible) { color: var(--text-normal); }
 
 /* A tab whose Claude Code session runs in a background job (bg-session.js): the icon in the accent
    colour, so it stands out among the agent tabs. */

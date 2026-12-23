@@ -45,7 +45,7 @@ OpenCode 2 or Antigravity) and `python3` 3.8+ with SQLite FTS5 trigram (Xcode Co
      Diagnostics**, wait for macOS to finish, then press **Retry** in the catalog.
 3. In **Search**, open any session: its card starts with **Where you left off**. Or type a word from one
    of your prompts. No sessions yet? Send a prompt in any agent, wait for the reply, then press
-   **update index** in Search.
+   **Update index** in Search.
 
 Manual install: put `main.js`, `manifest.json` and `styles.css` from the
 [latest release](https://github.com/OlegTestov/obsidian-ai-session-atlas/releases/latest) into
@@ -135,4 +135,5 @@ and process: [full disclosures](https://github.com/OlegTestov/obsidian-ai-sessio
   [Security](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/SECURITY.md) ·
   [Code of conduct](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/CODE_OF_CONDUCT.md) ·
   [Third-party notices](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/THIRD-PARTY-NOTICES.md)
+- Support the project: [buy me a coffee](https://ko-fi.com/olegtestov).
 - License: [MIT](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/LICENSE) © Oleg Testov

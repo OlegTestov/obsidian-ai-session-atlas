@@ -90,7 +90,6 @@
       "active.placeholderBackground": "The agent is waiting on background tasks — you can write…",
       "active.placeholder": "Reply… Enter to send, Shift+Enter for a new line, ⌘V for an image",
       // summary and sections
-      "active.none": "none",
       "active.shown": "shown {n}",
       "active.shownHint": "Showing {shown} of {total} (filters and hidden cards applied)",
       "active.hidden": "hidden {n}",
@@ -265,8 +264,8 @@
       "active.modeFullHint": "Detailed: the agent's reply and a reply field in the card",
       // pin and hide
       "active.unpin": "Unpin",
-      "active.pinHint": "Pin to the top of the section",
-      "active.hide": "hide",
+      "active.pinHint": "Pin to the top",
+      "active.hide": "Hide",
       "active.hideHint": "Hide until the next message in this session",
       "active.hideAria": "Hide until the next message",
     },
@@ -357,7 +356,6 @@
       "active.placeholderBackground": "Агент ждёт фоновые задачи — можно написать…",
       "active.placeholder": "Ответить… Enter — отправить, Shift+Enter — перенос, ⌘V — картинка",
       // summary and sections
-      "active.none": "нет",
       "active.shown": "показано {n}",
       "active.shownHint": "Показано {shown} из {total} (с учётом фильтров и скрытых)",
       "active.hidden": "скрыто {n}",
@@ -532,8 +530,8 @@
       "active.modeFullHint": "Подробно: ответ агента и поле ответа в карточке",
       // pin and hide
       "active.unpin": "Открепить",
-      "active.pinHint": "Закрепить вверху раздела",
-      "active.hide": "скрыть",
+      "active.pinHint": "Закрепить вверху",
+      "active.hide": "Скрыть",
       "active.hideHint": "Убрать с экрана до следующего сообщения в этой сессии",
       "active.hideAria": "Скрыть до следующего сообщения",
     },

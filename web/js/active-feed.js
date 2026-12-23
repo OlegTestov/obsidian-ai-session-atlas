@@ -231,13 +231,30 @@ function conversationPanel(session, view) {
   const url = activeRead("feed", session, { turns: FEED_TURNS, view });
   const historyQuery = () => history ? `&history=${encodeURIComponent(history)}` : "";
   const watch = new IntersectionObserver(entries => {
-    shown = entries[0].isIntersecting;
+    shown = entries.at(-1).isIntersecting;     // a busy page gets several changes at once: the last one holds
     if (shown) refresh();
   }, { root: $("#active-grid") });
   const panel = { view, body, session, mount() { if (drawn || (view === "turns" && conversationSends.has(sid))) draw(); watch.observe(body); },
-    refresh() { if (shown) { if (drawn) draw(); refresh(); } },
+    refresh() { if (onScreen()) { if (drawn) draw(); refresh(); } },
     suspend() { shown = false; watch.disconnect(); },
-    dispose() { disposed = true; watch.disconnect(); } };
+    dispose() { disposed = true; watch.disconnect(); fit?.disconnect(); } };
+  // The reply field grows as you type: whoever was reading the end still sees the end.
+  let pinned = true;
+  const fit = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+    if (paged && drawn && pinned && body.clientHeight) body.scrollTop = body.scrollHeight;
+  }) : null;
+  fit?.observe(body);
+
+  // The observer alone is not enough: a card it reported as hidden can be in plain view, and without
+  // this check such a card kept its old messages until the next report.
+  function onScreen() {
+    if (shown) return true;
+    if (!body.isConnected) return false;
+    const box = body.getBoundingClientRect(), grid = $("#active-grid").getBoundingClientRect();
+    return box.height > 0 && box.bottom > grid.top && box.top < grid.bottom
+      && box.right > grid.left && box.left < grid.right;
+  }
+
   if (view === "turns") panel.drawSends = follow => draw(false, follow);
 
   function draw(prepended = false, follow = false) {
@@ -384,6 +401,7 @@ function conversationPanel(session, view) {
   }
 
   body.addEventListener("scroll", () => {
+    if (body.clientHeight) pinned = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
     if (body.clientHeight && body.scrollTop < 80) loadOlder();
   }, { passive: true });
   body.appendChild(el("p", "empty", i18n("feed.loading")));

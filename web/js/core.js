@@ -33,7 +33,7 @@ async function api(path, body, signal) {
     ? { method:"POST", headers:{ "Content-Type":"application/json", "X-Atlas-Token":TOKEN,
                                   "X-Atlas-Lang":I18N.lang(), "X-Atlas-Page":window.ATLAS_PAGE_PROTOCOL },
         body:JSON.stringify(body) }
-    : { headers:{ "X-Atlas-Lang":I18N.lang() } };   // server answers in the page language
+    : { headers:{ "X-Atlas-Lang":I18N.lang(), "X-Atlas-Sent":String(Date.now()) } };   // server answers in the page language
   if (signal) opts.signal = signal;
   let r;
   try {

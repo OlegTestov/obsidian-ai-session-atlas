@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.1] - 2026-12-23
+
+### Added
+
+- A link to support the project: a small Ko-fi badge in the corner of the settings and a coffee icon in **What's new**. Nothing is loaded from the network until you click it.
+- Counters above the cards in **Active**: how many sessions need your decision, wait for you or work. A click selects the next such card.
+- For development: `"debug": true` in `config.json` logs page reads slower than 2 seconds to `slow-requests.jsonl` in the data folder. A line holds the time, route, agent and durations, never session text or ids. Off by default.
+
+### Fixed
+
+- A card in **Active** could keep old messages for a minute or longer while its header was already up to date.
+- The frame of the reply field broke at the right corners when the text was long enough to scroll.
+- The **Hide** and **Interrupt** icons on a detailed card were squeezed to a dot.
+- A click on a card was lost when the card updated between press and release.
+- In a card of medium height with an open question, a long answer pushed the reply field over the edge.
+- With no Codex running, the names of Codex sessions could not be read on macOS, so a name given just before Codex exited appeared only after it was started again.
+
+### Changed
+
+- **All sessions** is one grid, and a card stays in its place whatever its session does, also after you leave the view or restart Obsidian. The state is shown on the card. A new session goes to the end; only a pin moves a card.
+- The reply text takes the whole width of its field. Below it, in one row, are the session's state, time, prompts, cost and context, and the buttons. The state's dot stays by the title. A conversation you were reading at the end stays at the end while the field grows.
+- Buttons, filter chips and switches respond to the pointer and to a click. Checkboxes and the keyboard focus use the page's own colour.
+- **Search**: the labels in a row stand on one line, the list no longer shifts when a filter appears, and an empty **Category** block is hidden.
+- **Statistics**: more room for names in the lists.
+- A card line that does not fit fades out at the edge instead of breaking in mid-letter.
+- New messages reach a card in 2 to 3 seconds instead of up to 7. The list of live sessions is built several times faster when Codex has many threads.
+- Quotes in a conversation are easier to read, and `code` words stand out from the text around them.
+
 ## [2.28.0] - 2026-12-21
 
 ### Added

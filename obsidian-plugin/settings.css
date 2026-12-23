@@ -244,3 +244,52 @@
 }
 .session-atlas-settings:lang(zh-CN) { font-family: var(--font-interface), "PingFang SC", sans-serif; }
 .session-atlas-settings:lang(ja) { font-family: var(--font-interface), "Hiragino Sans", sans-serif; }
+
+/* The support badge stays in the corner while the page scrolls. The offsets undo Obsidian's own padding
+   of the page, so the badge sits in its margin instead of over the controls. */
+.sa-support-corner {
+  --sa-corner-bottom: calc(var(--size-4-3) - max(var(--keyboard-height, 0px), var(--size-4-16)));
+  position: sticky;
+  bottom: var(--sa-corner-bottom);
+  z-index: 1;
+  pointer-events: none;
+}
+.setting-group.sa-support-corner :is(.setting-items, .setting-item):not(.setting-item-heading) {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+.sa-support-corner .setting-item { display: flex; justify-content: flex-end; }
+.setting-group.sa-support-corner {
+  width: auto;
+  max-width: none;
+  padding: 0;
+  margin-block: 0 var(--sa-corner-bottom);
+  margin-inline-end: calc(var(--size-4-3) - max(var(--size-4-8), var(--setting-group-center-offset, 0px)));
+}
+.sa-support-corner .setting-item > :not(.sa-support-badge) { display: none; }
+.sa-support-badge {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  padding: var(--size-4-1) var(--size-4-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  line-height: 1;
+  text-decoration: none;
+}
+.session-atlas-settings .sa-support-badge:is(:hover, :focus-visible) {
+  border-color: var(--background-modifier-border-hover);
+  background-color: var(--background-secondary);
+  color: var(--text-normal);
+  text-decoration: none;
+}
+.sa-support-badge svg { width: 22px; height: 16px; fill: none; stroke: currentcolor; stroke-width: 2; }
+.sa-support-badge .sa-support-heart { fill: #ff5a5f; stroke: none; }

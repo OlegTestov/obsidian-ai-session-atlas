@@ -1,8 +1,9 @@
 // A ten-second release summary, bundled locally: no network, transcript, or Markdown renderer.
 import { Modal, setIcon } from "obsidian";
+import { supportIcon } from "./support";
 /* global __ATLAS_VERSION__ -- set by esbuild.config.mjs in the release build */
 
-const RELEASE_VERSION = "2.28.0";
+const RELEASE_VERSION = "2.28.1";
 const RELEASE_URL = `https://github.com/OlegTestov/obsidian-ai-session-atlas/releases/tag/${RELEASE_VERSION}`;
 // Obsidian reads plugin manifests only at startup: after an in-place reload this.manifest still names
 // the version Obsidian started with. The release build stamps its own version (esbuild.config.mjs).
@@ -45,7 +46,7 @@ class WhatsNewModal extends Modal {
     this.setTitle(t("title"));
     const el = this.contentEl;
     el.createEl("p", { cls: "sa-updates-version", text: `AI Session Atlas · ${RELEASE_VERSION}` });
-    for (const [key, icon] of [["codexIdle", "bell"], ["nextSession", "skip-forward"], ["codexStatus", "gauge"]]) {
+    for (const [key, icon] of [["cardPlaces", "layout-grid"], ["freshCards", "refresh-cw"], ["replyRow", "message-square"]]) {
       const card = el.createDiv({ cls: "sa-update-card" });
       setIcon(card.createSpan({ cls: "sa-update-icon" }), icon);
       card.createEl("h3", { text: t(`${key}.title`) });
@@ -54,6 +55,7 @@ class WhatsNewModal extends Modal {
     const actions = el.createDiv({ cls: "sa-update-actions" });
     actions.createEl("a", { text: t("all"), href: RELEASE_URL,
                            attr: { target: "_blank", rel: "noopener noreferrer" } });
+    supportIcon(actions, this.plugin.t("support.action"));
     const done = actions.createEl("button", { cls: "mod-cta", text: t("done") });
     done.addEventListener("click", () => this.close());
     // Obsidian installs its focus trap after onOpen; focus the dismiss action on the next frame.

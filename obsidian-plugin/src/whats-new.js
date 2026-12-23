@@ -1,6 +1,6 @@
 // A ten-second release summary, bundled locally: no network, transcript, or Markdown renderer.
 import { Modal, setIcon } from "obsidian";
-import { supportIcon } from "./support";
+import { supportBadge } from "./support";
 /* global __ATLAS_VERSION__ -- set by esbuild.config.mjs in the release build */
 
 const RELEASE_VERSION = "2.28.1";
@@ -55,7 +55,7 @@ class WhatsNewModal extends Modal {
     const actions = el.createDiv({ cls: "sa-update-actions" });
     actions.createEl("a", { text: t("all"), href: RELEASE_URL,
                            attr: { target: "_blank", rel: "noopener noreferrer" } });
-    supportIcon(actions, this.plugin.t("support.action"));
+    supportBadge(actions, this.plugin.t("support.action"));
     const done = actions.createEl("button", { cls: "mod-cta", text: t("done") });
     done.addEventListener("click", () => this.close());
     // Obsidian installs its focus trap after onOpen; focus the dismiss action on the next frame.

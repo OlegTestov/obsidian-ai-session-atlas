@@ -41,7 +41,7 @@
 }
 
 .session-atlas-settings :is(.session-atlas-clickable, .clickable-icon, a[href],
-  [role="button"]):not(:disabled, .is-disabled, [aria-disabled="true"], .is-disabled *):hover {
+  [role="button"]):not(:disabled, .is-disabled, [aria-disabled="true"], .is-disabled *, .sa-support-badge):hover {
   background-color: var(--background-modifier-hover);
 }
 
@@ -285,9 +285,10 @@
   line-height: 1;
   text-decoration: none;
 }
-.session-atlas-settings .sa-support-badge:is(:hover, :focus-visible) {
+/* The hover tint lies over the solid background: controls under the badge must not show through. */
+.sa-support-badge:is(:hover, :focus-visible) {
   border-color: var(--background-modifier-border-hover);
-  background-color: var(--background-secondary);
+  background-image: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover));
   color: var(--text-normal);
   text-decoration: none;
 }

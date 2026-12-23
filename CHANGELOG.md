@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.2] - 2026-12-24
+
+### Fixed
+
+- The support badge in the settings became see-through under the pointer, and the controls below it showed through.
+- The coffee icon in **What's new** was hard to notice. It is now the same Ko-fi badge as in the settings.
+
 ## [2.28.1] - 2026-12-23
 
 ### Added

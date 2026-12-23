@@ -70,5 +70,6 @@ test("What's new shows the localized 2.28.1 highlights", async ({ page, lang }) 
   await expect(links).toHaveCount(2);
   await expect(links.first()).toHaveAttribute("href", /\/releases\/tag\/2\.28\.1$/);
   await expect(links.last()).toHaveAttribute("aria-label", lang === "ru" ? "Угостить кофе" : "Buy me a coffee");
-  await expect(links.last().and(page.locator("[data-icon=coffee]"))).toHaveCount(1);
+  await expect(links.last()).toHaveText("Ko-fi");
+  await expect(links.last().locator("svg .sa-support-heart")).toHaveCount(1);
 });

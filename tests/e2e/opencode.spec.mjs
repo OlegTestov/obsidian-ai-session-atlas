@@ -208,6 +208,8 @@ test("OpenCode catalog exposes native controls and plain compact badges", async 
     await page.locator("#stats-bar .agent-ms .ms-btn").click();
     await expect(page.getByRole("group", { name: t.agent, exact: true }).getByRole("checkbox", { name: "OpenCode" }))
       .toBeChecked();
+    // Stop the page's polling before taking its private server offline.
+    await page.close();
   } finally {
     const ended = once(server, "exit");
     server.kill();

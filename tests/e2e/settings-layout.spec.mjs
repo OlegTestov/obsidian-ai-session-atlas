@@ -55,7 +55,8 @@ test("the support badge stays in the corner of the settings while they scroll", 
     </div>`);
   // The values and rules Obsidian gives its settings page.
   await page.addStyleTag({ content: `
-    body { margin: 0; --size-4-1: 4px; --size-4-2: 8px; --size-4-3: 12px; --size-4-8: 32px; --size-4-16: 64px; }
+    body { margin: 0; --size-4-1: 4px; --size-4-2: 8px; --size-4-3: 12px; --size-4-8: 32px; --size-4-16: 64px;
+      --background-primary: rgb(255, 255, 255); --background-modifier-hover: rgba(0, 0, 0, 0.07); }
     .vertical-tab-content { box-sizing: border-box; width: 600px; height: 400px; overflow-y: auto; padding: 48px 32px 64px; }
     .setting-group { width: 100%; max-width: 700px; margin-inline: auto; }
     .setting-group .setting-item { padding: 20px; }
@@ -70,6 +71,10 @@ test("the support badge stays in the corner of the settings while they scroll", 
     expect(400 - box.y - box.height).toBeLessThan(70);
     expect(600 - box.x - box.width).toBeLessThan(40);
   }
+  // The controls under the badge must not show through while the pointer is on it.
+  await badge.hover();
+  await expect(badge).toHaveCSS("background-image", /gradient/);
+  await expect(badge).toHaveCSS("background-color", "rgb(255, 255, 255)");
 });
 
 test("the Catalog wait reads a replacement row and requires a complete Ready status", async ({ page }) => {

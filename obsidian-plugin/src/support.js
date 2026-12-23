@@ -1,5 +1,4 @@
-// Quiet links to support the project: a badge in the corner of the settings and an icon in the update summary.
-import { setIcon } from "obsidian";
+// A quiet badge to support the project: in the corner of the settings and in the update summary.
 
 // The same address as fundingUrl in manifest.json: after an in-place reload the manifest is the startup one.
 const SUPPORT_URL = "https://ko-fi.com/olegtestov";
@@ -10,20 +9,11 @@ const CUP = [
   ["sa-support-heart", "M13.5 16.2c-4.4-3-5-5-5-6.5a2.6 2.6 0 0 1 5-1 2.6 2.6 0 0 1 5 1c0 1.5-.6 3.5-5 6.5z"],
 ];
 
-function supportLink(parent, label, cls = "sa-support-link clickable-icon") {
-  return parent.createEl("a", {
-    cls, href: SUPPORT_URL, attr: { "aria-label": label, target: "_blank", rel: "noopener noreferrer" },
-  });
-}
-
-function supportIcon(parent, label) {
-  const link = supportLink(parent, label);
-  setIcon(link, "coffee");
-  return link;
-}
-
 function supportBadge(parent, label) {
-  const link = supportLink(parent, label, "sa-support-badge");
+  const link = parent.createEl("a", {
+    cls: "sa-support-badge", href: SUPPORT_URL,
+    attr: { "aria-label": label, target: "_blank", rel: "noopener noreferrer" },
+  });
   const svg = link.ownerDocument.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "0 0 32 23");
   svg.setAttribute("aria-hidden", "true");
@@ -52,4 +42,4 @@ function supportDefinition({ plugin }) {
   };
 }
 
-export { SUPPORT_URL, supportDefinition, supportIcon };
+export { SUPPORT_URL, supportBadge, supportDefinition };

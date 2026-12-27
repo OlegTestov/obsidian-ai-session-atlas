@@ -172,6 +172,7 @@ function bindFilters(data) {
     l.append(c, document.createTextNode(d));
     box.appendChild(l);
   });
+  box.previousElementSibling.classList.toggle("hidden", !data.domains.length);
   refillDependentFilters();
   bindAutoClassify(data.auto_classify);
   // AI features off: hide the model buttons, the server rejects them anyway.

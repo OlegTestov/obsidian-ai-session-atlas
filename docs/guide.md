@@ -273,7 +273,7 @@ imported context. You can type your next request straight away. Atlas links the 
 | | |
 |---|---|
 | macOS | 12 Monterey or newer |
-| Obsidian | Desktop app, 1.8.7 or newer |
+| Obsidian | Desktop app, 1.14.0 or newer |
 | Python | `python3` 3.8 or newer whose SQLite supports FTS5 with the trigram tokenizer. The system `python3` comes with Xcode Command Line Tools |
 | Agents | At least one of the four supported agents. AI topics need Claude Code or Codex, installed and signed in; summaries and session notes can also use an OpenCode model. Checked with Claude Code 2.1.289, codex-cli 0.167.0 and 0.172.0, OpenCode 2.3.2. |
 

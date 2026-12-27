@@ -15,6 +15,7 @@ class Modal { constructor(app) { this.app = app; } open() { this.onOpen && this.
 Module._load = (r, p, i) => (r === "obsidian" ? { Menu, Modal, View, setIcon(el, icon) { el.icon = icon; } } : realLoad(r, p, i));
 const model = loadSrc("groups-model");
 const { GroupMethods } = loadSrc("groups");
+const { GroupStripMethods } = loadSrc("groups-strip");
 const { openGroupEditor } = loadSrc("groups-editor");
 const { ConfirmCloseModal } = loadSrc("guard");
 const { translate } = loadSrc("i18n");
@@ -325,6 +326,25 @@ describe("group moves in the strip", () => {
     assert.equal(classes.has("is-dragging"), false);
     assert.equal(plugin.dragging, true);
     assert.equal(plugin.draggedTab, "c");
+  });
+  it("marks the grouped tab left of the tab in front, except before another group's first tab", () => {
+    const tab = (...names) => { const s = new Set(names); return { tabHeaderEl: { classList: {
+      contains: c => s.has(c), toggle(c, on) { if (on) s.add(c); else s.delete(c); } } }, s }; };
+    const marked = (...leaves) => { new GroupStripMethods().markBeforeActive(leaves); return leaves.map(l => l.s.has("sa-before-active")); };
+    assert.deepEqual(marked(tab("sa-grouped"), tab("sa-grouped", "is-active"), tab("sa-before-active")), [true, false, false]);
+    assert.deepEqual(marked(tab("sa-grouped"), tab("is-active")), [true, false], "an ungrouped tab in front");
+    assert.deepEqual(marked(tab("sa-grouped"), tab("sa-grouped", "sa-group-first", "is-active")), [false, false]);
+    assert.deepEqual(marked(tab(), tab("is-active")), [false, false]);
+  });
+  it("a folded group without a name gets the wide chip that fits its count", () => {
+    const plugin = new GroupStripMethods();
+    const s = new Set(), chip = { classList: Object.assign([], { add: c => s.add(c), remove: c => s.delete(c),
+      toggle(c, on) { if (on) s.add(c); else s.delete(c); } }), replaceChildren() {}, createSpan() {}, setAttribute() {} };
+    plugin.t = key => key; plugin.groupLeaves = () => [];
+    plugin.fillChip(chip, { id: "G", color: "red", collapsed: true }, 3);
+    assert.ok(s.has("is-unnamed") && s.has("is-counted"));
+    plugin.fillChip(chip, { id: "G", color: "red" }, 0);
+    assert.ok(s.has("is-unnamed") && !s.has("is-counted"));
   });
   it("ordinary tabs at a group's boundary keep their position and do not join the next group", () => {
     const { plugin, leaf, order } = world(["a", "b", "new", "c", "d"]);

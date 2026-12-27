@@ -6,7 +6,7 @@ import { runs, tabOutside } from "./groups-model";
 
 const CHIP = "sa-group-chip";
 const LINE = "sa-group-line";
-const MARKS = ["sa-grouped", "sa-group-first", "sa-group-last", "sa-group-folded", "sa-group-folded-head"];
+const MARKS = ["sa-grouped", "sa-group-first", "sa-group-last", "sa-group-folded", "sa-group-folded-head", "sa-before-active", "sa-chip-hovered"];
 const CHIP_GAP_PX = 6;
 
 /** The tab strips: Obsidian's tab containers with their leaves, in order. */
@@ -54,8 +54,18 @@ class GroupStripMethods {
         }
       }
       for (const leaf of leaves) this.markHeader(leaf, marks.get(leaf) || null);
+      this.markBeforeActive(leaves);
       this.snapshotStrip(parent, ids);
     }
+  }
+
+  /** The grouped tab left of the tab in front: its line stops at that tab's foot. */
+  markBeforeActive(leaves) {
+    leaves.forEach(({ tabHeaderEl: { classList } }, i) => {
+      const next = leaves[i + 1]?.tabHeaderEl.classList;
+      const before = !!next && classList.contains("sa-grouped") && next.contains("is-active") && !next.contains("sa-group-first");
+      classList.toggle("sa-before-active", before);
+    });
   }
 
   markHeader(leaf, mark) {
@@ -88,6 +98,7 @@ class GroupStripMethods {
     }
     if (!chip) chip = this.createChip(header);
     this.fillChip(chip, mark.group, folded ? mark.count : 0);
+    header.classList.toggle("sa-chip-hovered", chip.matches(":hover"));
     // The header leaves room for the chip in its left margin: Obsidian sizes the tab itself. A strip not
     // laid out (a folded sidebar) measures 0: the last width stays until it is shown again.
     if (chip.offsetWidth) header.setCssProps({ "--sa-chip-width": `${chip.offsetWidth + CHIP_GAP_PX}px` });
@@ -112,6 +123,8 @@ class GroupStripMethods {
     chip.addEventListener("mousedown", stop);
     chip.addEventListener("auxclick", (event) => { event.preventDefault(); stop(event); });
     chip.addEventListener("dragstart", stop);
+    chip.addEventListener("pointerenter", () => header.classList.add("sa-chip-hovered"));
+    chip.addEventListener("pointerleave", () => header.classList.remove("sa-chip-hovered"));
     chip.addEventListener("dblclick", stop);
     chip.addEventListener("click", (event) => {
       stop(event);
@@ -143,6 +156,7 @@ class GroupStripMethods {
   fillChip(chip, group, foldedCount) {
     colorClass(chip, group.color);
     chip.classList.toggle("is-unnamed", !group.name);
+    chip.classList.toggle("is-counted", !!foldedCount);
     chip.replaceChildren();
     if (group.name) chip.createSpan({ cls: "sa-group-chip-name", text: group.name });
     if (foldedCount) chip.createSpan({ cls: "sa-group-chip-count", text: String(foldedCount) });

@@ -16,6 +16,9 @@ function composerBox(area, info, ...buttons) {
   const bar = el("div", "bar");
   bar.append(info || el("span", "info"), ...buttons);
   box.append(area, bar);
+  box.classList.toggle("off", area.disabled);
+  area.addEventListener("focus", () => box.classList.add("editing"));
+  area.addEventListener("blur", () => box.classList.remove("editing"));
   box.addEventListener("click", e => { if (e.target === box || e.target === bar) area.focus(); });
   return box;
 }

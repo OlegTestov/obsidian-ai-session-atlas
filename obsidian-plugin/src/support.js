@@ -28,6 +28,8 @@ function supportBadge(parent, label) {
   return link;
 }
 
+const shown = new WeakMap();   // a corner and the badge drawn in it last
+
 // The last group holds the badge: it stays in view while the page scrolls and covers no control at its end.
 function supportDefinition({ plugin }) {
   return {
@@ -36,8 +38,9 @@ function supportDefinition({ plugin }) {
       const corner = settingEl.closest(".setting-group") ?? settingEl;
       corner.classList.add("sa-support-corner");
       const badge = supportBadge(settingEl, plugin.t("support.action"));
-      // Obsidian renders the same row again on every update of the page.
-      return () => { badge.remove(); corner.classList.remove("sa-support-corner"); };
+      // Obsidian renders the same row again on every update of the page, sometimes before this cleanup.
+      shown.set(corner, badge);
+      return () => { badge.remove(); if (shown.get(corner) === badge) corner.classList.remove("sa-support-corner"); };
     },
   };
 }

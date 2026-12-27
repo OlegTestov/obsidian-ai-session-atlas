@@ -4,6 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { applyHome, context, controls, definitionFor, flat, settled, notices, Element, Row, translate } from "./helpers/settings.mjs";
 
+const observers = [];
+globalThis.MutationObserver = class {
+  constructor(callback) { this.callback = callback; }
+  observe(target, options) { observers.push({ target, options, callback: this.callback }); }
+};
+
 const field = (tab, key, kind) => controls(definitionFor(tab, key, kind));
 const edit = async (control, value) => {
   control.focus?.();
@@ -18,7 +24,7 @@ it("the main tab and every declared sub-page mark only whole-row actions when re
       const classes = new Set();
       return {
         classes, onclick: def.type === "page" ? () => {} : def.action,
-        matches: () => false, hasAttribute: () => true,
+        matches: () => false, hasAttribute: () => true, querySelector: () => null,
         classList: { toggle(name, on) { if (on) classes.add(name); } },
       };
     });
@@ -33,6 +39,29 @@ it("the main tab and every declared sub-page mark only whole-row actions when re
     for (const page of items.filter(def => def.type === "page")) await visit(page.items);
   };
   await visit(tab.getSettingDefinitions());
+});
+
+it("rows Obsidian adds after the first drawing and a command opened later get their marks", async () => {
+  const { tab } = context();
+  const marks = (extra = {}) => { const s = new Set(); return { s, classList: { toggle(c, on) { if (on) s.add(c); else s.delete(c); } }, ...extra }; };
+  const row = found => marks({ matches: () => false, hasAttribute: () => true, querySelector: sel => found.includes(sel) ? {} : null });
+  const short = marks(), details = { open: false, previousElementSibling: short }, rows = [];
+  const pane = { classList: new Set(), querySelectorAll: sel => ({ ".setting-item": rows,
+    ".session-atlas-command-preview + details": [details] })[sel] ?? [] };
+  const custom = new Row(tab.containerEl);
+  custom.settingEl.closest = () => pane;
+  const def = flat(tab.getSettingDefinitions()).find(item => item.render);
+  for (let i = 0; i < 2; i++) { def.render(custom)?.(); await settled(); }
+  const watching = observers.filter(o => o.target === pane);
+  assert.equal(watching.length, 1, "one observer per pane");
+  assert.deepEqual(watching[0].options, { childList: true, subtree: true, attributeFilter: ["open"] });
+  rows.push(row([".session-atlas-command-preview"]));
+  details.open = true;
+  watching[0].callback();
+  assert.ok(rows[0].s.has("session-atlas-has-preview") && short.s.has("is-open-below"));
+  details.open = false;
+  watching[0].callback();
+  assert.ok(!short.s.has("is-open-below"));
 });
 
 it("C1 closes with the focused edit saved exactly once", async () => {

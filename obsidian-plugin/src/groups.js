@@ -20,6 +20,10 @@ class GroupMethods {
     const ws = this.app.workspace;
     this.initGroupNavigation();
     this.registerEvent(ws.on("layout-change", () => this.onGroupLayout()));
+    // Which tab is in front decides where its neighbour's line stops: at once, a later redraw would flicker.
+    this.registerEvent(ws.on("active-leaf-change", () => {
+      for (const [, leaves] of strips(ws)) this.markBeforeActive(leaves);
+    }));
     this.registerEvent(ws.on("active-leaf-change", (leaf) => this.unfoldForLeaf(leaf)));
     this.registerEvent(ws.on("leaf-menu", (menu, leaf) => {
       this.addGroupItems(menu, leaf);

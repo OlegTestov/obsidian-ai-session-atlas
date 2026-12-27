@@ -128,6 +128,7 @@ function workspaceGrid(board, shown) {
     if (session) {
       slot.append(workspaceButton("showHidden", () => unhideCard(session.session_id)));
     } else if (workspaceSlotOccupied(item)) {
+      slot.classList.add("held");
       slot.append(...workspaceHeldContents(board,index));
     } else {
       const add = workspaceButton("add", () => openWorkspaceManager({boardId:board.id,index}));

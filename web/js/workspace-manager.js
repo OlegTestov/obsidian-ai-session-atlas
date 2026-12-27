@@ -215,6 +215,8 @@ function paintWorkspaceSelection() {
   }
   manager.returnButton.hidden = !ref || !workspaceFor(ref);
   manager.clear.hidden = !manager.selection;
+  manager.returnButton.parentElement.classList.toggle("returning", !manager.returnButton.hidden);
+  manager.clear.parentElement.classList.toggle("choosing", !!manager.selection);
   manager.undo.disabled = !workspaceUndoStack.length || manager.busy || workspaceState.skew;
   manager.redo.disabled = !workspaceRedoStack.length || manager.busy || workspaceState.skew;
 }

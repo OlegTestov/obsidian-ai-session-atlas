@@ -326,7 +326,7 @@ test("a previously enabled composer leaves no pending send when its card becomes
   const run = text => vm.runInContext(text, page);
   const elements = [];
   page.document.createElement = tag => {
-    const element = { tag, dataset: {}, listeners: new Map(), classList: { add() {} },
+    const element = { tag, dataset: {}, listeners: new Map(), classList: { add() {}, remove() {}, toggle() {} },
       setAttribute() {}, append() {}, appendChild() {}, addEventListener(type, fn) { this.listeners.set(type, fn); } };
     elements.push(element);
     return element;

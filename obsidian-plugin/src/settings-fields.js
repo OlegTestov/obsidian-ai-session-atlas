@@ -63,6 +63,11 @@ function textDefinition(tab, name, getValue, save, {
         setting.descEl.createSpan({ cls: "session-atlas-focus-hint", text: " " + t("settings.editHint") });
       const destination = staged && setting.controlEl.createDiv({ cls: "session-atlas-destination" });
       const view = input.ownerDocument.defaultView;
+      // The hint shows while the field is being edited, unless a warning takes its place.
+      let editing = false;
+      const showHint = () => {
+        if (focus) focus.hidden = !editing || !!(warning && !warning.hidden) || feedback.className.includes("session-atlas-warning");
+      };
       const update = () => {
         const raw = text.getValue();
         const unchanged = raw === previous;
@@ -85,11 +90,13 @@ function textDefinition(tab, name, getValue, save, {
           if (focus) setting.descEl.appendChild(focus);
           setting.descEl.appendChild(feedback);
         }
+        showHint();
       };
       const signal = key => {
         view.clearTimeout?.(timer);
         feedback.setText(key ? " " + t(key) : "");
         feedback.className = key === "settings.notSaved" ? "session-atlas-save session-atlas-warning" : "session-atlas-save";
+        showHint();
         if (key === "settings.saved") timer = view.setTimeout?.(() => { feedback.setText(""); }, 2400);
       };
       const restore = () => {
@@ -180,8 +187,10 @@ function textDefinition(tab, name, getValue, save, {
         }
         update();
       });
-      input.addEventListener("focus", () => { tab.focusedText = field; });
+      input.addEventListener("focus", () => { tab.focusedText = field; editing = true; showHint(); });
       input.addEventListener("blur", event => {
+        editing = false;
+        showHint();
         if (tab.focusedText === field) tab.focusedText = null;
         // Obsidian can blur the field before it receives Escape. Let the key finish
         // first, but still include ordinary blurs in the saves awaited by hide().

@@ -138,7 +138,7 @@ body.theme-dark {
 /* Next to the tab in front, a line stops where that tab's foot begins (curve − 2px out from its side):
    it does not fill the foot's curve, nor touch another group's foot. */
 .mod-root .workspace-tab-header-container
-  .workspace-tab-header.sa-grouped:has(+ .workspace-tab-header.is-active:not(.sa-group-first)) > .sa-group-line {
+  .workspace-tab-header.sa-grouped.sa-before-active > .sa-group-line {
   inset-inline-end: calc(var(--tab-curve, 6px) - 2px);
 }
 .mod-root .workspace-tab-header-container .workspace-tab-header.is-active + .workspace-tab-header.sa-grouped > .sa-group-line {
@@ -182,7 +182,7 @@ body.theme-dark {
   padding: 0;
   border-radius: 50%;
 }
-.sa-group-chip.is-unnamed:has(.sa-group-chip-count) {
+.sa-group-chip.is-unnamed.is-counted {
   width: auto;
   height: 20px;
   padding: 0 7px;
@@ -199,7 +199,7 @@ body.theme-dark {
 .sa-group-chip:hover { filter: brightness(1.08); }
 /* The chip sits inside its first tab's header: hovering it lights only the chip, not that tab. Obsidian
    and themes paint a hovered tab through these variables (header, its inner box, its curved feet). */
-.workspace-tab-header-container .workspace-tab-header:not(.is-active):has(> .sa-group-chip:hover) {
+.workspace-tab-header-container .workspace-tab-header.sa-chip-hovered:not(.is-active) {
   --tab-background-hover: transparent;
   --tab-outline-color-hover: transparent;
   --tab-inner-background-hover: transparent;
@@ -207,7 +207,7 @@ body.theme-dark {
 }
 /* Obsidian shows a hovered tab's × with .workspace .mod-root .workspace-tabs:not(.mod-stacked) …: outrank it. */
 .workspace .mod-root .workspace-tabs:not(.mod-stacked) .workspace-tab-header-container
-  .workspace-tab-header:not(.is-active):has(> .sa-group-chip:hover) .workspace-tab-header-inner-close-button {
+  .workspace-tab-header.sa-chip-hovered:not(.is-active) .workspace-tab-header-inner-close-button {
   display: none;
 }
 .sa-group-chip:focus-visible {
@@ -321,7 +321,7 @@ body.theme-dark {
 .modal.sa-updates { width: min(520px, calc(100vw - 32px)); }
 .sa-updates .modal-content { margin-top: 0; }
 .sa-updates-version { color: var(--text-muted); font-size: var(--font-ui-small); margin: 0 0 20px; }
-.sa-update-card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; padding: 14px 16px;
+.sa-update-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; padding: 14px 16px;
   border: 1px solid var(--background-modifier-border); border-radius: 12px; background: var(--background-secondary); }
 .sa-update-card + .sa-update-card { margin-top: 10px; }
 .sa-update-icon { display: inline-flex; grid-row: span 2; color: var(--interactive-accent); padding-top: 2px; }

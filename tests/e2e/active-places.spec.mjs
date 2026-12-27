@@ -98,6 +98,34 @@ test("the text takes the whole width, the state line and the buttons share the r
   expect((await inside()).box.height).toBe(sizes[0]);
 });
 
+test("the reply frame shows focus, and the send button steps back while there is nothing to send", async ({ page, lang }) => {
+  const card = await openWithTab(page, lang);
+  const box = card.locator(".composer"), area = box.locator("textarea"), send = box.locator(".send");
+  await expect(area).toBeEnabled();
+  const accent = await box.evaluate(el => {
+    const probe = el.ownerDocument.createElement("i");
+    probe.className = "pill acc";                       // drawn in the page's colour
+    el.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await expect(send).not.toHaveCSS("background-color", accent);
+  await area.focus();
+  await expect(box).toHaveCSS("border-top-color", accent);
+  await area.fill("text");
+  await expect(box).toHaveCSS("border-top-color", accent);
+  await expect(send).toHaveCSS("background-color", accent);
+  await area.fill("");
+  await expect(send).not.toHaveCSS("background-color", accent);
+  await expect(box).toHaveCSS("border-top-color", accent);
+  await area.blur();
+  await expect(box).not.toHaveCSS("border-top-color", accent);
+  // A field that cannot be answered does not light up under a dragged file.
+  await box.evaluate(el => { el.classList.add("off"); el.closest(".answer").classList.add("drop"); });
+  await expect(box).not.toHaveCSS("border-top-color", accent);
+});
+
 test("the icons in a card's header have one size", async ({ page, open }) => {
   await sessions(page, { list: ["a"], a: "busy" });
   await open("active");

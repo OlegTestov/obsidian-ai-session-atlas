@@ -1,5 +1,33 @@
-const pending = new WeakSet();
+const pending = new WeakSet(), watched = new WeakSet();
 const clickable = "session-atlas-clickable";
+
+/** What a row holds, as classes: Obsidian's review counts every :has() in a stylesheet as a warning. */
+function markFields(row) {
+  const control = row.querySelector(":scope > .setting-item-control");
+  const holds = (name, found) => row.classList.toggle("session-atlas-has-" + name, !!found);
+  holds("select", control?.querySelector("select"));
+  holds("text", control?.querySelector("input:is([type=text], [type=password])"));
+  holds("preview", row.querySelector(".session-atlas-command-preview"));
+  if (!row.matches(".session-atlas-area")) return;
+  for (const child of control?.children || []) {
+    child.classList.toggle("session-atlas-area-field", !!child.querySelector("textarea"));
+  }
+}
+
+function markPane(pane) {
+  for (const row of pane.querySelectorAll(".setting-item")) markFields(row);
+  // The full command, opened, takes the place of the short one above it.
+  for (const details of pane.querySelectorAll(".session-atlas-command-preview + details")) {
+    details.previousElementSibling.classList.toggle("is-open-below", details.open);
+  }
+}
+
+/** Obsidian adds and rebuilds rows on its own: the marks follow before the next paint. */
+function watchPane(pane) {
+  if (watched.has(pane)) return;
+  watched.add(pane);
+  new MutationObserver(() => markPane(pane)).observe(pane, { childList: true, subtree: true, attributeFilter: ["open"] });
+}
 
 // Both native renderers build page links and actions outside the plugin's render callbacks.
 // Every Atlas pane has custom fields. Wait for their siblings and disabled states to finish.
@@ -18,6 +46,8 @@ export function styleSettings(field, plugin) {
       row.classList.toggle(clickable, enabled);
       if (enabled && !row.hasAttribute("tabindex")) row.tabIndex = 0;
     }
+    markPane(pane);
+    watchPane(pane);
     // Obsidian builds its own Tab sequence from explicit tabindex attributes.
     for (const summary of pane.querySelectorAll("details summary")) {
       summary.tabIndex = 0;

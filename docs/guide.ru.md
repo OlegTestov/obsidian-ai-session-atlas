@@ -292,7 +292,7 @@ Claude Code, Codex, OpenCode или Antigravity. Выбор исходного �
 | | |
 |---|---|
 | macOS | 12 Monterey и новее |
-| Obsidian | Настольное приложение, 1.8.7 и новее |
+| Obsidian | Настольное приложение, 1.14.0 и новее |
 | Python | `python3` 3.8 и новее, в SQLite которого есть FTS5 с токенизатором trigram. Системный `python3` ставится с Xcode Command Line Tools |
 | Агенты | Хотя бы один агент из списка выше. Для ИИ-тем нужен Claude Code или Codex, установленный и с выполненным входом; итоги и заметки о сессии могут идти и через модель OpenCode. Проверено с Claude Code 2.1.289, codex-cli 0.167.0 и 0.172.0, OpenCode 2.3.2. |
 

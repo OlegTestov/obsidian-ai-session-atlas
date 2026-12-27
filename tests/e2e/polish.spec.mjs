@@ -18,12 +18,18 @@ test("Search: labels of a row share one line, and a filter chip does not shift t
 });
 
 test("Search: the heading of an empty category block is hidden, a two-line checkbox label starts at its box", async ({ page, open }) => {
+  const heading = page.locator("#filter-body h2:has(+ #domains)");
+  let domains = [];
+  await page.route("**/api/facets*", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), domains } });
+  });
   await open("search");
   await expect(page.locator("#list .row").first()).toBeVisible();
-  const heading = page.locator("#filter-body h2:has(+ #domains)");
-  await page.locator("#domains").evaluate(box => box.replaceChildren());
   await expect(heading).toBeHidden();
-  await page.locator("#domains").evaluate(box => box.append(document.createElement("label")));
+  domains = ["work"];
+  await page.reload();
+  await expect(page.locator("#domains label")).toHaveCount(1);
   await expect(heading).toBeVisible();
   const label = page.locator("#filter-body label:has(input[type=checkbox])").first();
   const [text, input] = [await label.boundingBox(), await label.locator("input").boundingBox()];

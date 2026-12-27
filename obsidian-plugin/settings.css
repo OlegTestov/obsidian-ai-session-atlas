@@ -91,7 +91,7 @@
 .session-atlas-settings :is(.session-atlas-details, .session-atlas-command-full, .session-atlas-command-preview) {
   user-select: text;
 }
-.session-atlas-settings .session-atlas-command-preview:has(+ details[open]) { display: none; }
+.session-atlas-settings .session-atlas-command-preview.is-open-below { display: none; }
 .session-atlas-settings .session-atlas-command-full { font-size: var(--font-ui-small); }
 .session-atlas-settings .session-atlas-save { color: var(--text-muted); }
 .session-atlas-settings .session-atlas-badge {
@@ -128,9 +128,8 @@
   text-align: left;
   font-size: var(--font-ui-small);
 }
-.session-atlas-settings .session-atlas-staged:not(:has(input:focus)) .session-atlas-destination,
-.session-atlas-settings .setting-item:not(:has(input:focus)) .session-atlas-focus-hint,
-.session-atlas-settings .setting-item:has(.session-atlas-warning:not([hidden])) .session-atlas-focus-hint { display: none; }
+.session-atlas-settings .session-atlas-staged input:not(:focus) ~ .session-atlas-destination,
+.session-atlas-settings .session-atlas-focus-hint[hidden] { display: none; }
 
 .session-atlas-settings .session-atlas-command-full {
   max-height: 35vh;
@@ -139,7 +138,7 @@
   overscroll-behavior: contain;
 }
 .session-atlas-settings .session-atlas-area .setting-item-control,
-.session-atlas-settings .session-atlas-area .setting-item-control > :has(textarea) {
+.session-atlas-settings .session-atlas-area .setting-item-control > .session-atlas-area-field {
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -154,30 +153,28 @@
   text-align: left;
 }
 
-.session-atlas-settings :is(.session-atlas-recovery, .session-atlas-integration, .setting-item:has(> .setting-item-control select),
-  .session-atlas-environment .setting-item, .setting-item:has(.session-atlas-command-preview),
-  .setting-item:has(> .setting-item-control input:is([type="text"], [type="password"]))) {
+.session-atlas-settings :is(.session-atlas-recovery, .session-atlas-integration, .setting-item.session-atlas-has-select,
+  .session-atlas-environment .setting-item, .setting-item.session-atlas-has-preview, .setting-item.session-atlas-has-text) {
   flex-wrap: wrap;
-  column-gap: var(--size-4-3);
-  row-gap: var(--size-4-2);
+  gap: var(--size-4-2) var(--size-4-3);
 }
-.session-atlas-settings :is(.session-atlas-recovery, .session-atlas-integration, .setting-item:has(> .setting-item-control select),
-  .setting-item:has(.session-atlas-command-preview)) > .setting-item-info {
+.session-atlas-settings :is(.session-atlas-recovery, .session-atlas-integration, .setting-item.session-atlas-has-select,
+  .setting-item.session-atlas-has-preview) > .setting-item-info {
   flex: 1 1 26ch;
   margin-inline-end: 0;
 }
-.session-atlas-settings :is(.session-atlas-recovery, .session-atlas-integration, .setting-item:has(> .setting-item-control select),
-  .setting-item:has(.session-atlas-command-preview)) > .setting-item-control {
+.session-atlas-settings :is(.session-atlas-recovery, .session-atlas-integration, .setting-item.session-atlas-has-select,
+  .setting-item.session-atlas-has-preview) > .setting-item-control {
   flex: 0 0 auto;
   max-width: 100%;
   margin-inline-start: auto;
 }
 .session-atlas-settings .setting-item-control select { max-width: 100%; }
 .session-atlas-settings .session-atlas-badge { max-width: 100%; white-space: normal; }
-.session-atlas-settings .setting-item:has(> .setting-item-control input:is([type="text"], [type="password"])) > .setting-item-info {
+.session-atlas-settings .setting-item.session-atlas-has-text > .setting-item-info {
   flex: 1 1 26ch;
 }
-.session-atlas-settings .setting-item-control:has(input:is([type="text"], [type="password"])) {
+.session-atlas-settings .setting-item.session-atlas-has-text > .setting-item-control {
   flex: 1 1 23ch;
   max-width: 100%;
 }
@@ -185,7 +182,7 @@
   width: 100%;
   min-width: 0;
 }
-.session-atlas-settings :is(.session-atlas-staged, .session-atlas-path) > .setting-item-control:has(input) {
+.session-atlas-settings .session-atlas-has-text:is(.session-atlas-staged, .session-atlas-path) > .setting-item-control {
   flex-basis: 100%;
   margin-top: 0;
 }

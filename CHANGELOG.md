@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.3] - 2026-12-27
+
+### Changed
+
+- Simpler style rules for the settings, tab groups and session cards, as Obsidian's plugin review advises for speed. The look stays the same.
+
+### Fixed
+
+- The support badge could leave its corner and move to the end of the settings on some Obsidian versions.
+- The guide named an older Obsidian version than the plugin needs: it is 1.14.0 or newer.
+
 ## [2.28.2] - 2026-12-24
 
 ### Fixed

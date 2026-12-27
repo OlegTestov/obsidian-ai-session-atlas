@@ -40,6 +40,9 @@ it("the support badge is the last entry, links to the page and is not doubled wh
   assert.ok(group.classes.has("sa-support-corner"));
   cleanup();
   assert.deepEqual([settingEl.children.length, group.classes.size], [0, 0]);
+  const late = definition.render({ settingEl });
   definition.render({ settingEl });
+  late();                                                      // Obsidian may draw first and clean up after
   assert.equal(settingEl.children.length, 1);
+  assert.ok(group.classes.has("sa-support-corner"));
 });

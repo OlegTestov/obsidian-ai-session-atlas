@@ -19,7 +19,9 @@ macOS 12+ · Obsidian 1.14.0+ · локальный индекс · без ак�
 
 **[Фильм, 77 секунд, на английском, со звуком](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/README.ru.md):** Бен находит потерянный чат, продолжает его в другом агенте, его агенты спрашивают друг друга, а одному он отвечает прямо с карточки. Демо-проект, ожидание вырезано.
 
-<video src="https://github.com/user-attachments/assets/d7ce27c5-8367-4b2f-95bc-a4e05d81b930" controls><a href="https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/README.ru.md"><img src="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover.webp" alt="Смотреть фильм на GitHub: Бен находит потерянный чат и доделывает страницу (демо-проект)"></a></video>
+[](https://github.com/user-attachments/assets/d7ce27c5-8367-4b2f-95bc-a4e05d81b930)
+
+<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@9d5685e505baf482663eb0f4eefec6e9c3fcccd7/ai-session-atlas-film.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover.webp" controls preload="none"></video>
 
 ![Поиск находит прошлую сессию и её сводку, «Открыть с помощью…» предлагает Claude Code или Codex, сессия открывается во вкладке Obsidian и появляется в «Активных», ты разрешаешь запрос другой сессии и пишешь в открытую (демо-данные)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-ru.webp)
 

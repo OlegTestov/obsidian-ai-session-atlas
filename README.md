@@ -17,11 +17,11 @@ macOS 12+ · Obsidian 1.14.0+ · local index · no Atlas account, no telemetry �
 
 </div>
 
-**[The film, 77 seconds with sound](https://github.com/OlegTestov/obsidian-ai-session-atlas#readme):** Ben finds a lost chat, continues it in another agent, lets his agents ask each other and answers one from its card. Demo project, waits cut.
+**[The film, 88 seconds with sound](https://github.com/OlegTestov/obsidian-ai-session-atlas#readme):** Ben finds a lost chat, continues it in another agent, lets his agents ask each other, and talks to them right in their cards. Demo project, waits cut.
 
-[](https://github.com/user-attachments/assets/d7ce27c5-8367-4b2f-95bc-a4e05d81b930)
+[](https://github.com/user-attachments/assets/dcdbbe03-ddea-4b91-8269-58df92788c51)
 
-<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@9d5685e505baf482663eb0f4eefec6e9c3fcccd7/ai-session-atlas-film.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover.webp" controls preload="none"></video>
+<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@f31d217579322d6b50b6eba58e5d0982ca1a5ae1/ai-session-atlas-film.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover.webp" controls preload="none"></video>
 
 ![Search finds a past session and its summary, Resume with… offers Claude Code or Codex, the session opens in an Obsidian tab and shows up in Active, you allow another session's request and message the opened one (demo data)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-en.webp)
 

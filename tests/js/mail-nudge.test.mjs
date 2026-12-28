@@ -328,6 +328,84 @@ test("a dialog (waiting) gets nothing, in Active and in the live state", async t
   assert.equal(r.claude.writes.length, 1);
 });
 
+// Claude Code 2.1.355-2.1.358 keeps status "busy" while a background agent works after the turn has ended.
+// The transcript tells the two apart: records and screen captured from the real CLI.
+const UUID = "10000000-0000-4000-8000-000000000001";
+const TURN_OVER = { type: "system", subtype: "turn_duration", durationMs: 900, pendingBackgroundAgentCount: 1 };
+const REPLY = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Started it." }] } };
+function waitingRig(t, records) {
+  const r = rig(t);
+  const home = path.join(r.root, "..", path.basename(r.root) + "-home");
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const file = path.join(home, "projects", "-tmp-x", `${UUID}.jsonl`);
+  const write = rows => fs.writeFileSync(file, rows.map(row => (typeof row === "string" ? row : JSON.stringify(row)) + "\n").join(""));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  write(records);
+  r.box("claude", UUID);
+  r.claude.sessionIds = [UUID];
+  r.claude.status = "busy";
+  r.claude.leaf.view.pty = { agentHome: home };
+  r.claude.rows = ["⏺ Started it.", "", "✻ Waiting for 1 background agent to finish", "", "──────", "❯ ", "──────",
+    "  ⏸ manual mode on · ? for shortcuts · ↓ to manage", "  ⏺ main", "  ◯ general-purpose  Count files      2s"];
+  r.session = { session_id: UUID, agent: "claude", status: "busy", pid: 11, ancestors: [10] };
+  r.plugin.fetchActive = async () => ({ sessions: [r.session] });
+  r.mail("claude", "codex");
+  return { ...r, write };
+}
+
+test("busy only because a background agent works: one nudge, although the status stays busy", async t => {
+  const r = waitingRig(t, [REPLY, TURN_OVER, { type: "system", subtype: "away_summary", content: "x" },
+    { type: "file-history-snapshot" }, { ...REPLY, isSidechain: true }]);
+  await r.poll();
+  await r.poll();
+  assert.deepEqual(r.claude.writes, [LINE(1, "codex", "claude")]);
+});
+
+for (const [name, records] of Object.entries({
+  "your message started a turn": [REPLY, TURN_OVER, { type: "user", message: { role: "user", content: "go" } }],
+  "Claude is writing": [REPLY, TURN_OVER, REPLY],
+  "a message is queued": [REPLY, TURN_OVER, { type: "queue-operation", operation: "enqueue" }],
+  "the last turn left no agent running": [REPLY, { ...TURN_OVER, pendingBackgroundAgentCount: undefined }],
+  "the end of a turn is still being written": [REPLY, JSON.stringify(TURN_OVER).slice(0, 40)],
+  "an empty transcript": [],
+})) {
+  test(`a busy session gets nothing: ${name}`, async t => {
+    const r = waitingRig(t, records);
+    await r.poll();
+    assert.deepEqual(r.claude.writes, []);
+  });
+}
+
+test("waiting for a background agent: typed text and an open dialog still block the nudge", async t => {
+  const r = waitingRig(t, [REPLY, TURN_OVER]);
+  r.claude.draft = true;
+  r.claude.rows[5] = "❯ my text";
+  await r.poll();
+  r.claude.draft = false;
+  r.claude.rows[5] = "❯ ";
+  r.claude.dialog = true;
+  await r.poll();
+  assert.deepEqual(r.claude.writes, []);
+});
+
+test("a turn that starts between the check and the typing stops the nudge", async t => {
+  const r = waitingRig(t, [REPLY, TURN_OVER]);
+  const real = r.plugin.ptyInput;
+  r.plugin.ptyInput = async leaf => {
+    r.write([REPLY, TURN_OVER, { type: "user", message: { role: "user", content: "go" } }]);
+    return real(leaf);
+  };
+  await r.poll();
+  assert.deepEqual(r.claude.writes, []);
+});
+
+test("a parked session is judged by the transcript its work goes to", async t => {
+  const r = waitingRig(t, [REPLY, TURN_OVER]);
+  r.session.transcript_session_id = "20000000-0000-4000-8000-000000000002";
+  await r.poll();
+  assert.deepEqual(r.claude.writes, []);
+});
+
 for (const agent of ["claude", "codex"]) {
   test(`${agent}: typed text in the prompt blocks the nudge, a dim hint does not`, async t => {
     const r = rig(t);

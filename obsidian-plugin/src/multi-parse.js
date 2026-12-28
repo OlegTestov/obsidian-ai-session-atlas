@@ -172,8 +172,8 @@ function pendingQuestions(text) {
   return questions.length ? { id: last.id, questions } : null;
 }
 
-/** root: Claude Code's projects folder (tests point it elsewhere; undefined = the real one). */
-function readPending(sessionId, root) {
+/** The end of a session's transcript as text, or null. */
+function transcriptTail(sessionId, root) {
   const file = transcriptPath(sessionId, root);
   if (!file) return null;
   let fd;
@@ -182,12 +182,35 @@ function readPending(sessionId, root) {
     const size = fs.fstatSync(fd).size;
     const tail = Buffer.alloc(Math.min(size, TAIL_BYTES));
     fs.readSync(fd, tail, 0, tail.length, size - tail.length);
-    return pendingQuestions(tail.toString("utf8"));
+    return tail.toString("utf8");
   } catch {
     return null;
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
+}
+
+/** root: Claude Code's projects folder (tests point it elsewhere; undefined = the real one). */
+function readPending(sessionId, root) {
+  const tail = transcriptTail(sessionId, root);
+  return tail === null ? null : pendingQuestions(tail);
+}
+
+/**
+ * The turn is over and only background agents still work: the last thing written about a turn is its end
+ * with agents pending. Claude Code (measured on 2.1.355 and 2.1.358) keeps status "busy" then.
+ */
+function waitsForAgents(sessionId, root) {
+  const lines = (transcriptTail(sessionId, root) || "").split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i]) continue;
+    let row;
+    try { row = JSON.parse(lines[i]); } catch { return false; }      // being written: decide on the next check
+    if (!row || row.isSidechain) continue;
+    if (row.type === "system" && row.subtype === "turn_duration") return row.pendingBackgroundAgentCount > 0;
+    if (["user", "assistant", "queue-operation"].includes(row.type)) return false;
+  }
+  return false;
 }
 
 /**
@@ -227,5 +250,5 @@ function expectedAnswer(question, answer) {
   return labels.join(", ");
 }
 
-export { parseMultiScreen, parseTabs, pendingQuestions, readPending, transcriptPath, multiDialog, expectedAnswer,
+export { parseMultiScreen, parseTabs, pendingQuestions, readPending, transcriptPath, waitsForAgents, multiDialog, expectedAnswer,
          TYPE_LABEL, CHAT };

@@ -8,6 +8,7 @@ import { plainPrompt } from "./prompt";
 import { extractCommandOutput } from "../dialog";
 import * as fs from "fs";
 import { statusLine } from "../statusline";
+import { waitsForAgents } from "../multi-parse";
 
 // Managed installations can refuse launch-time MCP configuration.
 export function sideloadBlocked(file = "/Library/Application Support/ClaudeCode/managed-settings.json") {
@@ -107,6 +108,9 @@ registerAgentAdapter("claude", {
     const top = /^─{5,}(?: .+ ─+)?$/;
     return top.test(lines[y - 1]?.trim()) && /^─{5,}$/.test(lines[y + 1]?.trim());
   },
+  /** "busy" with the prompt free: only background agents work. */
+  promptFree: (plugin, sessionId, leaf) =>
+    waitsForAgents(sessionId, path.join(leaf?.view?.pty?.agentHome || agentHomeDir(plugin, "claude"), "projects")),
   liveState(plugin, pid, leaf) {
     const pty = leaf?.view?.pty;
     const directory = path.join(pty?.agentHome || agentHomeDir(plugin, "claude"), "sessions");

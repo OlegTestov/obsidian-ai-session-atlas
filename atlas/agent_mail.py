@@ -584,7 +584,14 @@ def _call(name, args, *, before_read=None):
             + _unread_box_notice(m["to"])
         )
     if name == "mail_inbox":
-        return _fmt(inbox(_me(args), args.get("wait", 0), bool(args.get("peek")), before_read=before_read))
+        me, wait, peek, own = _me(args), args.get("wait", 0), bool(args.get("peek")), None
+        if not args.get("as"):
+            # AGENT_MAIL_NAME is shared by all tabs of an agent; letters to this tab lie in its own box.
+            own = _own_route(me)
+        if own is None or own["mailbox"] == me:
+            return _fmt(inbox(me, wait, peek, before_read=before_read))
+        shared = inbox(me, 0, peek, before_read=before_read)
+        return _fmt(shared + inbox(own["mailbox"], 0 if shared else wait, peek, before_read=before_read))
     if name == "mail_register":
         return f"Mailbox {_me(args)} is bound to session {register(_me(args), args.get('session_id'))}."
     if name == "mail_peers":

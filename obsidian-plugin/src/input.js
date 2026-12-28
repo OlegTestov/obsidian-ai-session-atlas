@@ -1,5 +1,6 @@
 import { verifiedTarget } from "./term-launch";
 import { terminalAgent } from "./agents";
+import { getAgentAdapter } from "./agent-registry";
 // Input into a session from the Active view: text and dialog answers. Mixed into the plugin class.
 import {
   HOST_SOURCE,
@@ -124,7 +125,7 @@ class InputMethods {
 
   /**
    * Types a notification line and Enter, only into a session whose prompt is idle (a background shell
-   * may still run) and empty, with no input in flight. Strictly true when it was typed. The paste and Enter go in one write, so no
+   * or agent may still run) and empty, with no input in flight. Strictly true when it was typed. The paste and Enter go in one write, so no
    * timer could submit what the person types meanwhile.
    */
   async typeNudge(data, guard) {
@@ -135,7 +136,9 @@ class InputMethods {
     const stdin = await this.ptyInput(tab.leaf);
     if (!stdin) return false;
     const current = this.readAgentState(data.claudePid, tab.leaf);
-    if (!NUDGEABLE.has(current?.status) || !current.sessionIds.includes(data.sessionId)
+    const free = NUDGEABLE.has(current?.status) || current?.status === "busy"
+      && getAgentAdapter(current.agent)?.promptFree?.(this, data.sessionId, tab.leaf);
+    if (!free || !current.sessionIds.includes(data.sessionId)
         || !this.emptyAgentPrompt(tab.leaf, current.agent) || this.recentInput(tab.leaf) || !guard()) return false;
     stdin.write(PASTE_START + text + PASTE_END + "\r");
     return true;

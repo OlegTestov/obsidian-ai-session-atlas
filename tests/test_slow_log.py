@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 
 import pytest
@@ -40,6 +41,10 @@ def rows():
 
 def slow_step():
     time.sleep(0.15)
+    # A busy machine can start the timer's thread late: stay in this step until it has looked.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and any(isinstance(t, threading.Timer) for t in threading.enumerate()):
+        time.sleep(0.01)
 
 
 @pytest.mark.parametrize("value", [False, "true", 1, None])

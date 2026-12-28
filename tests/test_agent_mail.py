@@ -184,6 +184,27 @@ class ReplyRoute(Base):
         self.assertNotIn("Ignore", out)
         self.assertIn("(to: claude)", out)
 
+    def read_as(self, args, tabs, ancestors):
+        with patch.object(self.m, "open_tabs", return_value=tabs), patch.object(
+            self.m, "_ancestor_pids", return_value=ancestors
+        ), patch.dict(os.environ, {"AGENT_MAIL_NAME": "claude"}):
+            return self.m._call("mail_inbox", args)
+
+    def test_reading_without_a_name_also_reads_the_box_of_the_own_tab(self):
+        self.m.send("codex", self.BOX, "to the tab")
+        self.m.send("codex", "claude", "to the shared box")
+        self.assertEqual(self.read_as({}, [self.route()], [900]).count("to the tab"), 0)
+        out = self.read_as({"peek": True}, [self.route()], [900, 4242])
+        self.assertIn("to the tab", out)
+        out = self.read_as({}, [self.route()], [900, 4242])
+        self.assertIn("to the tab", out)
+        self.assertEqual(self.read_as({}, [self.route()], [900, 4242]), "No new messages.")
+
+    def test_a_named_box_is_read_alone(self):
+        self.m.send("codex", self.BOX, "to the tab")
+        self.assertEqual(self.read_as({"as": "claude"}, [self.route()], [4242]), "No new messages.")
+        self.assertIn("to the tab", self.read_as({"as": self.BOX}, [self.route()], [4242]))
+
     def test_a_named_sender_that_is_not_an_agent_kind_matches_any_agent(self):
         self.assertEqual(self.send_as("review-bot", [self.route()], [4242])["reply_to"], self.BOX)
 

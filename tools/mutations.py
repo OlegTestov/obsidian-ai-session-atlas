@@ -167,6 +167,10 @@ MUT = [
  ("S6 resolver: OpenCode accepts a different database", "atlas/opencode_tabs.py",
   '        verify_profile(client)', '        pass'),
 
+ ("mail: reading without a name skips the tab's box", "atlas/agent_mail.py",
+  "own = _own_route(me)\n        if own", "own = None\n        if own"),
+ ("mail: a named box also reads the tab's box", "atlas/agent_mail.py",
+  'if not args.get("as"):\n            # AGENT', 'if True:\n            # AGENT'),
  ("S5 registry: accept duplicate mail prefixes", "atlas/agent_mail.py", "if prefix in prefixes:", "if False:"),
  ("S5 registry: allow a prefix on a mail-less row", "atlas/agent_mail.py",
   'if mode == "none" and not {"mailPrefix", "mailCodec", "mailPattern"}.intersection(row):', 'if mode == "none":'),
@@ -3192,6 +3196,16 @@ JS_MUT = [
   'routes.set(`${mailbox}/${id}`,', 'routes.set(mailbox,'),
  ("S5 plugin: nudge a mailbox shared by two local sessions", "obsidian-plugin/src/mail-nudge.js",
   "      for (const mailbox of collisions) routes.delete(mailbox);\n", ""),
+ ("mail waits: a session waiting for its background agent is not woken", "obsidian-plugin/src/input.js",
+  'NUDGEABLE.has(current?.status) || current?.status === "busy"', 'NUDGEABLE.has(current?.status) || false'),
+ ("mail waits: type into any busy Claude session", "obsidian-plugin/src/multi-parse.js",
+  "return row.pendingBackgroundAgentCount > 0;", "return true;"),
+ ("mail waits: a new message does not end the waiting", "obsidian-plugin/src/multi-parse.js",
+  '["user", "assistant", "queue-operation"].includes(row.type)', '["assistant"].includes(row.type)'),
+ ("mail waits: an agent's own records count as a turn", "obsidian-plugin/src/multi-parse.js",
+  "if (!row || row.isSidechain) continue;", "if (!row) continue;"),
+ ("mail waits: a parked session is judged by its own transcript", "obsidian-plugin/src/mail-nudge.js",
+  "session.transcript_session_id || session.session_id", "session.session_id"),
  ("S5 plugin: forget a failed mail retirement", "obsidian-plugin/src/mail-nudge.js",
   "if (result.status === 200) service.registered = !!wanted;", "service.registered = !!wanted;"),
  ("S5 plugin: a failed source looks empty", "obsidian-plugin/src/mail-nudge.js",
@@ -4789,9 +4803,9 @@ JS_MUT = [
   '&& mailboxes.get(name[6])?.test', '&& name[6] !== "o" && mailboxes.get(name[6])?.test'),
 
  ("mail: the poll skips a session idle with a background shell", "obsidian-plugin/src/mail-nudge.js",
-  "!NUDGEABLE.has(s.status)", 's.status !== "idle"'),
+  "(NUDGEABLE.has(s.status) ||", '(s.status === "idle" ||'),
  ("mail: the nudge refuses a session idle with a background shell", "obsidian-plugin/src/input.js",
-  "if (!NUDGEABLE.has(current?.status) ||", "if (current?.status !== \"idle\" ||"),
+  "const free = NUDGEABLE.has(current?.status) ||", 'const free = current?.status === "idle" ||'),
  ("mail: a busy session counts as nudgeable", "obsidian-plugin/src/constants.js",
   'const NUDGEABLE = new Set(["idle", "shell"]);', 'const NUDGEABLE = new Set(["idle", "shell", "busy"]);'),
  ("mail: a nudge ignores recent keystrokes", "obsidian-plugin/src/input.js",
@@ -5412,6 +5426,8 @@ def run_node(path, name=None):
         if path.endswith(("/settings-advanced.js", "/settings-agents.js")):
             return _run(["node", "--test", "tests/js/settings-discovery.test.mjs"])
         return _run(["node", "--test", "tests/js/s6-resolver.test.mjs"])
+    if (name or "").startswith("mail waits:"):
+        return _run(["node", "--test", "tests/js/mail-nudge.test.mjs"])
     if (name or "").startswith("S5 "):
         return _run(["node", "--test", "--test-name-pattern=mail|TUI|collision|source",
                      "tests/js/agent-registry.test.mjs", "tests/js/mail-nudge.test.mjs", "tests/js/term-mirror.test.mjs"])

@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.5] - 2026-12-28
+
+### Fixed
+
+- Agent Mail wakes a Claude Code session that has finished its turn while a background agent is still working. Until now the letter waited until that agent was done.
+- An agent that checks its mail without naming a mailbox now also gets the letters sent to its own tab. It was told there were no new messages.
+
 ## [2.28.4] - 2026-12-28
 
 ### Fixed

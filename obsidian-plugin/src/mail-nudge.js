@@ -133,7 +133,8 @@ class MailNudger {
 
   async nudge(batch, { root, sessions, routes }) {
     const matches = sessions.filter(s => {
-      if (s?.session_id !== batch.id || !NUDGEABLE.has(s.status) || batch.agent && s.agent !== batch.agent) return false;
+      if (s?.session_id !== batch.id || !(NUDGEABLE.has(s.status) || s.status === "busy" && getAgentAdapter(s.agent)?.promptFree)
+          || batch.agent && s.agent !== batch.agent) return false;
       const mode = s.agent == null ? "terminal" : mailMode(s.agent, this.plugin.settings);
       return mode === "terminal" || mode === "service" && s.status === "idle"
         && s.service?.running === false && !s.service.provider_limit;
@@ -142,6 +143,9 @@ class MailNudger {
     const session = matches[0];
     const tab = await this.plugin.tabForSession(session);
     if (!tab) return false;
+    // A parked session's work goes on in the transcript its card reads.
+    if (session.status === "busy" && !getAgentAdapter(session.agent)
+      .promptFree(this.plugin, session.transcript_session_id || session.session_id, tab.leaf)) return false;
     const guard = () => !this.closed && root === this.currentRoot()
       && entries(root).some(box => box.name === batch.name && box.isDirectory())
       && (batch.agent || readSmall(path.join(root, batch.name, "session"), 128).trim() === batch.id)

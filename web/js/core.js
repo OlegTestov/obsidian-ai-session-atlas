@@ -162,7 +162,7 @@ function writeHash() {
   ACTIVE_FILTERS.forEach(({ key, hash }) => {
     if (activeFilter[key].size) p.set(hash, [...activeFilter[key]].join("|"));
   });
-  if (activeMode === "full") p.set("am", "full");
+  if (activeMode === "compact") p.set("am", "compact");
   if (layout.compact) p.set("lc", `${layout.compact.c}x${layout.compact.r}`);
   if (layout.full) p.set("lf", `${layout.full.c}x${layout.full.r}`);
   writeWorkspaceHash(p);
@@ -195,7 +195,7 @@ function readHash() {
     activeFilter[key] = new Set((p.get(hash) || "").split("|").filter(Boolean));
   });
   legacyGroupNames = (p.get("ag") || "").split("|").filter(Boolean);
-  activeMode = p.get("am") === "full" ? "full" : "compact";
+  activeMode = p.get("am") === "compact" ? "compact" : "full";
   layout.compact = parseLayout(p.get("lc"), LAYOUT_CELLS);
   layout.full = parseLayout(p.get("lf"), LAYOUT_CELLS);
   setWorkspaceFromHash(p);

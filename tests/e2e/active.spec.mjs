@@ -51,6 +51,23 @@ test("both live sessions show by default with badges and statuses", async ({ pag
   expect([...asked].sort()).toEqual(["account/rateLimits/read", "initialize", "initialized"]);
 });
 
+test("cards open in the detailed view; the compact choice survives a reload", async ({ page, open }) => {
+  await open("active");
+  const mode = value => page.locator(`#active-filters .mode button[data-mode=${value}]`);
+  const field = card(page, ids.claudeLive).locator(".answer textarea");
+  await expect(mode("full")).toHaveAttribute("aria-pressed", "true");
+  await expect(field).toBeVisible();
+  await mode("compact").click();
+  await expect(field).toHaveCount(0);
+  await page.reload();
+  await expect(card(page, ids.claudeLive)).toBeVisible();
+  await expect(mode("compact")).toHaveAttribute("aria-pressed", "true");
+  await expect(field).toHaveCount(0);
+  await mode("full").click();
+  await page.reload();
+  await expect(field).toBeVisible();
+});
+
 test("the layout picker previews and chooses a rectangle from the keyboard", async ({ page, open }) => {
   await open("active");
   const trigger = page.locator(".lay-btn");
@@ -129,7 +146,7 @@ test("a pending Codex card keeps its slot when the first rollout appears", async
   await page.route("**/api/active/feed?*", route => route.fulfill({ json: { turns: [] } }));
   await page.route(`${run.base}/pending-host.html`, route => route.fulfill({
     contentType: "text/html", body: `<iframe id="atlas" style="width:100vw;height:100vh;border:0"
-      src="/?lang=${lang}#view=active"></iframe><script>
+      src="/?lang=${lang}#view=active&am=compact"></iframe><script>
       window.actions = [];
       addEventListener("message", e => {
         if (e.data.type === "list-tabs") e.source.postMessage({ source:"session-atlas-host", type:"tabs",
@@ -800,7 +817,7 @@ test("Claude and Codex Active match the HEAD references", async ({ page, lang })
     activePayloadGolden("claude-codex-" + lang, await response.json(), world.root,
       { claude: world.pids.claude.shell, codex: world.pids.codex.shell });
     await page.clock.setFixedTime(world.now);
-    await page.goto(`${world.base}/?lang=${lang}#view=active`);
+    await page.goto(`${world.base}/?lang=${lang}#view=active&am=compact`);
     const cards = page.locator("#active-grid .acard");
     const header = page.locator("#header-limits");
     await expect(cards).toHaveCount(2);

@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.6] - 2026-12-28
+
+### Changed
+
+- Session cards in Active open in the detailed view, with the conversation and a reply field. If you use the compact view, choose it once more: from now on it is remembered.
+
 ## [2.28.5] - 2026-12-28
 
 ### Fixed

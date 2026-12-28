@@ -148,7 +148,7 @@ test("long session titles and project lists fit their unassigned rows", async ({
     projects:Array.from({length:10}, (_, project) => `project-with-a-long-name-${project + 1}`),
   }));
   await page.route("**/api/active?*", route => route.fulfill({json:{...snapshot,sessions}}));
-  await open("active");
+  await open("active", "#am=compact");         // made-up sessions have no conversation to load
   await action(page,copy[lang].manage).click();
   const pool = page.getByRole("region", {name:copy[lang].released});
   const list = pool.locator(".ws-unassigned");

@@ -193,7 +193,7 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
     const host = base + "/opencode-active.host";
     await page.route(host, route => route.fulfill({ contentType: "text/html", body: `
       <style>iframe{width:100%;height:95vh;border:0}</style>
-      <iframe src="/?lang=${lang}#view=active"></iframe>
+      <iframe src="/?lang=${lang}#view=active&am=compact"></iframe>
       <script>
         window.sent = [];
         window.tabSession = null;

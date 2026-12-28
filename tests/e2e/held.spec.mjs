@@ -15,7 +15,7 @@ const TEXT = {
 function hostPage(lang) {
   const held = [{ ptyPid: run.pids.claude.shell, title: "claude tab", agent: "claude" }];
   return `<!doctype html><html><head><title>host</title></head><body style="margin:0">
-<iframe id="atlas" src="/?lang=${lang}#view=active" style="width:100vw;height:100vh;border:0"></iframe>
+<iframe id="atlas" src="/?lang=${lang}#view=active&am=compact" style="width:100vw;height:100vh;border:0"></iframe>
 <script>
 window.sent = [];
 window.held = ${JSON.stringify(held)};

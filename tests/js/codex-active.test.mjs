@@ -68,7 +68,7 @@ describe("pending Codex cards", () => {
       run(`var pending = ${JSON.stringify(pending)}; svgIcon = () => "";
            answerForm = () => el("textarea", "answer"); hostTabs = new Map([[7, "Codex"]]);`);
       const nodes = node => typeof node === "object" ? [node, ...node.children.flatMap(nodes)] : [];
-      const compact = nodes(run("activeCard(pending)"));
+      const compact = nodes(run('activeMode = "compact"; activeCard(pending)'));
       assert.equal(compact.find(n => n.className === "t").textContent, title);
       const meta = compact.find(n => n.className?.startsWith("info"));
       assert.equal(meta.children[0].className, "state");

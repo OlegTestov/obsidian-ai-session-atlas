@@ -162,7 +162,7 @@ test("a long answer never pushes the field out of the card, at any card height",
 });
 
 test("a dialog taller than the card scrolls inside itself; the reply field stays visible", async ({ page, lang }) => {
-  for (const hash of ["am=full", "am=full&lf=2x1", "am=full&lf=2x4", "lc=5x5"]) {
+  for (const hash of ["am=full", "am=full&lf=2x1", "am=full&lf=2x4", "am=compact&lc=5x5"]) {
     await page.unrouteAll({ behavior: "ignoreErrors" });
     const { card } = await openWithDialog(page, lang, longDialog(), hash);
     const dialog = card.locator(":scope > .dialog");
@@ -259,7 +259,7 @@ test("Chat about this is one key; the free option moved elsewhere is refused by 
 });
 
 test("compact card: the own answer gets a field inside the dialog", async ({ page, lang }) => {
-  const { card } = await openWithDialog(page, lang, await questionDialog(), "lc=4x4");
+  const { card } = await openWithDialog(page, lang, await questionDialog(), "am=compact&lc=4x4");
   const free = card.locator(".dialog button.free");
   await expect(free).toBeVisible();
   await expect(card.locator(".dialog .opts button", { hasText: /^4\. / })).toBeVisible();

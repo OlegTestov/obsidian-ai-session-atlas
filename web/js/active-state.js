@@ -45,7 +45,7 @@ const PERIODS = AtlasLogic.PERIODS;
 const activeFilter = { domain:new Set(), project:new Set(), topic:new Set(), period:new Set(), group:new Set() };
 let legacyGroupNames = [];           // old URLs selected a name, before groups had distinct filter IDs
 const filterUI = {};
-let activeMode = "compact";           // compact | full
+let activeMode = "full";              // full (the default) | compact
 // Columns × rows layout, per view; null means auto.
 const layout = { compact: null, full: null };
 let layoutUI = null;

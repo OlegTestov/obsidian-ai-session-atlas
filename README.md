@@ -17,6 +17,10 @@ macOS 12+ · Obsidian 1.14.0+ · local index · no Atlas account, no telemetry �
 
 </div>
 
+**The film, 77 seconds with sound:** Ben finds a lost chat, continues it in another agent, lets his agents ask each other and answers one from its card. Demo project, waits cut.
+
+https://github.com/user-attachments/assets/d7ce27c5-8367-4b2f-95bc-a4e05d81b930
+
 ![Search finds a past session and its summary, Resume with… offers Claude Code or Codex, the session opens in an Obsidian tab and shows up in Active, you allow another session's request and message the opened one (demo data)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-en.webp)
 
 ## A quick tour

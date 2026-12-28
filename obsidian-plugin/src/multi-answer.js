@@ -9,6 +9,7 @@ import { cleanInput } from "./terminal";
 import { squash } from "./dialog";
 import { parseMultiScreen, readPending, multiDialog, expectedAnswer, TYPE_LABEL } from "./multi-parse";
 
+const checkedNumbers = (screen) => screen.options.filter((o) => o.checked).map((o) => o.n).join();
 const RIGHT = "\x1b[C";
 const STEP_POLL_MS = 100;
 const STEP_WAIT_MS = 3000;
@@ -120,6 +121,13 @@ class MultiQuestionMethods {
         }
         if (!still(i)) return stop();
         stdin.write(RIGHT);
+        // One question with checkboxes has no Submit tab: Enter on its Submit row sends exactly what is ticked.
+        if (screen.submit) {
+          const ready = await this.seenMulti(tab, (s) => on(i)(s) && s.submit?.selected);
+          if (!ready || checkedNumbers(ready) !== a.options.join()) return stop();
+          stdin.write("\r");
+          return reply(true);
+        }
       }
       if (!(await this.seenMulti(tab, movedOn(i)))) return stop();
     }

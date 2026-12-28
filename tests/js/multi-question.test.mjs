@@ -1,5 +1,5 @@
 // Several questions at once (obsidian-plugin/src/multi-parse.js, multi-answer.js): screens recorded on
-// Claude Code 2.1.319 (tools/live/capture_multi.mjs → tools/fixtures/claude-multi-question.json), the
+// Claude Code 2.1.319 (tools/fixtures/claude-multi-question.json), the
 // questions from the transcript, and answers given key by key against a stand-in of the tab.
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";

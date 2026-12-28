@@ -1,23 +1,29 @@
 // Several questions at once (Claude Code's question tool with 2+ questions): tabs across the top and
 // a Submit tab. The screen shows one question at a time, so the questions and their options come from
 // the transcript, where the tool call is written before the answer; the screen says where the dialog is.
-// Key protocol, measured on Claude Code 2.1.319 (tools/live/capture_multi.mjs):
+// Key protocol, measured on Claude Code 2.1.319:
 //   one answer: its digit picks the option and moves to the next tab;
 //   several answers: a digit toggles a checkbox, → moves to the next tab;
 //   a typed answer (one-answer questions only): the "Type something." digit puts the cursor there,
 //     the text is typed into the option line, Enter takes it and moves on;
 //   the Submit tab lists the answers ("Review your answers"), its 1 sends them all.
+// Claude Code 2.1.353+ draws it differently (measured on 2.1.358) and takes the same keys: tabs "Ask
+// Colour ✔   Fruits   Submit", answers listed as "Colour:  Red". One question with checkboxes has no tabs
+// and no list: → moves to its Submit row, and Enter there sends what is ticked.
 import * as fs from "fs";
 import * as path from "path";
 import { validId } from "./agent-registry";
-import { squash } from "./dialog";
+import { askHeading, squash, unbar } from "./dialog";
 
 const TAIL_BYTES = 524288;
 const TABS = /^\s*←\s+.*✔\s*Submit\s+→\s*$/;
 const MARK = /([☐☒])\s+/g;
 const OPTION = /^\s*(❯\s*)?(\d{1,2})\.\s+(?:\[([ ✔])\]\s+)?(\S.*?)\s*$/;
-const FOOTER = /Esc to cancel/;
-const TYPE_LABEL = /^Type something\.?$/;
+const FOOTER = /esc to cancel/i;
+const RULE = /^\s*─{8,}\s*$/;
+const TYPE_LABEL = /^Type something(\.| else)?$/;
+const SUBMIT_ANSWERS = "Submit answers";
+const ACTION = /^\s*(❯\s*)?(Next|Submit)$/;     // the row under the checkboxes, without a number
 const CHAT = /^Chat about this/;
 
 /** The tab names and which have an answer: "←  ☒ Colour  ☐ Fruits  ✔ Submit  →". */
@@ -30,14 +36,76 @@ function parseTabs(line) {
   }));
 }
 
+/** Rows between the heading and the footer; a narrow tab wraps the footer, a blank row sets it apart. */
+function withoutFooter(rows) {
+  let end = rows.findIndex((r) => FOOTER.test(r));
+  if (end < 0) return rows;
+  while (end > 0 && rows[end - 1].trim()) end--;
+  return rows.slice(0, end);
+}
+
+/** The answers listed on the 2.1.353+ Submit tab: "Colour:    Red", a long one wrapping below; null elsewhere. */
+function listedAnswers(rows, tabs) {
+  const review = [];
+  for (const row of rows) {
+    if (OPTION.test(row)) break;
+    const text = row.trim();
+    const next = tabs[review.length];
+    if (next && text.startsWith(`${next.name}:`)) review.push({ question: next.name, answer: text.slice(next.name.length + 1).trim() });
+    else if (text && review.length) review[review.length - 1].answer += " " + text;
+    else if (text) return null;
+  }
+  return review.length ? review : null;
+}
+
+/** parseMultiScreen for Claude Code 2.1.353+; submit: the Submit row of one question with checkboxes. */
+function parseAskScreen(rows, heading) {
+  const body = withoutFooter(rows.slice(heading.end).map((r) => r.replace(/\s+$/, "")));
+  const options = [];
+  const question = [];
+  let last = null;
+  let submit = null;
+  let column = null;                             // where option numbers stand: a description may start with one too
+  for (const row of body) {
+    const m = OPTION.exec(row);
+    const action = last && last.box ? ACTION.exec(row) : null;
+    if (m && Number(m[2]) === options.length + 1 && (column === null || row.search(/\d/) === column)) {
+      column = row.search(/\d/);
+      last = { n: Number(m[2]), text: m[4], more: [], checked: m[3] === "✔", selected: !!m[1], box: m[3] !== undefined };
+      options.push(last);
+    } else if (action) {
+      submit = { selected: !!action[1] };
+    } else if (!options.length && row.trim()) {
+      question.push(unbar(row));
+    } else if (last && row.trim()) {
+      last.more.push(row.trim());
+    }
+  }
+  if (!heading.several && !options.some((o) => o.box)) return null;      // one plain question: dialog.js
+  const tabs = heading.several
+    ? heading.names.map((name) => ({ name: name.replace(/\s*✔$/, ""), done: /✔$/.test(name) }))
+    : [{ name: heading.names[0], done: options.some((o) => o.checked) }];
+  const plain = options.map(({ box, ...o }) => o);
+  const review = heading.several && options[0]?.text === SUBMIT_ANSWERS ? listedAnswers(body, tabs) : null;
+  if (review) return { tabs, review, question: "", options: plain.slice(0, 1) };
+  return { tabs, review: null, question: question.join(" "), options: plain, ...(heading.several ? {} : { submit }) };
+}
+
 /**
  * Where a several-questions dialog is on the screen: {tabs, review: null | [{question, answer}],
- * question, options: [{n, text, more: [rows under it], checked, selected}]}, or null when there is none.
+ * question, options: [{n, text, more: [rows under it], checked, selected}], submit: {selected} for one
+ * question with checkboxes on 2.1.353+}, or null when there is none.
  */
 function parseMultiScreen(rows) {
   let at = -1;
   for (let i = rows.length - 1; i >= 0; i--) if (TABS.test(rows[i])) { at = i; break; }
-  if (at < 0) return null;
+  if (at < 0) {
+    // 2.1.353+: the heading stands right under the rule over the open dialog, the last rule above its footer.
+    let i = rows.findLastIndex((r) => FOOTER.test(r));
+    while (i >= 0 && !RULE.test(rows[i])) i--;
+    const heading = i < 0 ? null : askHeading(rows, i + 1);
+    return heading ? parseAskScreen(rows, heading) : null;
+  }
   const tabs = parseTabs(rows[at]);
   const below = rows.slice(at + 1).map((r) => r.replace(/\s+$/, ""));
   if (below.some((r) => r.trim() === "Review your answers")) {
@@ -51,7 +119,7 @@ function parseMultiScreen(rows) {
       else if (/^\s*Ready to submit/.test(row) || OPTION.test(row)) field = null;
       else if (field && row.trim() && review.length) review[review.length - 1][field] += " " + row.trim();
     }
-    const submit = below.map((r) => OPTION.exec(r)).find((m) => m && m[4] === "Submit answers");
+    const submit = below.map((r) => OPTION.exec(r)).find((m) => m && m[4] === SUBMIT_ANSWERS);
     return { tabs, review, question: "", options: submit ? [{ n: Number(submit[2]), text: submit[4], more: [],
       checked: false, selected: !!submit[1] }] : [] };
   }
@@ -60,7 +128,7 @@ function parseMultiScreen(rows) {
   let last = null;                               // rows under an option: its description, or a typed text that wraps
   for (const row of below) {
     if (FOOTER.test(row)) continue;
-    if (/^\s*─{8,}\s*$/.test(row)) { last = null; continue; }
+    if (RULE.test(row)) { last = null; continue; }
     const m = OPTION.exec(row);
     if (m && Number(m[2]) === options.length + 1) {
       last = { n: Number(m[2]), text: m[4], more: [], checked: m[3] === "✔", selected: !!m[1] };

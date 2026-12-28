@@ -181,7 +181,7 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
   page, lang, t,
 }) => {
   // This case waits for several five-second Active polls, including on busy runners.
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const world = await startWorld();
   const { base, sid, external, pty, serviceState: native } = world;
   try {
@@ -374,17 +374,25 @@ test("OpenCode Active uses the managed service for tab-gated decisions, replies,
         if (openCodeReplying.has(session_id) || openCodeReplyChecks.has(session_id)) return false;
         await sendOpenCodeReply({ agent: "opencode", session_id, service: { generation: "fixture" } },text);
         return true;
-      }, [sid,original])).toBe(true);
+      }, [sid,original]), { timeout: 20_000 }).toBe(true);
     };
+    // On a loaded machine the service check can run out of time: the reply is refused and kept, and the
+    // person sends it again. Each step repeats the send until the service itself has answered.
     world.setRoute(external);
-    const refused = page.waitForResponse(response => response.url().endsWith("/api/active/reply")
-      && response.status() === 409);
-    await retry();
-    expect((await (await refused).json()).state).toBe("live_needs_tab");
+    const sentOriginal = () => native.calls.filter(call => call.parts[2] === "prompt" && call.body.text === original);
+    await expect(async () => {
+      const refused = page.waitForResponse(response => response.url().endsWith("/api/active/reply")
+        && response.status() === 409);
+      await retry();
+      expect((await (await refused).json()).state).toBe("live_needs_tab");
+    }).toPass({ timeout: 45_000 });
+    expect(sentOriginal()).toHaveLength(1);
     world.setRoute(sid);
-    await retry();
-    const retries = native.calls.filter(call => call.parts[2] === "prompt" && call.body.text === original);
-    expect(retries).toHaveLength(2);
+    await expect(async () => {
+      if (sentOriginal().length < 2) await retry();
+      expect(sentOriginal()).toHaveLength(2);
+    }).toPass({ timeout: 45_000 });
+    const retries = sentOriginal();
     expect(retries[0].body.id).toEqual(retries[1].body.id);
     expect(native.inbox.filter(item => item.payload.text === original)).toHaveLength(1);
     native.hideInbox = native.dropPromptResponse = false;

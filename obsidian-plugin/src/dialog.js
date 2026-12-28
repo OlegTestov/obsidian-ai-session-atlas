@@ -3,19 +3,27 @@
 // Lines are as xterm returns them (`translateToString`), checked against recorded live output.
 
 const RULE = /^\s*─{8,}\s*$/;
-const FOOTER = /Esc to cancel/;
+const FOOTER = /esc to cancel/i;                // lower case since Claude Code 2.1.353
 const OPTION = /^(\s*)(❯\s*)?(\d{1,2})\.\s+(\S.*?)\s*$/;
 const MAX_DETAIL_LINES = 12;
 // A question's last answer above the separator is a text field: its digit only puts the cursor
 // there, typed text replaces the label in the option line and Enter sends it (checked on the CLI).
 // "Chat about this" below the separator is an ordinary option: it declines the question at once.
 const FREE_TEXT_LABEL = "Type something.";
+// Claude Code 2.1.353+ (recorded on 2.1.358): "Ask · Header" over one question, "Ask  Colour ✔   Fruits
+// Submit" over several, a bar beside a question that wraps, no "Chat about this": the last option is
+// always the text field, and an option with a checkbox is toggled, not answered, by its digit.
+const ASK_ONE = /^Ask · (\S.*)$/;
+const ASK_SEVERAL = /^Ask\s{2,}(\S.*?)\s{2,}Submit$/;
+const NEW_FREE_TEXT_LABEL = "Type something else";
+const CHECKBOX = /^\[[ ✔]\]\s/;
 const CHAT = /^Chat about this/;
 
 // The plan-mode exit dialog has no "Esc to cancel" footer, but the plan file path sits at the
 // bottom. The last option is an input field: the digit only puts the cursor in it, the text is
 // typed right into the option line, and Enter rejects the plan with that text (checked on the CLI).
 const PLAN_PATH = /(~\/\.claude\/plans\/[\w.-]+\.md)/;
+const PLAN_PATH_CUT = /ctrl\+g to edit.* · …[\w.-]*\.md/;   // a narrow tab shows only the end of the path
 const PLAN_ASK = /Would you like to|proceed\?|Ready to code\?/;   // the question wraps onto two lines
 const PLAN_OPTION = /^\s*(❯\s*)?(\d{1,2})\.\s+(\S.*?)\s*$/;
 const FEEDBACK_HINT = /shift\+tab to approve with this feedback/;
@@ -33,6 +41,30 @@ const NOTES_EMPTY = /^press n to add notes$/;
 const NOTES_PLACEHOLDER = /^Add notes on this/;
 const NOTES_EDITING = /ctrl\+g to edit/;
 const CHAT_ROW = /^\s*(❯\s*)?Chat about this\s*$/;
+
+/**
+ * The heading of a 2.1.353+ question at this row: {names, several, end: the row after it}, or null for
+ * anything else. A narrow tab wraps the names of several questions; a blank row follows them.
+ */
+function askHeading(rows, at) {
+  const row = String(rows[at] || "").trim();
+  const one = ASK_ONE.exec(row);
+  if (one) return { names: [one[1]], several: false, end: at + 1 };
+  if (!/^Ask\s{2,}/.test(row)) return null;
+  let end = at + 1;
+  while (end < rows.length && rows[end].trim()) end++;
+  const several = ASK_SEVERAL.exec(rows.slice(at, end).map((r) => r.trim()).join("   "));
+  return several ? { names: several[1].split(/\s{2,}/), several: true, end } : null;
+}
+
+const unbar = (line) => line.replace(/^\s*│ ?/, "").trim();
+
+/** The first row of the footer: a narrow tab wraps it, and a blank row always sets it apart. */
+function footerStart(rows, footer, first) {
+  let i = footer;
+  while (i > first && rows[i - 1].trim()) i--;
+  return i > first ? i : footer;
+}
 
 function parsePreviewQuestion(rows, footer) {
   let top = -1;
@@ -110,7 +142,7 @@ function parsePlanDialog(rows) {
   while (end > 0 && !rows[end - 1].trim()) end--;
   for (let i = end - 1; i >= 0 && end - i <= 8; i--) {
     const m = PLAN_PATH.exec(rows[i]);
-    if (m) { pathRow = i; planPath = m[1]; break; }
+    if (m || PLAN_PATH_CUT.test(rows[i])) { pathRow = i; planPath = m ? m[1] : null; break; }
   }
   if (pathRow < 0) return null;
   let first = -1;
@@ -175,10 +207,15 @@ function parseDialog(lines) {
     if (RULE.test(rows[i])) { start = i; break; }
   }
   if (start < 0) return null;
+  const heading = askHeading(rows, rows.findIndex((r, i) => i > start && r.trim()));
+  // A description may start with a number too: options stand in the column of the topmost "1.".
+  if (heading) first = rows.findIndex((r, i) => i >= heading.end && OPTION.exec(r)?.[3] === "1");
+  const column = heading ? rows[first].search(/\d/) : null;
 
   const options = [];
   let beforeRule = -1;                         // the option the separator rule follows
-  for (let i = first; i < footer; i++) {
+  const bottom = footerStart(rows, footer, first);
+  for (let i = first; i < bottom; i++) {
     const row = rows[i];
     if (!row.trim()) continue;
     if (RULE.test(row)) {
@@ -186,7 +223,7 @@ function parseDialog(lines) {
       continue;
     }
     const m = OPTION.exec(row);
-    if (m && Number(m[3]) === options.length + 1) {
+    if (m && Number(m[3]) === options.length + 1 && (column === null || row.search(/\d/) === column)) {
       options.push({ n: Number(m[3]), text: m[4], detail: "", selected: !!m[2] });
     } else if (options.length) {
       const last = options[options.length - 1];
@@ -195,11 +232,14 @@ function parseDialog(lines) {
   }
   const head = rows.slice(start + 1, first).map((l) => l.trim()).filter(Boolean);
   const tabs = head.length && /^(←\s*)?[☐☒✔]/.test(head[0]) ? head[0] : null;
-  const kind = tabs ? "question" : "permission";
+  const kind = tabs || heading ? "question" : "permission";
   let title = "";
   let question = "";
   let details = [];
-  if (kind === "question") {
+  if (heading) {
+    title = heading.names.map((name) => name.replace(/\s*✔$/, "")).join(" · ");
+    question = rows.slice(heading.end, first).map(unbar).filter(Boolean).join(" ");
+  } else if (tabs) {
     // "← ☐ Colour  ☐ Fruits  ✔ Submit →" → "Colour · Fruits"
     title = tabs.replace(/[←→]/g, "").split(/[☐☒✔]/).map((t) => t.trim())
       .filter((t) => t && t !== "Submit").join(" · ");
@@ -217,15 +257,18 @@ function parseDialog(lines) {
   }
   // The text field: its label, or whatever was typed over it, right above "─── Chat about this".
   const chat = beforeRule >= 0 && options[beforeRule + 1] && CHAT.test(options[beforeRule + 1].text);
+  const label = heading ? NEW_FREE_TEXT_LABEL : FREE_TEXT_LABEL;
   const free = kind !== "question" ? null
+    : heading ? options[options.length - 1]
     : chat ? options[beforeRule] : options.find((o) => o.text === FREE_TEXT_LABEL);
   const choices = options.map((o) => {
     if (o !== free) return { n: o.n, text: o.text, detail: o.detail };
-    const typed = o.text === FREE_TEXT_LABEL ? "" : [o.text, o.detail].filter(Boolean).join(" ");
-    return { n: o.n, text: FREE_TEXT_LABEL, detail: "", freeText: true, selected: o.selected, typed };
+    const typed = o.text === label ? "" : [o.text, o.detail].filter(Boolean).join(" ");
+    return { n: o.n, text: label, detail: "", freeText: true, selected: o.selected, typed };
   });
   // Several questions at once: digits toggle checkboxes and tabs instead of answering.
-  const multi = !!tabs && (/Submit/.test(tabs) || (tabs.match(/[☐☒✔]/g) || []).length > 1);
+  const multi = heading ? heading.several || options.some((o) => CHECKBOX.test(o.text))
+    : !!tabs && (/Submit/.test(tabs) || (tabs.match(/[☐☒✔]/g) || []).length > 1);
   return {
     kind,
     title,
@@ -305,4 +348,4 @@ function extractCommandOutput(lines, command) {
 /** Typed text vs. the screen: the field wraps long text, and spaces at the wrap points get lost. */
 const squash = (text) => String(text || "").replace(/\s+/g, "");
 
-export { parseDialog, sameOption, textField, extractCommandOutput, squash, FEEDBACK_LABEL, FREE_TEXT_LABEL };
+export { parseDialog, askHeading, unbar, sameOption, textField, extractCommandOutput, squash, FEEDBACK_LABEL, FREE_TEXT_LABEL };

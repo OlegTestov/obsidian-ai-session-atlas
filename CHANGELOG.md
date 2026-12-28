@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.4] - 2026-12-28
+
+### Fixed
+
+- Session cards show and answer Claude Code's permission requests and questions again. Claude Code 2.1.353 and newer draws them differently, so the card asked you to answer in the tab.
+- A plan can be approved from its card when the tab is narrow.
+
 ## [2.28.3] - 2026-12-27
 
 ### Changed

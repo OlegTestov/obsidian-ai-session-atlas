@@ -17,11 +17,11 @@ macOS 12+ · Obsidian 1.14.0+ · локальный индекс · без ак�
 
 </div>
 
-**[Фильм, 88 секунд, на английском, со звуком](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/README.ru.md):** Бен находит потерянный чат, продолжает его в другом агенте, его агенты спрашивают друг друга, а он говорит с ними прямо в карточках. Демо-проект, ожидание вырезано.
+**[Фильм, 88 секунд, со звуком](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/README.ru.md):** Бен находит потерянный чат, продолжает его в другом агенте, его агенты спрашивают друг друга, а он пишет им прямо в карточках. Демо-проект, паузы вырезаны.
 
-[](https://github.com/user-attachments/assets/dcdbbe03-ddea-4b91-8269-58df92788c51)
+[](https://github.com/user-attachments/assets/fa41e55b-c372-4513-829e-3301e03ecf27)
 
-<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@f31d217579322d6b50b6eba58e5d0982ca1a5ae1/ai-session-atlas-film.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover.webp" controls preload="none"></video>
+<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@bbab73fc0ae1b160777acfe0df832b8c75796ff0/ai-session-atlas-film-ru.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover-ru.webp" controls preload="none"></video>
 
 ![Поиск находит прошлую сессию и её сводку, «Открыть с помощью…» предлагает Claude Code или Codex, сессия открывается во вкладке Obsidian и появляется в «Активных», ты разрешаешь запрос другой сессии и пишешь в открытую (демо-данные)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-ru.webp)
 

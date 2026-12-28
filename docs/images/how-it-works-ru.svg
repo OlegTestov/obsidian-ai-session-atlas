@@ -1,15 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="613" viewBox="0 0 900 613"
   lang="ru" role="img" aria-labelledby="title desc">
 <title id="title">Как работает AI Session Atlas</title>
-<desc id="desc">Твой Mac. Claude Code, Codex, OpenCode → Файлы сессий → Atlas → Локальный индекс → 127.0.0.1 → Obsidian → Поиск · Активные · Статистика · Вкладки. Atlas → Проверка лимитов Codex (Пока открыт каталог, не чаще раза в 5 минут) → OpenAI. Atlas → ИИ по твоему нажатию (После подтверждения предпросмотра) → Anthropic, OpenAI или твой поставщик. Atlas → Темы и итоги раз в час (Автоматически, если включишь) → Anthropic, OpenAI или поставщик Codex. Obsidian → Агенты во вкладках (Не через Atlas; письмо может разбудить) → Их провайдеры</desc>
+<desc id="desc">Твой Mac. Claude Code, Codex, OpenCode, Antigravity → Файлы сессий → Atlas → Локальный индекс → 127.0.0.1 → Obsidian → Поиск · Активные · Статистика · Вкладки. Atlas → Проверка лимитов Codex (Пока открыт каталог, не чаще раза в 5 минут) → OpenAI. Atlas → ИИ по запросу (После подтверждения предпросмотра) → Anthropic, OpenAI или твой поставщик. Atlas → Темы и итоги раз в час (Автоматически, если включишь) → Anthropic, OpenAI или поставщик Codex. Obsidian → Агенты во вкладках (Не через Atlas; письмо может разбудить) → Их провайдеры</desc>
 <g font-family="Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#f3eff4">
 <rect width="900" height="613" rx="18" fill="#1e1e24"/>
 <rect x="20" y="20" width="860" height="177" rx="14" fill="#24232b" stroke="#766785" stroke-width="2"/>
 <text x="37" y="51" font-size="24" fill="#d8c5ef" font-weight="700">Твой Mac</text>
 <g data-box=""><rect x="36" y="64" width="165" height="120" rx="11" fill="#2a2931" stroke="#4a4652"/>
-<text x="53" y="104" font-size="21" font-weight="700">Claude Code</text>
-<text x="53" y="130" font-size="21" font-weight="700">Codex</text>
-<text x="53" y="156" font-size="21" font-weight="700">OpenCode</text>
+<text x="54" y="98" font-size="18" font-weight="700">Claude Code</text>
+<text x="54" y="119" font-size="18" font-weight="700">Codex</text>
+<text x="54" y="140" font-size="18" font-weight="700">OpenCode</text>
+<text x="54" y="161" font-size="18" font-weight="700">Antigravity</text>
 </g>
 <path d="M207 124h18m-6-5 6 5-6 5" fill="none" stroke="#e8925a"
   stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -43,7 +44,7 @@
 <text x="552" y="276" font-size="20" font-weight="700">OpenAI</text>
 </g>
 <g data-box=""><rect x="64" y="321" width="816" height="84" rx="11" fill="#30262c" stroke="#805c51" stroke-dasharray="5 5"/>
-<text x="84" y="358" font-size="21" font-weight="700">ИИ по твоему нажатию</text>
+<text x="84" y="358" font-size="21" font-weight="700">ИИ по запросу</text>
 <text x="84" y="382" font-size="18" fill="#d6cfda">После подтверждения предпросмотра</text>
 <path d="M514 363h18m-6-5 6 5-6 5" fill="none" stroke="#e8925a"
   stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>

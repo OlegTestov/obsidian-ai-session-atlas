@@ -9,7 +9,7 @@ sessions into one searchable catalog. Obsidian tabs remember their sessions acro
 Card controls vary by agent. The plugin runs a local Python server on `127.0.0.1`.
 Optional AI features send data only when enabled.
 
-![Search finds a past session and its summary, Resume with… offers Claude Code or Codex, the session opens in an Obsidian tab and shows up in Active, you allow another session's request and message the opened one (demo data)](https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/hero-en.webp)
+**[Watch the film, 90 seconds with sound](https://github.com/OlegTestov/obsidian-ai-session-atlas#readme)**
 
 ## Features
 
@@ -38,7 +38,9 @@ Optional AI features send data only when enabled.
   - type a reply (it can carry images), stop the agent, run slash commands.
 
   A session that finished while you were away from its tab gets a dot before its title until you open
-  the card or tab. "N new" marks the visible cards as seen. Detailed cards have four view modes.
+  the card or tab. "N new" marks the visible cards as seen. Cards open in the **detailed** view, with the conversation
+  and a reply field; **compact** shows many small cards, and Atlas remembers your choice.
+  Detailed cards have four view modes.
   **Conversation** opens at the latest messages and loads earlier pages as you scroll up.
   **Terminal** lets you type into the running session in an Atlas tab and scroll through its output.
   **Steps** shows tools, commands and errors in order. **Files** shows which files the agent read or changed.
@@ -48,7 +50,10 @@ Optional AI features send data only when enabled.
   waiting decisions, queued replies and context usage when the model limit is available. Use **Move**
   to open a running OpenCode session in Atlas while its other clients stay open.
 
-  **All sessions** keeps the default overview. Create named workspaces to give live session cards
+  **All sessions** is one grid: a card stays in its place whatever its session does, a new one goes to
+  the end, and only a pin moves it. Counters above the cards show how many sessions need your decision,
+  wait for you or work; a click selects the next one. The command **Go to the next session that needs
+  you** opens its tab. Create named workspaces to give live session cards
   fixed positions in layouts from 1 × 1 to 5 × 5. In **Manage workspaces**, drag a session to a slot
   or select the session and then the slot. You can swap occupied slots, return a session to
   **Unassigned**, and create a workspace from a tab group. **+ Session** fills the first free slot
@@ -63,13 +68,14 @@ Optional AI features send data only when enabled.
 - **Updates at a glance.** A short, visual “What’s new” summary once after an update. Reopen it from the command palette; automatic summaries can be turned off in settings.
 - **Agent terminals.** Ribbon buttons and commands open the selected agent in an Obsidian
   terminal tab. Each tab remembers the session it holds; after Obsidian restarts every agent tab brings its
-  session back by itself, one at a time, without opening each tab. Closing a tab with a running agent
+  session back by itself, one at a time, without opening each tab. To start them only when you open them, turn off **Load
+  restored agent tabs in the background**. Closing a tab with a running agent
   asks for confirmation. A Claude Code session that runs in a background job of Claude Code (sent there
   with ← on an empty prompt or `/background`, or opened with `claude attach`) outlives its tab: the
   tab shows a server icon in the accent colour, and its close offers **Close, keep running** or
   **Close and stop** (`claude stop`, the conversation is kept). Such sessions without a tab are listed
   under **Active → In the background, no tab**: **Bring back** stops the background copy and continues
-  the same conversation in an ordinary tab (the marked tab's menu offers it too), **Stop** ends it and
+  the same conversation in an ordinary tab (the marked tab's menu offers it too), **End session** ends it and
   keeps its history. While such a tab is open, its Active card shows the same server icon before the title,
   "· background" by the status, and **Bring back** too. A session that is replying asks first. Paths the agents print (`~/…`, `/…`, `src/main.rs:12`) are links: a click opens
   the file in its default app (a note of this vault in Obsidian, a folder in Finder), ⌘-click shows it
@@ -91,11 +97,13 @@ Optional AI features send data only when enabled.
 ### Codex support
 
 Search, Active, Statistics, terminal tabs, Copy session and deletion work for Codex sessions too.
-Checked with codex-cli 0.167.0 and 0.172.0. Differences from Claude Code:
+Checked with codex-cli 0.179. Differences from Claude Code:
 
 - **Sessions.** The catalog reads Codex session files (rollouts) in `sessions/` and
   `archived_sessions/` of the Codex home. Codex's own thread titles are read from its state database
   (`state_*.sqlite`), opened read-only. Codex instructions, reasoning and tool output are not indexed.
+  Sessions that Codex compressed to `.jsonl.zst` are read with Python 3.14 or the `zstd` program;
+  otherwise Settings shows how many were not read.
   `codex exec` runs count as automation, like Claude Code SDK runs. A subagent thread is part of the
   session that started it, as a Claude Code subagent is: Search finds its text there, Statistics count
   its replies and tokens there, and it is not listed by itself. A subagent thread whose parent session
@@ -134,7 +142,7 @@ Checked with codex-cli 0.167.0 and 0.172.0. Differences from Claude Code:
   Enter while Codex works) are read from the tab's screen.
 - **Waiting for you.** Codex writes no permission prompt into its files, so the plugin reads it from
   the screen of its own terminal tab. For a Codex session in another terminal app, turn on
-  **Settings → Agents → Codex: "waiting for you" outside tabs** (off by default): it adds one hook to
+  **Settings → AI Session Atlas → Agents → Codex → Integrations → Atlas approval hook → Install…** (off by default): it adds one hook to
   Codex's `hooks.json`, and the card shows the wait. Codex asks you to trust a new hook: open `/hooks`
   in Codex and allow it. Answer the prompt in that terminal, or move the session into a tab. Codex
   remembers that trust by the hook's place in the file, so turning the switch off removes the hook
@@ -160,7 +168,7 @@ Checked with codex-cli 0.167.0 and 0.172.0. Differences from Claude Code:
   API prices from a table built into the plugin; a model the table does not know shows no cost.
   Prices can be fixed or added in `config.json` (see Usage).
 - **AI features** work on Codex sessions too. They run through Claude Code when it is installed, and
-  through Codex (`codex exec`) when only Codex is; **Settings → AI features → Run through** picks one.
+  through Codex (`codex exec`) when only Codex is; **Settings → AI Session Atlas → AI features → Agent for classification** picks one.
   A request goes only to the agent its preview named: if the settings now point elsewhere, the page
   asks to open the preview again. A session note or handoff of a non-sensitive session can also fall back
   to Codex when Claude Code reaches its usage limit; its preview then names both agents.
@@ -209,8 +217,9 @@ AI summaries and notes through an OpenCode model need exactly 2.3.2; with anothe
   available in the session's folder. The detailed card offers Conversation, Steps and Files.
   Terminal is available when the session is open in Atlas. Provider quota and rate limits appear on
   the affected card, with the next retry time when available.
-- **AI summaries and handoffs.** In **Settings → AI Session Atlas → AI features**, enter an
-  OpenCode `provider/model`. The preview shows the excerpt and the selected OpenCode model before
+- **AI summaries and handoffs.** Enter `provider/model` in **Settings → AI Session Atlas →
+  Agents → OpenCode → AI models**, then choose OpenCode under **AI features → Manual summaries and
+  session notes**. The preview shows the excerpt and the selected OpenCode model before
   each send.
 - **Copy session** creates a native fork through the local OpenCode service and opens it in a new tab.
   **Rename**, **Archive**, **Unarchive** and **Delete** also go through OpenCode, and Atlas reads back
@@ -275,7 +284,7 @@ imported context. You can type your next request straight away. Atlas links the 
 | macOS | 12 Monterey or newer |
 | Obsidian | Desktop app, 1.14.0 or newer |
 | Python | `python3` 3.8 or newer whose SQLite supports FTS5 with the trigram tokenizer. The system `python3` comes with Xcode Command Line Tools |
-| Agents | At least one of the four supported agents. AI topics need Claude Code or Codex, installed and signed in; summaries and session notes can also use an OpenCode model. Checked with Claude Code 2.1.289, codex-cli 0.167.0 and 0.172.0, OpenCode 2.3.2. |
+| Agents | At least one of the four supported agents. AI topics need Claude Code or Codex, installed and signed in; summaries and session notes can also use an OpenCode model. Checked with Claude Code 2.1.358, codex-cli 0.179, OpenCode 2.3.2. |
 
 The plugin looks for `python3` in this order: the path set in **Settings → AI Session Atlas → Diagnostics → Python for the catalog**, `/usr/bin/python3` (only when Command Line Tools are installed, so the plugin never runs
 the stub that opens the installer), `/opt/homebrew/bin/python3`, `/usr/local/bin/python3`. If none
@@ -308,7 +317,7 @@ many sessions the first index can take a few minutes.
 - **Catalog.** Click the library icon in the ribbon or run **Open session catalog**. The tab has three
   sections: Search, Active and Statistics.
 - **Agent filter.** Search, Active and Statistics each have an **Agent** list with Claude Code and
-  Codex. The OpenCode filter appears when Atlas detects OpenCode or has indexed OpenCode sessions.
+  Codex. OpenCode and Antigravity appear when Atlas detects them or has indexed their sessions.
   Agents are ticked by default, at least one stays ticked, and the choice is remembered for each section.
   In Search and Statistics, the button shows the icon and name for one selected agent or icons for several.
   Hover over the button to see the selected names.
@@ -322,6 +331,7 @@ many sessions the first index can take a few minutes.
   | New Claude Code session | `open-claude-code-terminal` |
   | New Codex session (when Codex is enabled) | `open-codex-terminal` |
   | New OpenCode session (when OpenCode is enabled) | `new-opencode-session` |
+  | New Antigravity session (when Antigravity is enabled) | `new-antigravity-session` |
   | Go to the next session that needs you | `next-attention` |
   | Reload the plugin (tabs and sessions stay) | `reload-plugin` |
 
@@ -355,7 +365,7 @@ notification for pending letters when the session is idle.
 
 Nothing to set up. Every Claude Code or Codex session you start in an Atlas agent tab gets the Agent Mail MCP server bundled with Atlas, and its mail tools run without approval prompts. Atlas passes the server in the launch command, so your own `~/.claude.json` and Codex `config.toml` stay untouched. Sessions started outside Atlas, for example in a regular terminal, do not get Agent Mail.
 
-To use it, ask one agent: “Write to the session titled ‘Review the report’ and ask it to check the draft.” Sessions already open pick the server up after you resume them in a tab. **Wake agents on new mail** in **Settings → AI Session Atlas → Agents** is on by default; switching it off removes the server from newly started Claude Code and Codex tabs and unregisters it from open OpenCode tabs.
+To use it, ask one agent: “Write to the session titled ‘Review the report’ and ask it to check the draft.” Sessions already open pick the server up after you resume them in a tab. **Enable Agent Mail** in **Settings → AI Session Atlas → Agent Mail** is on by default; switching it off removes the server from newly started Claude Code and Codex tabs and unregisters it from open OpenCode tabs.
 
 Only one matching title is required to send. If several open sessions have that title, choose the recipient before sending. An open recipient tab is prompted once it is ready for input.
 
@@ -363,7 +373,7 @@ A letter sent from an Atlas tab carries a reply address for that tab. The recipi
 
 If a tab reports a usage limit, Agent Mail shows the reset time when available. If the limit appears after sending, check the recipient with `mail_peers`. The letter stays queued.
 
-Atlas reads the Codex home folder from the login shell. If your Codex uses a different folder, set **Codex folder** in the same settings section and reload Atlas. Use `/hooks` in Codex to trust the optional hook for approval notifications outside Atlas.
+Atlas reads the Codex home folder from the login shell. If your Codex uses a different folder, set **Data folder** under **Settings → AI Session Atlas → Agents → Codex** and reload Atlas. Use `/hooks` in Codex to trust the optional hook for approval notifications outside Atlas.
 
 ## Disclosures
 
@@ -419,7 +429,7 @@ never started.
 | `~/.codex/history.jsonl` | read | How many input history lines a Codex session has, shown before deletion |
 | `~/.codex/skills/`, `~/.agents/skills/`, `~/.codex/models_cache.json` | read | The Codex command list and `/model` picker in Active |
 | `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`) | read | Model provider for **Resume with… → Codex**, MCP servers excluded from background commands, and `tui.alternate_screen` when restoring a tab from before 2.24.1 |
-| `~/.codex/hooks.json` | write, only when you turn on **Codex: "waiting for you" outside tabs** | Adds the AI Session Atlas hook; a copy of an existing file is kept next to it (`hooks.json.session-atlas.bak`); turning it off removes only that hook, and only while it is the last one (otherwise it stays and does nothing) |
+| `~/.codex/hooks.json` | write, only when you turn on the **Atlas approval hook** under **Agents → Codex → Integrations** | Adds the AI Session Atlas hook; a copy of an existing file is kept next to it (`hooks.json.session-atlas.bak`); turning it off removes only that hook, and only while it is the last one (otherwise it stays and does nothing) |
 | `~/.local/share/opencode/opencode.db` (or `$XDG_DATA_HOME/opencode/opencode.db`, or the configured folder) | read-only | OpenCode sessions, including SQLite's write-ahead log when present. OpenCode itself writes its database when it runs or carries out native actions. |
 | `~/.config/opencode/cli.json` (or `$XDG_CONFIG_HOME/opencode/cli.json`) | read | Reads existing TUI plugin settings before adding the bundled route tracker for the launched tab through its environment. Atlas also checks for the legacy `tui.json`. |
 | `~/.local/state/opencode/service.json` (or `$XDG_STATE_HOME/opencode/service.json`) | Atlas reads; OpenCode writes when starting its service | Private registration with the local service address, process ID, version and password. The service keeps its own runtime files. |
@@ -458,7 +468,9 @@ updates its shared conversation index. The source session stays unchanged. See [
   plugin unloads. While it runs, it starts short-lived `python3` index passes, runs `ps` to find
   running Claude Code and Codex sessions, and runs `lsof` on interactive `codex` processes to see
   which session file each one holds open (Codex writes no file per process).
-- Your login shell (`$SHELL -l -i`), once per start, to read `PATH` and find `claude` and `codex`.
+- Your login shell (`$SHELL -l -i`), once per start, to read `PATH` and find the agents
+  (`claude`, `codex`, `opencode`, `agy`).
+- `claude attach` and `claude stop` for Claude Code's background sessions, and `zstd` for compressed Codex sessions.
 - Codex terminal tabs probe `codex --help` and use `--no-daemon` when supported. Each tab then
   keeps its own session process, so session switches and terminal controls can be verified.
   Existing CLI instances and your Codex settings are left alone.
@@ -489,13 +501,13 @@ a model.
   account you signed in to Claude Code with and count against your subscription. The model is
   `sonnet` unless you change it. Before a request larger than 200,000 characters, a small test
   request checks that the call works.
-- **Through Codex** (**Run through**: Auto picks Claude Code when it is installed, Codex otherwise):
+- **Through Codex** (**Agent for classification**: Automatic picks Claude Code when it is installed, Codex otherwise):
   your own `codex exec` with `--ephemeral` (no saved session), `--ignore-user-config` (no
   `config.toml`: its MCP servers, hooks and profiles are skipped), `--ignore-rules`, hooks disabled,
   Codex's own tools off (no commands, file reads, web search, subagents, images or goals: a session's
   text cannot make the model reach anything), no skill list in the request, and a read-only sandbox in an empty folder. A Codex too
   old to know one of these switches refuses the call instead of running without it. It uses your Codex login and counts against your ChatGPT plan;
-  the model is Codex's default unless you set **Codex model**. A custom provider goes in
+  the model is Codex's default unless you set one under **Agents → Codex → AI models**. A custom provider goes in
   `codex_exec_config` in `config.json` (`-c key=value` lines). The preview names the agent.
 - **Session summary and session note:** you see a preview of exactly what will be sent and confirm
   it. A session note may send most of the session, as much as fits the model's context window. The full text of each
@@ -520,7 +532,7 @@ the proposed changes to the selected profile’s `settings.json`. Atlas leaves o
 invalid JSON files alone. Before editing an existing file, Atlas saves a copy next to it as
 `settings.json.session-atlas.bak`. Restart Claude Code to apply the change.
 While enabled, the status line runs for every Claude Code session on the computer and
-writes the limits to `rate-limits.json` in the data folder. It also shows the context window: used
+writes the limits to `rate-limits.json` in the data folder. It also shows the model, effort level and context window: used
 tokens, the auto-compact point and the window size (e.g. `context 227k · compact at ~467k · window 1M`;
 `compact off` when auto-compact is switched off). The point is estimated from Claude Code's settings
 and environment, as the window minus its 33k buffer; the `--autocompact` launch flag and
@@ -548,7 +560,7 @@ created with permissions that only your user can read. It contains:
 | Item | Content |
 |---|---|
 | `runtime/` | The server, the page and the tab scripts unpacked from `main.js`, including the OpenCode launcher in `scripts/agent-opencode.zsh` and the route plugin in `opencode-tab/` |
-| `atlas.sqlite3` | The search index of Claude Code, Codex and OpenCode sessions, topics, summaries and your edits. OpenCode rows include projected text, metadata, usage and records of copy requests. |
+| `atlas.sqlite3` | The search index of all four agents' sessions, topics, summaries and your edits. OpenCode rows include projected text, metadata, usage and records of copy requests. |
 | `config.json` | Catalog and AI settings, Codex usage checks and prices, and the optional OpenCode data folder override |
 | `context.md` | Notes about you for the topic classifier; edit it by hand |
 | `csrf.token` | The token that protects the local server |
@@ -605,9 +617,9 @@ service, stop it using OpenCode after closing its clients.
 | A Codex tab starts a new session after a restart instead of the old one | The tab script looks for the session in `~/.codex/sessions/` only. With a moved Codex home, resume the session from Search. |
 | A Codex card never shows that it waits for you | Codex permission prompts are read from the screen of the plugin's own tab. Move the session into a tab with **Move**. |
 | A running Codex session is missing from Active | Only interactive terminal clients are shown. Plugin tabs use `--no-daemon` when available. For external clients using a shared server, only an explicit `codex resume <id>` can be matched; switching threads inside that external client cannot be tracked reliably. Restart that client with `codex --no-daemon resume <id>` for full tracking. The shared server is never stopped by Move. |
-| OpenCode sessions are missing from Search or Statistics | Check **Settings → AI Session Atlas → Agents → OpenCode**. OpenCode 1 databases are unsupported. Upgrade to OpenCode 2 or point **OpenCode data folder** at the folder containing your OpenCode 2 `opencode.db`, then press **Rescan sessions** and check the **Agent** filter. |
+| OpenCode sessions are missing from Search or Statistics | Check **Settings → AI Session Atlas → Agents → OpenCode**. OpenCode 1 databases are unsupported. Upgrade to OpenCode 2 or point **Data folder** at the folder containing your OpenCode 2 `opencode.db`, then press **Rescan sessions** and check the **Agent** filter. |
 | OpenCode or its service cannot be found or verified | Put `opencode` (or `opencode2`) and `lsof` on the login shell `PATH`. Check that the OpenCode 2 managed service runs locally with the same data folder as Atlas. If it is stopped, opening a tab or choosing a native session action can start it. |
-| An OpenCode terminal still shows a permission after **Stop** | OpenCode 2.3.2 can leave a stale permission dialog visible after the run has stopped. Reconnect the terminal client to refresh its screen. |
+| An OpenCode terminal still shows a permission after **Interrupt** | OpenCode 2.3.2 can leave a stale permission dialog visible after the run has stopped. Reconnect the terminal client to refresh its screen. |
 
 ## Development
 

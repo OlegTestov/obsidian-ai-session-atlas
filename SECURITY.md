@@ -8,7 +8,7 @@ report a problem.
 
 | Version | Supported |
 |---|---|
-| 2.1.x | Yes |
+| 2.28.x | Yes |
 | Older | No |
 
 ## Reporting a vulnerability
@@ -50,7 +50,8 @@ AI Session Atlas runs a local HTTP server and executes commands on your Mac, so 
   server's origin, accepts only known message types, parses terminal commands from the page against
   a strict pattern, and acts only on its own terminal tabs.
 - **Destructive actions:** deleting a session (Claude Code files, or Codex session files and their
-  lines in the Codex input history), editing `~/.claude/settings.json` for the status line, stopping
+  lines in the Codex input history), editing `~/.claude/settings.json` for the status line,
+  editing `~/.codex/hooks.json` for the approval hook, stopping
   a Claude Code or Codex process to move it into Obsidian. Deletion is refused for a running session
   and for any path outside the agent's own folder or the data folder. Codex's own databases
   (`state_*.sqlite`) are only read, in read-only mode, and never written.
@@ -64,4 +65,4 @@ Out of scope:
 - Attacks that need code already running as your user on the Mac. Such code can read your sessions
   without AI Session Atlas.
 - What the optional AI features send to Anthropic after you confirm the preview. That is the
-  documented behaviour; see "Disclosures" in the [README](README.md#disclosures).
+  documented behaviour; see "Disclosures" in the [guide](docs/guide.md#disclosures).

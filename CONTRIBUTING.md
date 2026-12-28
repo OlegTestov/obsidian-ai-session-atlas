@@ -6,7 +6,7 @@ privately as described in [SECURITY.md](SECURITY.md), not in public issues.
 
 ## Setup
 
-You need macOS, Node.js 20.19 or newer, `python3` 3.8 or newer, and Obsidian 1.8.7 or newer for
+You need macOS, Node.js 20.19 or newer, `python3` 3.8 or newer, and Obsidian 1.14.0 or newer for
 manual testing.
 
 ```bash
@@ -87,10 +87,11 @@ Codex test data is made up as well:
   (`--keep`). Capture new screens with a
   harmless prompt in a temporary folder and check that they contain no personal paths or text.
 
-## Both languages for every UI string
+## Every language for every UI string
 
-The interface is in English and Russian. Every user-visible string goes through a dictionary, with
-both languages filled in:
+The interface is in eight languages: English, Russian, Spanish, Simplified Chinese, German, French,
+Japanese and Brazilian Portuguese. Every user-visible string goes through a dictionary, with all of
+them filled in:
 
 | Part | Dictionary | Check |
 |---|---|---|

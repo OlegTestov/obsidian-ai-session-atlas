@@ -19,9 +19,9 @@ macOS 12+ · Obsidian 1.14.0+ · локальный индекс · без ак�
 
 **[Фильм, 2 минуты, со звуком](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/README.ru.md):** Бен находит потерянный чат, продолжает его в другом агенте, его агенты спрашивают друг друга, а он пишет им прямо в карточках. Демо-проект, паузы вырезаны.
 
-[](https://github.com/user-attachments/assets/40360f1c-bfef-45b3-a7bc-34f144564380)
+[](https://github.com/user-attachments/assets/499954cd-9aef-40fa-817b-dca1155bf323)
 
-<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@da11987ac5b1e8786ae4cfcafc0db5e6670198ab/ai-session-atlas-film-ru.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover-ru.webp" controls preload="metadata"></video>
+<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@a05bb24d0a810662f58d9b6a65c6e4d3f762f748/ai-session-atlas-film-ru.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover-ru.webp" controls preload="metadata"></video>
 
 ## Коротко о главном
 

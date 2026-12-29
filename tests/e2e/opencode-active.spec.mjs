@@ -121,7 +121,12 @@ print(json.dumps([id for id, in c.execute("select id from session_v2 where title
   await once(probe, "listening");
   const port = probe.address().port;
   await new Promise(resolve => probe.close(resolve));
-  const env = { ...process.env, HOME: root, ATLAS_HOME: atlas, ATLAS_OPENCODE_HOME: source,
+  // The server reads the Mac's real processes: a Codex the developer has open must not become a card here.
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "ps"),
+    `#!/bin/sh\n/bin/ps "$@" | /usr/bin/awk '$9 !~ /(^|\\/)codex$/ && $10 !~ /(^|\\/)codex$/'\n`, { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: root, ATLAS_HOME: atlas, ATLAS_OPENCODE_HOME: source,
       XDG_STATE_HOME: path.dirname(state), XDG_DATA_HOME: path.dirname(source), XDG_CONFIG_HOME: path.join(root, "config"),
       ATLAS_OPENCODE_BIN: "/usr/bin/false", ATLAS_PROJECTS_ROOT: path.join(root, "claude"),
       ATLAS_CLAUDE_SESSIONS: path.join(root, "claude-live"), ATLAS_CODEX_HOME: path.join(root, "codex"),

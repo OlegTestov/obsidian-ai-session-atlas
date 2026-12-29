@@ -120,6 +120,8 @@ export default {
   "terminal.openPath": "開く",
   "terminal.revealPath": "Finder で表示",
   "terminal.copyPath": "パスをコピー",
+  "terminal.copyName": "セッション名をコピー",
+  "terminal.nameCopied": "名前をコピーしました: {name}",
   "terminal.openFailed": "{path} を開けませんでした",
   "held.notice": "AI Session Atlas: {n} 件のタブを閉じましたが、エージェントはまだ実行中です。ここをクリックするか、カタログの「アクティブ」からタブを復元すると、元のプロセスに再接続できます。",
   "input.badRequest": "無効なリクエスト",

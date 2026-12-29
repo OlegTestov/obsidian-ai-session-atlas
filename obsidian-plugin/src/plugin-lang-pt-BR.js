@@ -120,6 +120,8 @@ export default {
   "terminal.openPath": "Abrir",
   "terminal.revealPath": "Mostrar no Finder",
   "terminal.copyPath": "Copiar caminho",
+  "terminal.copyName": "Copiar nome da sessão",
+  "terminal.nameCopied": "Nome copiado: {name}",
   "terminal.openFailed": "Não foi possível abrir {path}",
   "held.notice": "AI Session Atlas: as abas foram fechadas, mas seus agentes ainda estão rodando (abas: {n}). Clique para trazer as abas de volta para os mesmos processos, ou faça isso na visão Ativas do catálogo.",
   "input.badRequest": "requisição inválida",

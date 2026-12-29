@@ -339,7 +339,7 @@ MESSAGES: dict[str, dict] = {
     "limits.days": {"en": "{n} d", "ru": "{n} дн."},
     # --- feed.py: turn steps ---
     "feed.edited": {"en": ["edited {n} file", "edited {n} files"],
-                    "ru": ["правил {n} файл", "правил {n} файла", "правил {n} файлов"]},
+                    "ru": ["изменён {n} файл", "изменено {n} файла", "изменено {n} файлов"]},
     "feed.commands": {"en": ["{n} command", "{n} commands"],
                       "ru": ["{n} команда", "{n} команды", "{n} команд"]},
     "feed.read": {"en": ["read {n} file", "read {n} files"],

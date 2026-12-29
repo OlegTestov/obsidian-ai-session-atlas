@@ -120,6 +120,8 @@ export default {
   "terminal.openPath": "Abrir",
   "terminal.revealPath": "Mostrar en Finder",
   "terminal.copyPath": "Copiar ruta",
+  "terminal.copyName": "Copiar nombre de la sesión",
+  "terminal.nameCopied": "Nombre copiado: {name}",
   "terminal.openFailed": "No se pudo abrir {path}",
   "held.notice": "AI Session Atlas: las pestañas se cerraron, pero sus agentes siguen activos (pestañas: {n}). Clic para volver a vincular las pestañas a los mismos procesos, o hacerlo desde la vista Activas del catálogo.",
   "input.badRequest": "solicitud inválida",

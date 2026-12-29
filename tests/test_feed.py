@@ -33,7 +33,7 @@ def test_turns_split_on_your_prompts_and_collect_tools_and_reply():
     assert [t["prompt"] for t in turns] == ["почини тесты", "теперь закоммить"]
     steps = {s["kind"]: s for s in turns[0]["steps"]}
     assert steps["read"]["text"] == "прочитал 2 файла"
-    assert steps["edit"]["text"] == "правил 1 файл" and steps["edit"]["detail"] == ["a.py"]
+    assert steps["edit"]["text"] == "изменён 1 файл" and steps["edit"]["detail"] == ["a.py"]
     assert steps["bash"]["text"] == "1 команда" and steps["bash"]["detail"] == ["Run tests"]
     assert [s["kind"] for s in turns[0]["steps"]] == ["read", "edit", "bash"]
     assert turns[0]["reply"] == "готово" and turns[0]["reply_at"] == "2026-09-27T10:05:00.000Z"

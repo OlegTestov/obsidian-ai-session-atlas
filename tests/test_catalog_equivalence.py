@@ -46,9 +46,9 @@ with db.connect() as conn:
     count = index.index_all(conn)
     tables = {}
     for table in db.DERIVED:
-        columns = "rowid, *" if table in {"fts", "fts_paths"} else "*"
-        tables[table] = sorted((list(r) for r in conn.execute(f"SELECT {columns} FROM {table}")),
-                               key=json.dumps)
+        # Without row numbers: a full read keeps the unchanged search rows, 2.23.3 numbered them all anew.
+        columns = "index_name, session_id, turn" if table == "fts_rows" else "*"
+        tables[table] = sorted((list(r) for r in conn.execute(f"SELECT {columns} FROM {table}")), key=json.dumps)
     terms = ["fixture", "claudechild", "codexchild", "childonlymarker", "printf", "excludedoutput"]
     hits = {term: [r["session_id"] for r in search.search(conn, term, scope="all")] for term in terms}
     summary = stats.summary(conn, "all", now=datetime(2026, 12, 1, tzinfo=timezone.utc))

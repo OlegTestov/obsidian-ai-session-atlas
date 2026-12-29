@@ -120,6 +120,8 @@ export default {
   "terminal.openPath": "Ouvrir",
   "terminal.revealPath": "Afficher dans Finder",
   "terminal.copyPath": "Copier le chemin",
+  "terminal.copyName": "Copier le nom de la session",
+  "terminal.nameCopied": "Nom copié : {name}",
   "terminal.openFailed": "Impossible d’ouvrir {path}",
   "held.notice": "AI Session Atlas : les onglets ont été fermés, mais leurs agents sont toujours actifs (onglets : {n}). Cliquer pour ramener les onglets vers les mêmes processus, ou le faire depuis la vue Actives du catalogue.",
   "input.badRequest": "requête invalide",

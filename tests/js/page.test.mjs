@@ -315,7 +315,7 @@ describe("context and limits", () => {
     assert.equal(L.limitsText({ ...lim, live: false, age_seconds: 3 * 3600 + 600 }).age, "3 ч назад");
     assert.equal(L.limitsText({ ...lim, age_seconds: 25 * 60 }).age, "25 мин назад");
     assert.equal(L.limitsText({ ...lim, age_seconds: 20 }).age, "только что");
-    assert.equal(L.limitsText({ ...lim, age_seconds: 50 * 3600 }).age, "2 дн назад");
+    assert.equal(L.limitsText({ ...lim, age_seconds: 50 * 3600 }).age, "2 дн. назад");
     assert.equal(L.limitsText({ ...lim, age_seconds: null }).age, null);
   });
   test("limits: a spent window says so", () => {

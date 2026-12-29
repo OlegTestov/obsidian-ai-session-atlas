@@ -120,6 +120,8 @@ export default {
   "terminal.openPath": "Öffnen",
   "terminal.revealPath": "Im Finder anzeigen",
   "terminal.copyPath": "Pfad kopieren",
+  "terminal.copyName": "Sitzungsnamen kopieren",
+  "terminal.nameCopied": "Name kopiert: {name}",
   "terminal.openFailed": "Konnte {path} nicht öffnen",
   "held.notice": "AI Session Atlas: {n} Tabs wurden geschlossen, aber ihre Agenten laufen noch. Klicke hier oder öffne „Aktiv“ im Katalog, um die Tabs wieder mit denselben Prozessen zu verbinden.",
   "input.badRequest": "Ungültige Anfrage",

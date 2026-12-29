@@ -120,6 +120,8 @@ export default {
   "terminal.openPath": "打开",
   "terminal.revealPath": "在 Finder 中显示",
   "terminal.copyPath": "复制路径",
+  "terminal.copyName": "复制会话名称",
+  "terminal.nameCopied": "已复制名称：{name}",
   "terminal.openFailed": "无法打开 {path}",
   "held.notice": "AI Session Atlas: 标签页已关闭（共 {n} 个），但对应的智能体仍在运行。点击此处即可恢复标签页并重新连接到原来的进程，也可以在目录的“活跃会话”视图中恢复。",
   "input.badRequest": "无效请求",

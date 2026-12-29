@@ -143,6 +143,8 @@ const STRINGS = {
     "terminal.openPath": "Открыть",
     "terminal.revealPath": "Показать в Finder",
     "terminal.copyPath": "Копировать путь",
+    "terminal.copyName": "Копировать имя сессии",
+    "terminal.nameCopied": "Имя скопировано: {name}",
     "terminal.openFailed": "Не удалось открыть {path}",
     "held.notice": "AI Session Atlas: вкладки закрылись, а агенты в них работают (вкладок: {n}). Нажми, чтобы вернуть вкладки. Это можно сделать и в «Активных».",
     // Refusal reasons for the page, which shows them as is.
@@ -347,6 +349,8 @@ const STRINGS = {
     "terminal.openPath": "Open",
     "terminal.revealPath": "Show in Finder",
     "terminal.copyPath": "Copy path",
+    "terminal.copyName": "Copy session name",
+    "terminal.nameCopied": "Name copied: {name}",
     "terminal.openFailed": "Could not open {path}",
     "held.notice": "AI Session Atlas: tabs were closed, but their agents are still running (tabs: {n}). Click to bring the tabs back to the same processes, or do it from the catalog's Active view.",
     "input.badRequest": "invalid request",

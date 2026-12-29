@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.7] - 2026-12-29
+
+### Added
+
+- Copy a session's name from its tab: the icon beside the title, or **Copy session name** in the tab's menu. Another agent can write to the session by this name.
+
+### Fixed
+
+- The search index broke and was repaired by itself every day or two. The cause is a bug in macOS's own SQLite that shows when a long session is rewritten again and again. While a session's subagents work, the plugin now writes only the changed parts of the session: about 20 rows instead of 2,000 in a long one, so indexing is lighter too.
+- Russian interface: two card labels read naturally («изменён 1 файл», «2 дн. назад»).
+
 ## [2.28.6] - 2026-12-28
 
 ### Changed

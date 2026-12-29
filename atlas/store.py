@@ -2,7 +2,8 @@
 
 A full-text index row is a turn (your prompt with its replies), not the whole session.
 A live session grows constantly, and rewriting megabytes of its text on every pass costs
-2–5 s, so only the last turn and the new ones are rewritten.
+2–5 s, so only the last turn and the new ones are rewritten. A full read (a subagent wrote,
+the file was replaced) also touches only the rows that differ.
 """
 from __future__ import annotations
 
@@ -47,8 +48,12 @@ def purge(conn: sqlite3.Connection, session_id: str, keep_text: bool = False, go
             conn.execute("DELETE FROM opencode_answer_times WHERE session_id=?", (session_id,))
         if not keep_text:
             search_rows.delete(conn, session_id)
-            conn.execute("DELETE FROM parse_state WHERE session_id=?", (session_id,))
-            conn.execute("DELETE FROM activity WHERE session_id=?", (session_id,))
+            _purge_state(conn, session_id)
+
+
+def _purge_state(conn: sqlite3.Connection, session_id: str) -> None:
+    conn.execute("DELETE FROM parse_state WHERE session_id=?", (session_id,))
+    conn.execute("DELETE FROM activity WHERE session_id=?", (session_id,))
 
 
 def _created(st) -> str | None:
@@ -128,41 +133,53 @@ def _write_meta(conn, session_id: str, path: str, st, sig: str, facts: SessionFa
     return title
 
 
-def _insert_row(conn, session_id: str, turn: int, **cols) -> None:
-    cursor = conn.execute(
-        "INSERT INTO fts (session_id, title, user_text, assistant_text, commands, paths, "
-        "tickets, summaries, subagent_text, turn) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (session_id, cols.get("title", ""), cols.get("user_text", ""),
-         cols.get("assistant_text", ""), cols.get("commands", ""), cols.get("paths", ""),
-         cols.get("tickets", ""), cols.get("summaries", ""), cols.get("subagent_text", ""), turn))
+FTS_COLUMNS = ("session_id, title, user_text, assistant_text, commands, paths, "
+               "tickets, summaries, subagent_text, turn")
+PATHS_COLUMNS = "session_id, blob, turn"
+
+
+def _insert_row(conn, session_id: str, turn: int, stored: search_rows.Stored | None = None, **cols) -> None:
+    values = (session_id, cols.get("title", ""), cols.get("user_text", ""),
+              cols.get("assistant_text", ""), cols.get("commands", ""), cols.get("paths", ""),
+              cols.get("tickets", ""), cols.get("summaries", ""), cols.get("subagent_text", ""), turn)
+    if stored and stored.keep("fts", turn, FTS_COLUMNS, values):
+        return
+    cursor = conn.execute(f"INSERT INTO fts ({FTS_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?)", values)
     search_rows.track(conn, "fts", cursor.lastrowid, session_id, turn)
 
 
-def _insert_paths(conn, session_id: str, turn: int, blob: str) -> None:
-    cursor = conn.execute("INSERT INTO fts_paths (session_id, blob, turn) VALUES (?,?,?)",
-                          (session_id, blob, turn))
+def _insert_paths(conn, session_id: str, turn: int, blob: str,
+                  stored: search_rows.Stored | None = None) -> None:
+    values = (session_id, blob, turn)
+    if stored and stored.keep("fts_paths", turn, PATHS_COLUMNS, values):
+        return
+    cursor = conn.execute(f"INSERT INTO fts_paths ({PATHS_COLUMNS}) VALUES (?,?,?)", values)
     search_rows.track(conn, "fts_paths", cursor.lastrowid, session_id, turn)
 
 
 def _write_meta_row(conn, session_id: str, title: str, facts: SessionFacts,
-                    resolved_files) -> None:
-    search_rows.delete(conn, session_id, turn=META_TURN)
+                    resolved_files, stored: search_rows.Stored | None = None) -> None:
+    if not stored:
+        search_rows.delete(conn, session_id, turn=META_TURN)
     paths = "\n".join(dict.fromkeys(r for _, r in resolved_files))
-    _insert_row(conn, session_id, META_TURN, title=title or "",
+    _insert_row(conn, session_id, META_TURN, stored, title=title or "",
                 tickets=" ".join(sorted(facts.tickets)), paths=paths)
-    _insert_paths(conn, session_id, META_TURN, paths)
+    _insert_paths(conn, session_id, META_TURN, paths, stored)
 
 
-def _write_turns(conn, session_id: str, facts: SessionFacts) -> None:
+def _write_turns(conn, session_id: str, facts: SessionFacts,
+                 stored: search_rows.Stored | None = None) -> None:
     """Turns from the first one in facts.turns: the previous last turn is rewritten, new ones are added."""
     first = facts.turn_base + 1
-    search_rows.delete(conn, session_id, first=first)
+    if not stored:
+        search_rows.delete(conn, session_id, first=first)
     for k, turn in enumerate(facts.turns):
         number = first + k
-        _insert_row(conn, session_id, number, **{name: "\n".join(turn[name]) for name in TURN_FIELDS if name in turn})
+        fields = {name: "\n".join(turn[name]) for name in TURN_FIELDS if name in turn}
+        _insert_row(conn, session_id, number, stored, **fields)
         blob = "\n".join(turn["paths"] + turn["commands"])
         if blob:
-            _insert_paths(conn, session_id, number, blob)
+            _insert_paths(conn, session_id, number, blob, stored)
 
 
 def _save_state(conn, session_id: str, path: str, st, sub_sig: str, facts: SessionFacts) -> None:
@@ -233,12 +250,12 @@ def _merge_subagents(facts: SessionFacts, subs) -> tuple[list[str], list[str], d
 
 
 def _write_subagent_row(conn, session_id: str, facts: SessionFacts, sub_commands: list[str],
-                        sub_paths: list[str]) -> None:
+                        sub_paths: list[str], stored: search_rows.Stored) -> None:
     if facts.subagent_text or sub_commands or sub_paths:
-        _insert_row(conn, session_id, SUBAGENT_TURN, subagent_text="\n".join(facts.subagent_text),
+        _insert_row(conn, session_id, SUBAGENT_TURN, stored, subagent_text="\n".join(facts.subagent_text),
                     commands="\n".join(sub_commands), paths="\n".join(sub_paths))
         if sub_commands or sub_paths:
-            _insert_paths(conn, session_id, SUBAGENT_TURN, "\n".join(sub_paths + sub_commands))
+            _insert_paths(conn, session_id, SUBAGENT_TURN, "\n".join(sub_paths + sub_commands), stored)
 
 
 def store_full(conn, path: str, st, sig: str, subagents: list[str], sub_sig: str | None, *,
@@ -274,13 +291,16 @@ def store_snapshot(conn, path, st, sig, facts, subs, *, sub_sig=None) -> str | N
     else:
         resolved = _resolved(facts)
     with search_rows.writing(conn, op=facts.agent if reported else "snapshot", session_id=session_id):
-        purge(conn, session_id)
+        purge(conn, session_id, keep_text=True)
+        _purge_state(conn, session_id)
+        stored = search_rows.Stored(conn, session_id)
         activity.store(conn, session_id, facts.activity)
         activity.store(conn, session_id, sub_rows, sub=True)
         title = _write_meta(conn, session_id, path, st, sig, facts, resolved)
-        _write_meta_row(conn, session_id, title, facts, resolved)
-        _write_subagent_row(conn, session_id, facts, sub_commands, sub_paths)
-        _write_turns(conn, session_id, facts)
+        _write_meta_row(conn, session_id, title, facts, resolved, stored)
+        _write_subagent_row(conn, session_id, facts, sub_commands, sub_paths, stored)
+        _write_turns(conn, session_id, facts, stored)
+        stored.drop_rest()
         if sub_sig is not None:
             _save_state(conn, session_id, path, st, sub_sig, facts)
         _record_source(conn, path, session_id, st, sig, facts)

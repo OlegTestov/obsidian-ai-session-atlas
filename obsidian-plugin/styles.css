@@ -350,3 +350,8 @@ body.theme-dark {
   margin-inline-end: 0.35em;
   vertical-align: middle;
 }
+
+/* Copies the session's name (copy-name.js), beside the title above the terminal. */
+.sa-copy-name { flex: none; padding: 2px 4px; margin-inline-start: 4px; color: var(--text-faint); }
+.sa-copy-name:hover, .sa-copy-name:focus-visible { color: var(--text-normal); }
+.sa-copy-name svg { width: 14px; height: 14px; }

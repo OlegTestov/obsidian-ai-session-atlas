@@ -10,6 +10,7 @@ import { registry, keepHeldTabs, holdForReclaim } from "./held";
 import { selectWithModifier, isCopyKey, copySelection, pasteClipboard, menuItems, copyTarget, writeClipboard } from "./term-copy";
 import { pathLinkProvider, pathClicks, localTarget, replyLinks, externalTarget } from "./term-links";
 import { resolvePath } from "./open-path";
+import { isSession, addCopyNameButton, addCopyNameItem } from "./copy-name";
 import { terminalAgent, supportsTerminal } from "./agents";
 import { canRestoreTerminal, getAgent, getAgentAdapter } from "./agent-registry";
 import { launchBinding, launchPlan, layoutState, preparePty, startPty, warnHeldPrompt } from "./term-launch";
@@ -58,6 +59,7 @@ class AgentTerminalView extends ItemView {
   refreshTitle() {
     if (this.leaf.updateHeader) this.leaf.updateHeader();
     if (this.titleEl && this.titleEl.setText) this.titleEl.setText(this.getDisplayText());
+    if (!this.copyName && isSession(this)) this.copyName = addCopyNameButton(this);
   }
 
   /** A title from the program (Claude Code sends the session name) becomes the tab name. */
@@ -94,8 +96,14 @@ class AgentTerminalView extends ItemView {
   /** Obsidian builds this menu for background tabs too. */
   onTabMenu(menu) {
     if (super.onTabMenu) super.onTabMenu(menu);
+    addCopyNameItem(menu, this);
     this.plugin.addGroupItems(menu, this.leaf);
     this.plugin.addBackgroundItems(menu, this.leaf);
+  }
+  /** The "…" menu above the content. */
+  onPaneMenu(menu, source) {
+    if (super.onPaneMenu) super.onPaneMenu(menu, source);
+    addCopyNameItem(menu, this);
   }
   getState() { return layoutState(this.state, this.promptTitle); }
 

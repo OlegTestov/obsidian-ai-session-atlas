@@ -79,7 +79,9 @@ Optional AI features send data only when enabled.
   keeps its history. While such a tab is open, its Active card shows the same server icon before the title,
   "· background" by the status, and **Bring back** too. A session that is replying asks first. Paths the agents print (`~/…`, `/…`, `src/main.rs:12`) are links: a click opens
   the file in its default app (a note of this vault in Obsidian, a folder in Finder), ⌘-click shows it
-  in Finder, and the right-click menu can copy the path.
+  in Finder, and the right-click menu can copy the path. The icon beside the title above the terminal copies
+  the session's name, and so does **Copy session name** in the tab's menu: give it to another agent, and it can
+  write to this session.
 - **Session groups.** Agent tabs (and notes, including background tabs) go into named, coloured groups, as Chrome's tab
   groups: a chip before the group's tabs, a line of its colour under them, one click folds the group
   to its chip. Active shows each card's group and filters by it. See below.

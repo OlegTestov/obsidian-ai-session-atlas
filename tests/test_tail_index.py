@@ -86,6 +86,55 @@ def test_subagent_change_goes_through_a_full_pass(atlas_env, write_session):
     assert search.search(conn, "деплой", scope="all")
 
 
+def _row_ids(conn):
+    return {(table, turn): row_id for table, turn, row_id in conn.execute(
+        "SELECT index_name, turn, row_id FROM fts_rows")}
+
+
+def test_full_pass_rewrites_only_the_rows_that_changed(atlas_env, write_session, tmp_path):
+    """A subagent at work causes a full read every couple of minutes. Rewriting all the rows each
+    time is what makes FTS5 of SQLite 3.43.2 (macOS) leave deleted rows in the index."""
+    lines = [rec_ for n in range(4) for rec_ in (
+        user_text(f"запрос {n}", ts=f"2026-09-27T09:0{n}:00.000Z"),
+        assistant_tool("Bash", {"command": f"make step{n}"}, ts=f"2026-09-27T09:0{n}:30.000Z"))]
+    path = write_session("p", lines, session_id="parent")
+    sub = os.path.join(os.path.dirname(path), "parent", "subagents")
+    os.makedirs(sub)
+    agent = os.path.join(sub, "agent-a.jsonl")
+    with open(agent, "w") as fh:
+        fh.write(assistant_tool("Bash", {"command": "ls first"}))
+    roots = {"claude": str(atlas_env["projects"])}
+    conn = _conn(atlas_env["home"])
+    index.index_all(conn, roots=roots)
+    before = _row_ids(conn)
+    with open(agent, "a") as fh:
+        fh.write(assistant_tool("Bash", {"command": "ls second"}))
+    assert index.index_all(conn, roots=roots)["full"] == 1
+    after = _row_ids(conn)
+    assert before.keys() == after.keys() and len(before) == 12
+    assert {key for key in before if before[key] != after[key]} == {("fts", -1), ("fts_paths", -1)}
+    assert search.search(conn, "second", scope="all")
+
+    # Turns that are gone leave the index, a changed one is replaced: the same as a fresh catalog.
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("".join(lines[:4]) + user_text("другой третий", ts="2026-09-27T09:02:00.000Z"))
+    os.remove(agent)
+    assert index.index_all(conn, roots=roots)["full"] == 1
+    fresh = _conn(tmp_path, "fresh.sqlite3")
+    index.index_all(fresh, roots=roots, full=True)
+    assert _dump(conn) == _dump(fresh)
+    paths = "SELECT session_id, blob, turn FROM fts_paths ORDER BY turn"
+    assert [tuple(r) for r in conn.execute(paths)] == [tuple(r) for r in fresh.execute(paths)]
+    assert _row_ids(conn).keys() == _row_ids(fresh).keys()
+    for table in ("fts", "fts_paths"):
+        conn.execute(f"INSERT INTO {table}({table}, rank) VALUES('integrity-check', 1)")
+        assert sorted(tuple(r) for r in conn.execute(f"SELECT rowid, session_id, turn FROM {table}")) == sorted(
+            tuple(r) for r in conn.execute(
+                "SELECT row_id, session_id, turn FROM fts_rows WHERE index_name=?", (table,)))
+    kept = _row_ids(conn)
+    assert all(kept[key] == before[key] for key in (("fts", 1), ("fts_paths", 1), ("fts", 2), ("fts_paths", 2)))
+
+
 def test_words_in_two_neighbouring_prompts_are_not_near(atlas_env, write_session):
     """Prompts in the index are not joined: proximity across a message boundary does not count."""
     write_session("p", [user_text("про другое"), user_text("открыли окно"),

@@ -328,7 +328,7 @@
       "common.justNow": "только что",
       "common.minAgo": "{n} мин назад",
       "common.hoursAgo": "{n} ч назад",
-      "common.daysAgo": "{n} дн назад",
+      "common.daysAgo": "{n} дн. назад",
       "common.serverDown": "Сервер AI Session Atlas не отвечает — показаны последние загруженные данные.",
       "common.raise": "Запустить",
       "common.raising": "запускаю…",

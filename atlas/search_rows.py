@@ -178,6 +178,44 @@ def track(conn: sqlite3.Connection, table: str, row_id: int, session_id: str, tu
         change.rows_inserted += 1
 
 
+class Stored:
+    """The rows a session already has. A full read keeps the unchanged ones and replaces the rest.
+
+    Besides the wasted work, rewriting thousands of rows again and again triggers a bug of FTS5 in
+    macOS's SQLite 3.43.2: a deleted row stays in the index for a few terms ("malformed").
+    """
+
+    def __init__(self, conn: sqlite3.Connection, session_id: str):
+        self.conn = conn
+        self.rows: dict[tuple[str, int], list[int]] = {}
+        for table, turn, row_id in conn.execute(
+                "SELECT index_name, turn, row_id FROM fts_rows WHERE session_id=?", (session_id,)):
+            self.rows.setdefault((table, turn), []).append(row_id)
+
+    def keep(self, table: str, turn: int, columns: str, values: tuple) -> bool:
+        """True when this very row is there already; otherwise what the turn had is deleted."""
+        ids = self.rows.pop((table, turn), [])
+        if len(ids) == 1:
+            row = self.conn.execute(f"SELECT {columns} FROM {table} WHERE rowid=?", ids).fetchone()
+            if row is not None and tuple(row) == values:
+                return True
+        self._drop(table, ids)
+        return False
+
+    def drop_rest(self) -> None:
+        for (table, _), ids in self.rows.items():
+            self._drop(table, ids)
+        self.rows = {}
+
+    def _drop(self, table: str, ids: list[int]) -> None:
+        change = getattr(self.conn, "fts_write", None)
+        for row_id in ids:
+            cursor = self.conn.execute(f"DELETE FROM {table} WHERE rowid=?", (row_id,))
+            self.conn.execute("DELETE FROM fts_rows WHERE index_name=? AND row_id=?", (table, row_id))
+            if change is not None:
+                change.rows_deleted += cursor.rowcount
+
+
 def delete(conn: sqlite3.Connection, session_id: str, *, turn: int | None = None,
            first: int | None = None) -> None:
     with writing(conn):

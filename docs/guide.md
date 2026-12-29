@@ -9,7 +9,7 @@ sessions into one searchable catalog. Obsidian tabs remember their sessions acro
 Card controls vary by agent. The plugin runs a local Python server on `127.0.0.1`.
 Optional AI features send data only when enabled.
 
-**[Watch the film, 90 seconds with sound](https://github.com/OlegTestov/obsidian-ai-session-atlas#readme)**
+**[Watch the film, 2 minutes with sound](https://github.com/OlegTestov/obsidian-ai-session-atlas#readme)**
 
 ## Features
 

@@ -17,11 +17,11 @@ macOS 12+ · Obsidian 1.14.0+ · local index · no Atlas account, no telemetry �
 
 </div>
 
-**[The film, 90 seconds with sound](https://github.com/OlegTestov/obsidian-ai-session-atlas#readme):** Ben finds a lost chat, continues it in another agent, lets his agents ask each other, and talks to them right in their cards. Demo project, waits cut.
+**[The film, 2 minutes with sound](https://github.com/OlegTestov/obsidian-ai-session-atlas#readme):** Ben finds a lost chat, continues it in another agent, lets his agents ask each other, and talks to them right in their cards. Demo project, waits cut.
 
-[](https://github.com/user-attachments/assets/50dcc5c3-6acf-45b4-a6e8-333b42e472ae)
+[](https://github.com/user-attachments/assets/2866ad0b-143e-4b18-b13b-ef8adef6e982)
 
-<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@d36ed6e1be84b28e0fb3051b1c9dd93214a85251/ai-session-atlas-film.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover.webp" controls preload="metadata"></video>
+<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@da11987ac5b1e8786ae4cfcafc0db5e6670198ab/ai-session-atlas-film.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover.webp" controls preload="metadata"></video>
 
 ## A quick tour
 

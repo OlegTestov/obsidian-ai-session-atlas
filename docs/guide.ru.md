@@ -9,7 +9,7 @@ Antigravity в одном каталоге с поиском. Вкладки Obs
 после перезапуска. Возможности карточек зависят от агента. Atlas запускает локальный сервер
 Python на `127.0.0.1`. ИИ-функции отправляют данные только после включения.
 
-**[Посмотреть фильм, 90 секунд, со звуком](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/README.ru.md)**
+**[Посмотреть фильм, 2 минуты, со звуком](https://github.com/OlegTestov/obsidian-ai-session-atlas/blob/main/README.ru.md)**
 
 ## Возможности
 

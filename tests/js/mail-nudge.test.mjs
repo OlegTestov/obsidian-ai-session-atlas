@@ -365,6 +365,7 @@ for (const [name, records] of Object.entries({
   "your message started a turn": [REPLY, TURN_OVER, { type: "user", message: { role: "user", content: "go" } }],
   "Claude is writing": [REPLY, TURN_OVER, REPLY],
   "a message is queued": [REPLY, TURN_OVER, { type: "queue-operation", operation: "enqueue" }],
+  "a finished background task starts a turn": [REPLY, TURN_OVER, { type: "queue-operation", operation: "enqueue", content: "<task-notification>" }],
   "the last turn left no agent running": [REPLY, { ...TURN_OVER, pendingBackgroundAgentCount: undefined }],
   "the end of a turn is still being written": [REPLY, JSON.stringify(TURN_OVER).slice(0, 40)],
   "an empty transcript": [],
@@ -391,6 +392,8 @@ test("waiting for a background agent: typed text and an open dialog still block 
 // With teammates at work Claude Code 2.1.358 writes no turn_duration at all: the last record is the reply itself.
 // It is also the last record while a Stop hook or /compact runs, so the screen has to agree. Screens from the real CLI.
 const DONE = { ...REPLY, message: { ...REPLY.message, stop_reason: "end_turn" } };
+// Reports of finished background tasks stay queued while teammates work: they start no turn (seen for 14 minutes).
+const queued = (operation, content = "<task-notification>\n<task-id>b1</task-id>") => ({ type: "queue-operation", operation, content });
 const TEAM = ["  ⏺ main", "  ◯ counter  Count files      9s"];
 const teamScreen = (above, footer, roster = TEAM) => ["⏺ PROBE-OK", "", above, "", "──────", "❯ ", "──────", footer, "", ...roster];
 const FREE = "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage";
@@ -404,6 +407,7 @@ function teamRig(t, { records = [DONE], above = "", footer = FREE, roster } = {}
 for (const [name, records] of Object.entries({
   "the reply is the last record": [DONE],
   "a Stop hook has finished": [DONE, { type: "system", subtype: "stop_hook_summary" }, { type: "last-prompt" }],
+  "background tasks report and wait in the queue": [DONE, queued("enqueue"), queued("enqueue"), { type: "system", subtype: "away_summary" }, queued("remove")],
 })) {
   test(`busy only because teammates work: one nudge, ${name}`, async t => {
     const r = teamRig(t, { records });
@@ -416,6 +420,8 @@ for (const [name, records] of Object.entries({
 for (const [name, state] of Object.entries({
   "Claude is about to use a tool": { records: [{ ...REPLY, message: { ...REPLY.message, stop_reason: "tool_use" } }] },
   "a teammate's message started a turn": { records: [DONE, { type: "user", message: { role: "user", content: "done" } }] },
+  "a message is queued": { records: [DONE, queued("enqueue", "go on")] },
+  "a queued report starts a turn": { records: [DONE, queued("enqueue"), { type: "queue-operation", operation: "dequeue" }] },
   "a Stop hook is running": { above: "✢ Perusing… (running Stop hook · 0s · ↓ 2 tokens)" },
   "the conversation is being compacted": { above: "✻ Compacting conversation… (0s)" },
   "a turn has just begun": { above: "· Working…" },

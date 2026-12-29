@@ -200,17 +200,20 @@ function readPending(sessionId, root) {
  * How the last turn ended, for a session whose status stays "busy" (measured on Claude Code 2.1.355-2.1.358):
  * "agents": its end is recorded, with background agents still at work. "reply": the final reply is the last record.
  * With teammates at work no end is recorded, but a Stop hook or /compact looks the same here: check the screen too.
+ * Reports of finished background tasks then wait in the queue; without teammates such a report starts a turn.
  */
 function turnEnd(sessionId, root) {
   const lines = (transcriptTail(sessionId, root) || "").split("\n");
+  let reports = false;
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i]) continue;
     let row;
     try { row = JSON.parse(lines[i]); } catch { return null; }      // being written: decide on the next check
     if (!row || row.isSidechain) continue;
-    if (row.type === "system" && row.subtype === "turn_duration") return row.pendingBackgroundAgentCount > 0 ? "agents" : null;
+    if (row.type === "system" && row.subtype === "turn_duration") return row.pendingBackgroundAgentCount > 0 && !reports ? "agents" : null;
     if (row.type === "assistant" && row.message?.stop_reason === "end_turn") return "reply";
-    if (["user", "assistant", "queue-operation"].includes(row.type)) return null;
+    if (row.type === "queue-operation" && row.operation !== "dequeue" && /^<task-notification>/.test(row.content)) reports = true;
+    else if (["user", "assistant", "queue-operation"].includes(row.type)) return null;
   }
   return null;
 }

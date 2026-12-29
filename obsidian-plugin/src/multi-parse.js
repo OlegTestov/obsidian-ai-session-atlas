@@ -197,20 +197,31 @@ function readPending(sessionId, root) {
 }
 
 /**
- * The turn is over and only background agents still work: the last thing written about a turn is its end
- * with agents pending. Claude Code (measured on 2.1.355 and 2.1.358) keeps status "busy" then.
+ * How the last turn ended, for a session whose status stays "busy" (measured on Claude Code 2.1.355-2.1.358):
+ * "agents": its end is recorded, with background agents still at work. "reply": the final reply is the last record.
+ * With teammates at work no end is recorded, but a Stop hook or /compact looks the same here: check the screen too.
  */
-function waitsForAgents(sessionId, root) {
+function turnEnd(sessionId, root) {
   const lines = (transcriptTail(sessionId, root) || "").split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i]) continue;
     let row;
-    try { row = JSON.parse(lines[i]); } catch { return false; }      // being written: decide on the next check
+    try { row = JSON.parse(lines[i]); } catch { return null; }      // being written: decide on the next check
     if (!row || row.isSidechain) continue;
-    if (row.type === "system" && row.subtype === "turn_duration") return row.pendingBackgroundAgentCount > 0;
-    if (["user", "assistant", "queue-operation"].includes(row.type)) return false;
+    if (row.type === "system" && row.subtype === "turn_duration") return row.pendingBackgroundAgentCount > 0 ? "agents" : null;
+    if (row.type === "assistant" && row.message?.stop_reason === "end_turn") return "reply";
+    if (["user", "assistant", "queue-operation"].includes(row.type)) return null;
   }
-  return false;
+  return null;
+}
+
+const RUNNING = /esc to interrupt|^[·✢✳✶✻✽●*] \S.*…(?: \(|$)/;      // the footer, or "✻ Working… (5s"
+
+/** Claude Code's screen with teammates listed, the main agent open, no key focus in that list ("❯ ◯ name") and no turn running. */
+function onlyTeammatesWork(lines) {
+  const main = lines.findIndex((line) => /^\s*⏺ main\b/.test(line));
+  return main >= 0 && lines.slice(main + 1).some((line) => /^\s*◯ \S/.test(line))
+    && !lines.some((line) => RUNNING.test(line) || /^❯ [⏺◯] /.test(line));
 }
 
 /**
@@ -250,5 +261,5 @@ function expectedAnswer(question, answer) {
   return labels.join(", ");
 }
 
-export { parseMultiScreen, parseTabs, pendingQuestions, readPending, transcriptPath, waitsForAgents, multiDialog, expectedAnswer,
+export { parseMultiScreen, parseTabs, pendingQuestions, readPending, transcriptPath, turnEnd, onlyTeammatesWork, multiDialog, expectedAnswer,
          TYPE_LABEL, CHAT };

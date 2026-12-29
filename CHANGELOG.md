@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.8] - 2026-12-29
+
+### Fixed
+
+- Agent Mail wakes a Claude Code session that has finished its turn while its teammates (named agents) are still working. Until now the letter waited until they were all done.
+
 ## [2.28.7] - 2026-12-29
 
 ### Added

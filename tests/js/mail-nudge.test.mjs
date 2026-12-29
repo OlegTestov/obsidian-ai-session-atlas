@@ -32,7 +32,7 @@ function fakeTab(agent, pid) {
   };
   const buffer = {
     baseY: 0, get viewportY() { return tab.scrolled ? -3 : 0; }, get cursorX() { return tab.cursorX ?? 2; },
-    get cursorY() { return visible().findLastIndex(row => row.startsWith(agent === "codex" ? "›" : "❯")); },
+    get cursorY() { return tab.cursorY ?? visible().findLastIndex(row => row.startsWith(agent === "codex" ? "›" : "❯")); },
     getLine(y) {
       const row = visible()[y] || "";
       return {
@@ -384,6 +384,59 @@ test("waiting for a background agent: typed text and an open dialog still block 
   r.claude.draft = false;
   r.claude.rows[5] = "❯ ";
   r.claude.dialog = true;
+  await r.poll();
+  assert.deepEqual(r.claude.writes, []);
+});
+
+// With teammates at work Claude Code 2.1.358 writes no turn_duration at all: the last record is the reply itself.
+// It is also the last record while a Stop hook or /compact runs, so the screen has to agree. Screens from the real CLI.
+const DONE = { ...REPLY, message: { ...REPLY.message, stop_reason: "end_turn" } };
+const TEAM = ["  ⏺ main", "  ◯ counter  Count files      9s"];
+const teamScreen = (above, footer, roster = TEAM) => ["⏺ PROBE-OK", "", above, "", "──────", "❯ ", "──────", footer, "", ...roster];
+const FREE = "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage";
+function teamRig(t, { records = [DONE], above = "", footer = FREE, roster } = {}) {
+  const r = waitingRig(t, records);
+  r.claude.rows = teamScreen(above, footer, roster);
+  r.claude.cursorY = 5;
+  return r;
+}
+
+for (const [name, records] of Object.entries({
+  "the reply is the last record": [DONE],
+  "a Stop hook has finished": [DONE, { type: "system", subtype: "stop_hook_summary" }, { type: "last-prompt" }],
+})) {
+  test(`busy only because teammates work: one nudge, ${name}`, async t => {
+    const r = teamRig(t, { records });
+    await r.poll();
+    await r.poll();
+    assert.deepEqual(r.claude.writes, [LINE(1, "codex", "claude")]);
+  });
+}
+
+for (const [name, state] of Object.entries({
+  "Claude is about to use a tool": { records: [{ ...REPLY, message: { ...REPLY.message, stop_reason: "tool_use" } }] },
+  "a teammate's message started a turn": { records: [DONE, { type: "user", message: { role: "user", content: "done" } }] },
+  "a Stop hook is running": { above: "✢ Perusing… (running Stop hook · 0s · ↓ 2 tokens)" },
+  "the conversation is being compacted": { above: "✻ Compacting conversation… (0s)" },
+  "a turn has just begun": { above: "· Working…" },
+  "only the spinner says it runs (a narrow tab cuts the footer)": { above: "✶ Puttering… (3s · ↓ 2 tokens)", footer: "  ⏵⏵ accept edits on · ↓…" },
+  "only the footer says it runs": { footer: "  ⏸ manual mode on · esc to interrupt · ↓ to manage" },
+  "a teammate is open instead of the main agent": { roster: ["  ◯ main", "  ⏺ counter  Count files      9s", "  ◯ reader  Read notes      9s"] },
+  "the keys go to the list of teammates": { roster: ["  ⏺ main", "❯ ◯ counter  Count files      9s", "  ◯ reader  Read notes      9s"] },
+  "no teammates are listed": { roster: [] },
+  "the list holds only the main agent": { roster: TEAM.slice(0, 1) },
+})) {
+  test(`teammates: a busy session gets nothing while ${name}`, async t => {
+    const r = teamRig(t, state);
+    await r.poll();
+    assert.deepEqual(r.claude.writes, []);
+  });
+}
+
+test("teammates: typed text still blocks the nudge", async t => {
+  const r = teamRig(t);
+  r.claude.draft = true;
+  r.claude.rows[5] = "❯ my text";
   await r.poll();
   assert.deepEqual(r.claude.writes, []);
 });

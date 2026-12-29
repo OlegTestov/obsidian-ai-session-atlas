@@ -19,9 +19,9 @@ macOS 12+ · Obsidian 1.14.0+ · local index · no Atlas account, no telemetry �
 
 **[The film, 2 minutes with sound](https://github.com/OlegTestov/obsidian-ai-session-atlas#readme):** Ben finds a lost chat, continues it in another agent, lets his agents ask each other, and talks to them right in their cards. Demo project, waits cut.
 
-[](https://github.com/user-attachments/assets/df8a2938-c3bf-4223-8d47-7a27e29b0f5b)
+[](https://github.com/user-attachments/assets/90deb614-b4ce-4abb-85c9-36a5227f1b66)
 
-<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@a05bb24d0a810662f58d9b6a65c6e4d3f762f748/ai-session-atlas-film.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover.webp" controls preload="metadata"></video>
+<video src="https://cdn.jsdelivr.net/gh/OlegTestov/obsidian-ai-session-atlas@08ed87cede332cab5fe02da3bce9b88d21590c53/ai-session-atlas-film.mp4" poster="https://github.com/OlegTestov/obsidian-ai-session-atlas/raw/main/docs/images/film-cover.webp" controls preload="metadata"></video>
 
 ## A quick tour
 

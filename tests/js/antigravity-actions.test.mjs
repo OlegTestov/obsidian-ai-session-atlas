@@ -3,10 +3,10 @@ import { test } from "node:test";
 import vm from "node:vm";
 import { loadPage, pageOrder } from "./helpers/page.mjs";
 
-async function render(agent, llm, fork = null, configure) {
+async function render(agent, llm, fork = null, configure, ready = true) {
   const page = loadPage(pageOrder().filter(file => file !== "init.js"));
   configure?.(page.AtlasLogic.findAgent(agent));
-  vm.runInContext(`facets.llm_enabled = ${llm}`, page);
+  vm.runInContext(`facets.llm_enabled = ${llm}; facets.ai_ready = ${JSON.stringify({ classify: ready, artifacts: ready })}`, page);
   const elements = [];
   page.document.createElement = tag => {
     const node = {
@@ -26,18 +26,20 @@ async function render(agent, llm, fork = null, configure) {
   const bar = elements.find(node => node.id === "bar");
   const title = elements.find(node => node.tag === "h3");
   const labels = tag => elements.filter(node => node.tag === tag).map(node => node.textContent);
-  return { page, bar, title, labels };
+  return { page, bar, title, labels, elements };
 }
 
 const agent = "antigravity";
 for (const llm of [true, false]) {
-  test(`${agent} keeps resume, conversion and feed without an overflow menu (LLM ${llm})`, async () => {
+  test(`${agent} keeps resume, conversion and feed; the menu holds only AI actions (LLM ${llm})`, async () => {
     // A stale command cannot grant a capability the registry does not advertise.
     const { page, bar, labels } = await render(agent, llm, llm ? "stale fork" : null);
     assert.deepEqual(bar.children.map(node => node.id || node.textContent),
-      [page.i18n("card.resume"), "rw-button", "rw-menu"]);
+      [page.i18n("card.resume"), "rw-button", "rw-menu", ...(llm ? ["…", "menu"] : [])]);
+    assert.ok(!labels("button").includes(page.i18n("card.newFromThis")));
+    assert.equal(labels("button").includes(page.i18n("card.detailedSummary")), llm);
     assert.ok(labels("summary").includes(page.i18n("feed.button.label")));
-    assert.ok(!labels("h4").includes(page.i18n("card.done")));
+    assert.ok(labels("h4").includes(page.i18n("card.done")));
     const choices = page.ResumeWith.choices(agent, null, false);
     assert.ok(choices.some(item => item.own && item.agent === agent));
     assert.ok(choices.every(item => item.own || page.AtlasLogic.findAgent(item.agent).capabilities.convertTo));
@@ -77,3 +79,14 @@ for (const agent of ["claude", "codex"]) {
     assert.ok(labels("h4").includes(page.i18n("card.done")));
   });
 }
+
+test("without an agent for AI the menu offers one way out: the setup", async () => {
+  const { page, elements, labels } = await render("claude", true, null, undefined, false);
+  for (const key of ["card.newFromThis", "card.handoffOnly", "card.detailedSummary"]) {
+    assert.ok(!labels("button").includes(page.i18n(key)), key);
+  }
+  const sent = [];
+  page.tellHost = type => { sent.push(type); return true; };
+  elements.find(node => node.textContent === page.i18n("ai.setupMenu")).events.click();
+  assert.deepEqual(sent, ["open-ai-settings"]);
+});

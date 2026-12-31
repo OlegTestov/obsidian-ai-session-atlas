@@ -793,3 +793,5 @@ html:is(:lang(de), :lang(fr), :lang(es), :lang(pt-BR)) :is(#filter-body, dialog,
   overflow-wrap: anywhere;
   hyphens: auto;
 }
+#ai-setup{margin-top:12px}
+#ai-setup .hint{margin:0 0 8px}

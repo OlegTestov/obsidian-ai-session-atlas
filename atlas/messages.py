@@ -410,6 +410,17 @@ MESSAGES: dict[str, dict] = {
     "runner.cli_error": {"en": "claude -p returned an error", "ru": "claude -p вернул ошибку"},
     "runner.no_codex": {"en": "codex not found — install Codex or pick Claude Code for AI features in the settings",
                         "ru": "codex не найден — установи Codex или выбери Claude Code для ИИ-функций в настройках"},
+    "runner.no_agent": {"en": "AI features need an agent on this Mac: install Claude Code, Codex or Antigravity",
+        "ru": "Для ИИ-функций нужен агент на этом Mac: установи Claude Code, Codex или Antigravity"},
+    "runner.no_antigravity": {
+        "en": "Antigravity not found — install it or pick another agent for AI features in the settings",
+        "ru": "Antigravity не найден — установи его или выбери другого агента для ИИ-функций в настройках"},
+    "runner.antigravity_login": {"en": "Antigravity is not signed in: run agy in a terminal, sign in, then try again",
+        "ru": "В Antigravity не выполнен вход: запусти agy в терминале, войди и попробуй снова"},
+    "runner.antigravity_too_long": {"en": "The text is too long for Antigravity",
+        "ru": "Текст слишком длинный для Antigravity"},
+    "runner.antigravity_error": {"en": "Antigravity returned an error",
+        "ru": "Antigravity вернул ошибку"},
     "runner.codex_error": {"en": "codex exec returned an error", "ru": "codex exec вернул ошибку"},
     "runner.codex_default_model": {"en": "default", "ru": "по умолчанию"},
 

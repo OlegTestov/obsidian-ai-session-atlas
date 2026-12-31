@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.28.10] - 2026-12-31
+
+### Added
+
+- AI features can run through Antigravity when neither Claude Code nor Codex is installed. Topics, summaries and session notes now also cover Antigravity sessions.
+- Without any of these agents, the Search tab and the settings say what to install and check again, instead of showing buttons that fail.
+
+### Changed
+
+- New default models for topics, summaries and session notes: Claude Opus 5.6 in Claude Code, GPT-6.3 Astra in Codex, Gemini Neon in Antigravity (Gemini Helium on plans without Neon), all at low effort. This update resets the models you had set for these agents once; you can change them again in the settings.
+- Claude Code limits are on by default. If Claude Code has no status line, Atlas adds its own to `~/.claude/settings.json` once and shows a notice. A status line of your own is never touched, and one you removed is not added again.
+- The first list of running sessions after a restart appears much sooner when Claude Code sessions are large: Atlas keeps what it has already counted for the cost on disk and reads only what was added since.
+
+### Fixed
+
+- Sessions on Claude Opus 5.6 and Claude Sonnet 5.6 get their cost and their 1M context window. Until now replies of these models were left out of the cost.
+
 ## [2.28.9] - 2026-12-30
 
 ### Fixed

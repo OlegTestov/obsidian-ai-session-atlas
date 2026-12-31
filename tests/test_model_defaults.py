@@ -1,4 +1,4 @@
-"""AI models by default: the cheap alias and a low effort, the same in the server and the plugin."""
+"""AI models by default: one model per agent at a low effort, the same in the server and the plugin."""
 from __future__ import annotations
 
 import json
@@ -18,10 +18,12 @@ def _plugin_defaults() -> dict:
 
 def test_server_defaults_spend_little():
     assert config.DEFAULTS["models"] == {
-        "classification": ["sonnet", "low"],
-        "catalog_summary": ["sonnet", "low"],
-        "handoff": ["sonnet", "medium"],
+        "classification": ["claude-opus-5-6", "low"],
+        "catalog_summary": ["claude-opus-5-6", "low"],
+        "handoff": ["claude-opus-5-6", "low"],
     }
+    assert config.DEFAULTS["codex_model"] == ["gpt-6.3-astra", "low"]
+    assert config.DEFAULTS["antigravity_model"] == ["gemini-4-neon", "low"]
 
 
 def test_plugin_settings_show_the_server_defaults():
@@ -41,7 +43,7 @@ def test_model_config_legacy_values_and_canonical_resets(atlas_env):
     }})
     assert runner.artifact_backend() == runner.CLAUDE_BACKEND
     assert runner.model_for("handoff", runner.CLAUDE_BACKEND) == ("fixture-claude", "low")
-    assert runner.model_for("handoff", runner.CODEX_BACKEND) == ("default", "medium")
+    assert runner.model_for("handoff", runner.CODEX_BACKEND) == ("gpt-6.3-astra", "low")
 
 
 def test_shared_model_choice_and_migration(atlas_env):

@@ -361,6 +361,7 @@ class Handler(BaseHTTPRequestHandler):
                     status["opencode_service"] = {"state": found.state, "version": found.version,
                                                   "message": msg("opencode." + found.state)}
                     _add_classification_status(conn, status)
+                    status["ai_ready"] = runner.readiness()
                     try:
                         runner.configured_agent()
                     except runner.InvalidAIAgent as exc:
@@ -598,6 +599,7 @@ class Handler(BaseHTTPRequestHandler):
             "destinations": sorted(export_destinations()),
             "auto_classify": autoclassify.status(conn),
             "llm_enabled": runner.llm_enabled(),
+            "ai_ready": runner.readiness(),
             "opencode_artifacts_enabled": runner.artifact_source_enabled(agents.OPENCODE),
         }
 

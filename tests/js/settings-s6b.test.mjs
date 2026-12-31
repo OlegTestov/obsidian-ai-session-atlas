@@ -244,3 +244,48 @@ test("a folder edit with the catalog down defers reindex to the next start", asy
   assert.deepEqual(effects,["config","refresh"]);
   assert.equal(notices.at(-1),"setup.reindexNextStart");
 });
+
+test("an update moves everyone to the current default models once and keeps a later choice", () => {
+  const { plugin, root } = context();
+  const { RuntimeMethods } = loadSrc("runtime");
+  const runtime = Object.assign(new RuntimeMethods(), {
+    settings: plugin.settings, dataDir: () => root, getVaultPath: () => null, lang: () => "en",
+  });
+  const old = { ai_agent: "codex", force_1m: true, codex_model: ["old-codex", "high"], opencode_ai_model: "a/b",
+    models: { classification: ["sonnet", "low"], catalog_summary: ["opus", "max"], handoff: ["sonnet", "medium"] },
+    agents: { claude: { bin: "/x/claude", ai: { handoff: ["opus", "high"], force_1m: true } },
+      codex: { ai: { model: ["old-codex", "high"] } } } };
+  fs.writeFileSync(path.join(root, "config.json"), JSON.stringify(old));
+  const moved = runtime.writeServerConfig();
+  assert.equal(moved.models, undefined);
+  assert.equal(moved.codex_model, undefined);
+  assert.deepEqual(model.agentAISettings(moved, "claude"), { force_1m: true });
+  assert.deepEqual(model.agentAISettings(moved, "codex"), {});
+  assert.equal(moved.agents.claude.bin, "/x/claude");
+  assert.equal(moved.opencode_ai_model, "a/b");
+  assert.equal(moved.ai_agent, "codex");
+  const chosen = runtime.writeServerConfig({ agents: { claude: { ai: { handoff: ["haiku", "low"] } } } });
+  assert.deepEqual(runtime.writeServerConfig(), chosen);
+  assert.deepEqual(chosen.agents.claude.ai.handoff, ["haiku", "low"]);
+});
+
+test("the setup row shows only while no agent runs the AI features and looks again on request", async () => {
+  const { tab, plugin, config } = context();
+  let ready = false, probes = 0;
+  plugin.atlasRequest = async () => ({ status: 200, data: { sessions: 1, indexing: false, ai_ready: { classify: ready } } });
+  plugin.detectAgents = async () => { assert.equal(plugin.shellInfo, null); probes++; ready = true; };
+  const hidden = async () => {
+    const row = controls(definitionFor(tab, "ai.setup"));
+    await settled(); await settled(); await settled();
+    return [row.settingEl.toggled, row];
+  };
+  const [state, row] = await hidden();
+  assert.deepEqual(state, { "session-atlas-hidden": false });
+  assert.deepEqual(row.buttons.map(button => button.text), ["Claude Code", "Codex", "Antigravity", "ai.setup.check"]);
+  await row.buttons.at(-1).click();
+  assert.equal(probes, 1);
+  assert.deepEqual((await hidden())[0], { "session-atlas-hidden": true });
+  ready = false;
+  config.llm_enabled = false;
+  assert.deepEqual((await hidden())[0], { "session-atlas-hidden": true });
+});

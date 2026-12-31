@@ -10,6 +10,7 @@ import { loadSrc, ROOT } from "./helpers/load-src.mjs";
 
 const { BACKUP_SUFFIX, integrationState, planIntegration, applyIntegration } = loadSrc("integrations");
 const S = loadSrc("statusline");
+const { autoLimits } = loadSrc("auto-limits");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-statusline-"));
 // A space in the path, as in "Application Support": the command must survive it.
@@ -105,5 +106,68 @@ describe("status line in Claude Code settings", () => {
     assert.ok(S.isOurStatusLine("python3 '/fixture/session-atlas-dev/runtime/atlas/statusline.py'"));
     assert.ok(S.isOurStatusLine("python3 '/fixture/session-atlas.worktrees/new-build/tools/statusline.py'"));
     assert.ok(!S.isOurStatusLine("python3 ~/statusline.py"));
+  });
+});
+
+describe("limits on by default", () => {
+  const start = (settings = {}, claude = true) => {
+    const plugin = makePlugin();
+    plugin.settings = { agentsFound: { claude }, ...settings };
+    plugin.saves = 0;
+    plugin.saveData = async () => { plugin.saves++; };
+    return plugin;
+  };
+  const reset = text => {
+    fs.rmSync(claudeDir, { recursive: true, force: true });
+    if (text !== undefined) { fs.mkdirSync(claudeDir, { recursive: true }); fs.writeFileSync(file, text); }
+  };
+
+  it("adds our line once where there is none, with a copy of the file", async () => {
+    reset('{"model":"opus"}');
+    const plugin = start();
+    assert.equal(await autoLimits(plugin), fs.realpathSync(file));
+    assert.ok(S.isOurStatusLine(read().statusLine.command));
+    assert.equal(read().model, "opus");
+    assert.equal(fs.readFileSync(file + BACKUP_SUFFIX, "utf8"), '{"model":"opus"}');
+    assert.equal(plugin.settings.limitsOnByDefault, true);
+    assert.equal(plugin.settings.integrations["claude-status-line"].length, 1);     // Remove in the settings finds it
+    assert.equal(await autoLimits(plugin), null);
+  });
+
+  it("creates the file for a fresh Claude Code", async () => {
+    reset();
+    assert.ok(await autoLimits(start()));
+    assert.ok(S.isOurStatusLine(read().statusLine.command));
+  });
+
+  it("a removed line stays removed, also in another vault", async () => {
+    reset();
+    const plugin = start();
+    await autoLimits(plugin);
+    assert.ok((await plugin.setStatusLine(false)).ok);
+    for (const next of [plugin, start()]) assert.equal(await autoLimits(next), null);
+    assert.ok(!("statusLine" in read()));
+  });
+
+  it("someone else's line, and a file we cannot keep exactly, are left alone for good", async () => {
+    for (const text of ['{"statusLine":{"type":"command","command":"~/mine.sh"}}', '{"a":1,"a":2}']) {
+      reset(text);
+      const plugin = start();
+      assert.equal(await autoLimits(plugin), null);
+      assert.equal(fs.readFileSync(file, "utf8"), text);
+      assert.equal(plugin.settings.limitsOnByDefault, true);
+    }
+  });
+
+  it("without Claude Code or with a broken file it waits for a later start", async () => {
+    reset();
+    const absent = start({}, false);
+    assert.equal(await autoLimits(absent), null);
+    assert.equal(fs.existsSync(file), false);
+    reset("{ not json");
+    const broken = start();
+    assert.equal(await autoLimits(broken), null);
+    assert.equal(fs.readFileSync(file, "utf8"), "{ not json");
+    for (const plugin of [absent, broken]) assert.equal(plugin.settings.limitsOnByDefault, undefined);
   });
 });

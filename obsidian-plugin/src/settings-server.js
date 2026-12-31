@@ -1,4 +1,5 @@
 // Catalog server settings (config.json).
+import { Notice } from "obsidian";
 import defaultDomains from "../../atlas/default-domains.json";
 import runnableBackends from "../../atlas/ai_backends.json";
 import { agentAISettings, manualAgentChoice, validProviderModel } from "./settings-model";
@@ -66,6 +67,37 @@ function catalogDefinitions(tab) {
   ]);
 }
 
+const INSTALL_PAGES = {
+  claude: "https://code.claude.com/docs/en/setup",
+  codex: "https://developers.openai.com/codex/cli",
+  antigravity: "https://antigravity.google/docs/install/?tab=cli",
+};
+
+/** Shown only while no agent can run the AI features: what to install, and a second look. */
+function aiSetup(tab, watchIndex) {
+  const { plugin } = tab, t = key => plugin.t(key);
+  return definition(tab, "ai.setup", "ai.setup.desc", setting => {
+    setting.settingEl.addClass("session-atlas-ai-setup", "session-atlas-hidden");
+    for (const [kind, url] of Object.entries(INSTALL_PAGES)) {
+      setting.addButton(button => button.setButtonText(getAgent(kind).label).onClick(() => window.open(url)));
+    }
+    setting.addButton(button => button.setButtonText(t("ai.setup.check")).setCta().onClick(async () => {
+      button.setDisabled(true);
+      plugin.shellInfo = plugin.shellProbePending = null;      // a new program: ask the login shell again
+      await plugin.detectAgents();
+      plugin.writeServerConfig();
+      const { data } = await plugin.atlasRequest("GET", "/api/index-status").catch(() => ({}));
+      new Notice(t(data?.ai_ready?.classify ? "ai.setup.found" : "ai.setup.missing"));
+      button.setDisabled(false);
+      return tab.refresh();
+    }));
+    return watchIndex(info => {
+      const waiting = info?.ai_ready?.classify === false && (plugin.readServerConfig() || {}).llm_enabled !== false;
+      setting.settingEl.classList.toggle("session-atlas-hidden", !waiting);
+    });
+  });
+}
+
 function aiDefinitions(tab, watchIndex) {
   const { plugin } = tab, cfg = () => plugin.readServerConfig() || {};
   const t = (key, vars) => plugin.t(key, vars);
@@ -96,6 +128,7 @@ function aiDefinitions(tab, watchIndex) {
   };
   return group(tab, "ai.heading", [
     serverField(tab, { key: "llm_enabled", label: "ai.enabled", toggle: true, default: true }),
+    aiSetup(tab, watchIndex),
     dropdown("ai_agent", "ai.agent", () => AI_AGENTS, () => {
       const choice = cfg().ai_agent;
       const emptyContainer = choice && typeof choice === "object" && Object.keys(choice).length === 0;
@@ -209,9 +242,9 @@ export function serverField(tab, spec, kind) {
         const [model, effort] = raw.trim().split(/\s+/);
         // Keep this display in sync with codex_exec.argv, including its model exception.
         const mapped = model !== "gpt-6.2-sol" && ["max", "xhigh"].includes(effort);
-        return [t(label + ".desc"), !model ? t("ai.effortDefault") : mapped && t("ai.effortHigh")].filter(Boolean).join(" ");
+        return [t(label + ".desc"), mapped && t("ai.effortHigh")].filter(Boolean).join(" ");
       },
-      placeholder: spec.placeholder ? plugin.t(spec.placeholder) : spec.fallback?.join(" "),
+      placeholder: spec.fallback?.join(" "),
     }),
     aliases,
   };

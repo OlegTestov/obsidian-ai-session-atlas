@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 import pytest
 
 from atlas import codex_live, codex_tail, codex_usage
-from tests.conftest import cx, cx_meta
+from tests.conftest import HAS_CLAUDE, cx, cx_meta
 
 TID = "019e0000-aaaa-7000-8000-000000000001"
 RESET_5H, RESET_WEEK = 1791215885, 1791748025          # 17:58 today, 21:47 on 11 Oct (local)
@@ -319,6 +319,7 @@ def test_malformed_agent_binaries_keep_catalog_available(value, atlas_env, live_
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     monkeypatch.setattr(codex_usage, "read_rate_limits", lambda *args: None)
+    monkeypatch.setattr(runner, "has_claude", HAS_CLAUDE)
     # An explicit malformed override fails the probe even with an executable on PATH.
     monkeypatch.setattr(runner.shutil, "which", lambda name: "/bin/sh")
     write_config(os.environ["ATLAS_HOME"], {"claude_bin": value, "codex_bin": value})

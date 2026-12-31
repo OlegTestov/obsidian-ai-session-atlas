@@ -505,11 +505,11 @@ def test_server_down_shows_a_banner_and_keeps_the_cards():
     assert 'tellHost("ensure-server", {});' in html
 
 
-def test_models_come_from_settings_and_default_to_sonnet(tmp_path):
-    """Without settings: the sonnet alias, available on any plan, and no [1m] suffix."""
+def test_models_come_from_settings_and_have_a_default(tmp_path):
+    """Without settings: Opus 5.6 at a low effort, whose window is 1M without the [1m] suffix."""
     write_config(os.environ["ATLAS_HOME"], {"models": {}})
-    assert runner.model_for("classification") == ("sonnet", "low")
-    assert runner.model_for("что-то новое") == ("sonnet", "medium")
+    assert runner.model_for("classification") == ("claude-opus-5-6", "low")
+    assert runner.model_for("что-то новое") == ("claude-opus-5-6", "low")
     write_config(os.environ["ATLAS_HOME"], {"models": {"classification": ["claude-opus-5-5", "low"],
                                                       "handoff": ["claude-opus-5-5", "medium"]}})
     assert runner.model_for("classification") == ("claude-opus-5-5", "low")
@@ -517,7 +517,8 @@ def test_models_come_from_settings_and_default_to_sonnet(tmp_path):
 
 
 def test_force_1m_adds_the_suffix_and_widens_the_budget():
-    write_config(os.environ["ATLAS_HOME"], {"models": {"catalog_summary": ["claude-sonnet-5", "low"]}})
+    write_config(os.environ["ATLAS_HOME"], {"models": {"catalog_summary": ["claude-sonnet-5", "low"],
+                                                      "handoff": ["claude-sonnet-5", "medium"]}})
     small = runner.budget_chars("handoff")
     assert runner.model_for("catalog_summary") == ("claude-sonnet-5", "low")
     write_config(os.environ["ATLAS_HOME"], {"models": {"catalog_summary": ["claude-sonnet-5", "low"],
@@ -532,7 +533,8 @@ def test_index_status_for_the_setup_screen(live_server, write_session):
     write_session("-Users-u-Code-demo", [user_text("привет")])
     with urllib.request.urlopen(f"{base}/api/index-status", timeout=20) as r:
         data = json.loads(r.read())
-    assert set(data) == {"sessions", "indexing", "opencode", "opencode_service", "auto_classify", "search_index"}
+    assert set(data) == {"sessions", "indexing", "opencode", "opencode_service", "auto_classify", "search_index",
+                         "ai_ready"}
     assert data["opencode_service"]["state"] == "not_installed"
     assert isinstance(data["sessions"], int)
     assert data["auto_classify"]["enabled"] is False
@@ -546,7 +548,7 @@ def test_index_status_survives_corrupt_classification_state(live_server, capsys)
         with urllib.request.urlopen(f"{base}/api/index-status", timeout=20) as response:
             assert response.status == 200
             data = json.load(response)
-        assert set(data) == {"sessions", "indexing", "opencode", "opencode_service", "search_index"}
+        assert set(data) == {"sessions", "indexing", "opencode", "opencode_service", "search_index", "ai_ready"}
         assert isinstance(data["sessions"], int)
         assert isinstance(data["indexing"], bool)
     assert capsys.readouterr().err.count("not a timestamp") == 1

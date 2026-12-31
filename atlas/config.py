@@ -36,7 +36,8 @@ DEFAULTS = {
     # Codex cost: {"gpt-6-sol": {"input": 2, "cached_input": 0.2, "cache_write": 2.5, "output": 10}}
     # per 1M tokens; adds a model or fixes a built-in price (atlas/openai_costs.py), null = unpriced.
     "openai_prices": {},
-    # Which agent runs the AI features: auto (Claude Code if installed, else Codex) | claude | codex.
+    # Which agent runs the AI features: auto
+    # (the first installed of Claude Code, Codex, Antigravity) | claude | codex | antigravity.
     "ai_agent": "auto",
     "manual_ai_agent": None,          # None reads the legacy OpenCode opt-in, "same" follows classification
     "codex_exec_config": [],          # extra `-c key=value` for codex exec (it skips config.toml)

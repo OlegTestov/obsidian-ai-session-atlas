@@ -185,8 +185,7 @@ test("agent pages keep Paste with the environment list and give the preview and 
     assert.ok(groups.indexOf("agentSettings.args") < groups.indexOf("env.title"));
     assert.ok(groups.indexOf("env.title") < groups.indexOf("agentSettings.launchDetails"));
     const antigravity = page.id === "agent-antigravity";
-    if (antigravity) assert.ok(!groups.includes("agentSettings.models"));
-    else assert.ok(groups.indexOf("agentSettings.launchDetails") < groups.indexOf("agentSettings.models"));
+    assert.ok(groups.indexOf("agentSettings.launchDetails") < groups.indexOf("agentSettings.models"));
     assert.deepEqual(page.items.find(def => def.heading === "agentSettings.launchDetails").items.map(def => def.name),
       antigravity ? ["agentSettings.preview"] : ["agentSettings.preview", "agentSettings.home"]);
     assert.ok(!groups.includes("env.bulk"));

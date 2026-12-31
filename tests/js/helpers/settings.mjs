@@ -34,7 +34,7 @@ class Element {
  empty(){for(const child of this.children)child.disconnect();this.children=[];}
  disconnect(){this.isConnected=false;for(const child of this.children)child.disconnect();}
  addClass(){}
- classList={add(){},remove(){}};
+ classList={add(){},remove(){},toggle:(name,on)=>{(this.toggled??={})[name]=on;}};
  closest(){return null;}
  setAttribute(){}
  remove(){this.disconnect();}
@@ -239,6 +239,7 @@ function controls(def){
  const row=new Row(tab?.containerEl??new Element());
  const {handlers}=row;
  handlers.details=row.descEl;
+ handlers.settingEl=row.settingEl;
  row.setDesc(def.desc);
  if(def.control){
   nativeControls(def,row);return handlers;

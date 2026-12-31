@@ -15,7 +15,7 @@ from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import agents, codex_app, codex_exec, config, db, prompts
+from . import agents, antigravity_exec, codex_app, codex_exec, config, db, prompts
 from .messages import msg
 
 EXTRACTOR_VERSION = 1
@@ -26,6 +26,7 @@ PREVIEW_TTL_SECONDS = 30 * 60
 LOCAL_BACKENDS = {"ollama", "lmstudio", "llamacpp"}
 EXTERNAL_BACKEND = CLAUDE_BACKEND = "claude-cli"
 CODEX_BACKEND = "codex-cli"
+ANTIGRAVITY_BACKEND = "antigravity-cli"
 OPENCODE_BACKEND = "opencode-service"
 OPENCODE_MODEL = re.compile(r"([A-Za-z0-9_.:@+-]{1,160})/([A-Za-z0-9_.:@/+-]{1,180})")
 CLAUDE_LIMIT_FALLBACK_MODEL = codex_exec.SOL_MODEL
@@ -38,12 +39,12 @@ LEGACY_MANUAL = next(((kind, field["key"]) for kind in MANUAL_BACKENDS
                       for field in agents.get(kind).get("aiModels", ()) if field.get("legacyManual")), (None, None))
 BACKEND_AGENTS = {backend: kind for kind, backend in MANUAL_BACKENDS.items()}
 
-DEFAULT_MODEL = "sonnet"
-DEFAULT_EFFORT = "medium"
+DEFAULT_MODEL = "claude-opus-5-6"
+DEFAULT_EFFORT = "low"
 
 # Models with a 1M window without the `[1m]` suffix, measured by contextWindow in `claude -p` output:
-# `claude-opus-5-5` reports 1 000 000, same as `[1m]`.
-NATIVE_1M = {"claude-opus-5-5"}
+# these report 1 000 000, same as `[1m]`.
+NATIVE_1M = {"claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6"}
 WINDOW_1M = 1_000_000
 WINDOW_DEFAULT = 200_000
 
@@ -69,9 +70,13 @@ DEFAULT_TOKEN_BUDGET = 20_000
 def budget_chars(artifact_kind: str, scale: float = 1.0, *, backend_name: str | None = None) -> int:
     tokens = TOKEN_BUDGET.get(artifact_kind, DEFAULT_TOKEN_BUDGET)
     # Budgets assume a 1M window; a model with a standard window gets the same share of its own.
-    model, _ = model_for(artifact_kind, backend_name or artifact_backend())
+    backend_name = backend_name or artifact_backend()
+    model, _ = model_for(artifact_kind, backend_name)
     window = WINDOW_1M if has_1m_window(model) else WINDOW_DEFAULT
-    return int(tokens * window / WINDOW_1M * CHARS_PER_TOKEN * scale)
+    chars = int(tokens * window / WINDOW_1M * CHARS_PER_TOKEN * scale)
+    if backend_name == ANTIGRAVITY_BACKEND:
+        chars = min(chars, int(antigravity_exec.BUDGET_CHARS * scale))
+    return chars
 
 # A preview cannot show 3 MB whole: return the head and tail, put the full text in a file.
 PREVIEW_HEAD = 6_000
@@ -101,6 +106,14 @@ class InvalidAIAgent(agents.UnknownAgent):
         super().__init__(msg("server.invalid_ai_agent", value=repr(choice)))
 
 
+class NoAIAgent(InvalidAIAgent):
+    """Automatic choice and nothing to choose from: the AI features wait for an agent."""
+
+    def __init__(self):
+        self.choice = "auto"
+        agents.UnknownAgent.__init__(self, msg("runner.no_agent"))
+
+
 def configured_agent() -> str:
     choice = config.get("ai_agent")
     if not choice:                          # unset, empty or false meant auto before the registry
@@ -111,14 +124,35 @@ def configured_agent() -> str:
 
 
 def backend() -> str:
-    """Which agent runs the AI features: `ai_agent` in config.json (auto | claude | codex).
-    Auto: Claude Code when it is installed, else Codex when it is, else Claude Code (its error says why)."""
+    """Which agent runs the AI features: `ai_agent` in config.json.
+    Auto: the first installed of Claude Code, Codex and Antigravity; NoAIAgent when there is none."""
     choice = configured_agent()
     if choice != "auto":
         return BACKENDS[choice]
-    if has_claude():
-        return CLAUDE_BACKEND
-    return CODEX_BACKEND if codex_app.find_codex() else CLAUDE_BACKEND
+    for name in (CLAUDE_BACKEND, CODEX_BACKEND, ANTIGRAVITY_BACKEND):
+        if installed(name):
+            return name
+    raise NoAIAgent
+
+
+def installed(backend_name: str) -> bool:
+    if backend_name == CLAUDE_BACKEND:
+        return has_claude()
+    return bool(antigravity_exec.find() if backend_name == ANTIGRAVITY_BACKEND else codex_app.find_codex())
+
+
+def readiness() -> dict:
+    """Is there an agent to run the AI features: `classify` for topics, `artifacts` for summaries and notes."""
+    try:
+        classify = installed(backend())
+    except InvalidAIAgent:
+        classify = False
+    try:
+        artifacts = classify if (manual := _manual_backend()) is None else \
+            manual == OPENCODE_BACKEND or installed(manual)
+    except (InvalidAIAgent, EgressDenied):
+        artifacts = False
+    return {"classify": classify, "artifacts": artifacts}
 
 
 def _opencode_model_valid(value):
@@ -510,6 +544,13 @@ def run_isolated(prompt: str, model: str = DEFAULT_MODEL, effort: str = DEFAULT_
                 before_send()
             return codex_exec.run(prompt, runner_cwd(), model, effort, timeout, schema)
         except codex_exec.TooLong as exc:
+            raise PromptTooLong(str(exc)) from exc
+    if selected == ANTIGRAVITY_BACKEND:
+        try:
+            if before_send is not None:
+                before_send()
+            return antigravity_exec.run(prompt, model, effort, timeout)
+        except antigravity_exec.TooLong as exc:
             raise PromptTooLong(str(exc)) from exc
     if selected != CLAUDE_BACKEND:
         raise agents.UnknownAgent(f"Unknown AI backend: {selected!r}")

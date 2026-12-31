@@ -231,7 +231,7 @@ it("settings layout keeps section order and every shipped agent has its own fiel
    assert.deepEqual(page.items.filter(def=>def.visible?.()!==false).map(def=>def.name??def.heading),[
     "agentSettings.enabled","agentSettings.status","agentSettings.command","agentSettings.args","env.title",
     "agentSettings.launchDetails", ...(antigravity||page.id==="agent-opencode"?[]:["agentSettings.integrations"]),
-    ...(page.id==="agent-codex"?["agentSettings.subscription"]:[]), ...(antigravity?[]:["agentSettings.models"]),
+    ...(page.id==="agent-codex"?["agentSettings.subscription"]:[]), "agentSettings.models",
    ]);
    assert.equal(page.items[0].control.type,"toggle");
    for(const name of ["agentSettings.command","agentSettings.args",...(antigravity?[]:["agentSettings.home"])])
@@ -240,7 +240,7 @@ it("settings layout keeps section order and every shipped agent has its own fiel
  assert.deepEqual(pages.map(page=>flat(page.items).filter(def=>/^ai\.|^setup\.limits|^codexHook/.test(def.name)).map(def=>def.name)),[
    ["setup.limits","ai.model.classification","ai.model.catalog_summary","ai.model.handoff","ai.force1m"],
    ["codexHook","ai.codexModel"],
-   ["ai.openCodeModel"], [],
+   ["ai.openCodeModel"], ["ai.antigravityModel"],
  ]);
 });
 

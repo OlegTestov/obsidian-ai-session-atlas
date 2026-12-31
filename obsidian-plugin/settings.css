@@ -291,3 +291,7 @@
 }
 .sa-support-badge svg { width: 22px; height: 16px; fill: none; stroke: currentcolor; stroke-width: 2; }
 .sa-support-badge .sa-support-heart { fill: #ff5a5f; stroke: none; }
+
+.session-atlas-settings .session-atlas-hidden { display: none; }
+.session-atlas-settings .session-atlas-ai-setup { flex-wrap: wrap; row-gap: var(--size-4-2); }
+.session-atlas-settings .session-atlas-ai-setup .setting-item-control { flex-wrap: wrap; justify-content: flex-start; }

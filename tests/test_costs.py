@@ -57,6 +57,16 @@ def test_fable_5_2_has_its_published_price():
     assert costs.message_cost("claude-fable-5-2", usage) == pytest.approx(8 + 40 + 0.20 + 10 + 16)
 
 
+def test_new_models_cost_what_claude_code_reports():
+    """modelUsage of `claude -p`, 31.12.2026."""
+    def usage(written):
+        return {"input_tokens": 2, "output_tokens": 4, "cache_read_input_tokens": 649,
+                "cache_creation": {"ephemeral_1h_input_tokens": written, "ephemeral_5m_input_tokens": 0}}
+    assert costs.message_cost("claude-opus-5-6", usage(5080)) == pytest.approx(0.0408578)
+    assert costs.message_cost("claude-sonnet-5-6", usage(5508)) == pytest.approx(0.0221409)
+    assert costs.context_window("claude-opus-5-6", 1000) == costs.context_window("claude-sonnet-5-6", 1000) == 1_000_000
+
+
 def test_haiku_5_5_long_prompt_uses_the_higher_rate():
     """Above 100K prompt tokens (fresh + cache read + cache write) Haiku 5.5 is $0.50/$2.50."""
     at_limit = {"input_tokens": 100_000, "output_tokens": 1_000}

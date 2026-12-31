@@ -265,6 +265,7 @@
     "label": "Antigravity",
     "short": "Antigravity",
     "idPattern": "uuid",
+    "ai_backend": "antigravity-cli",
     "page": {
       "availabilityKey": "antigravity_available",
       "renameNotice": "rw.catalogTitle"

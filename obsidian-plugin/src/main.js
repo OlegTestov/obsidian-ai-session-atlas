@@ -28,6 +28,7 @@ import { GuardMethods } from "./guard";
 import { BackgroundTabMethods } from "./bg-session";
 import { RuntimeMethods } from "./runtime";
 import { sweepLaunchEnvironments } from "./runtime-files";
+import { autoLimits } from "./auto-limits";
 import { adoptIntegrations } from "./integrations";
 import { ReloadMethods } from "./reload";
 import { ExplorerMethods } from "./explorer";
@@ -100,7 +101,11 @@ class SessionAtlasPlugin extends PluginData {
     } catch (error) { console.error("AI Session Atlas: could not sync agent arguments", error); }
     this.app.workspace.onLayoutReady(() => this.detectAgents()
       .then(() => adoptIntegrations(this))
-      .then(() => (firstRun ? this.firstRunSetup() : null))
+      .then(() => autoLimits(this).catch((error) => {
+        console.error("AI Session Atlas: could not turn on Claude Code limits", error);
+        return null;
+      }))
+      .then((limits) => (firstRun ? this.firstRunSetup(limits) : limits && this.limitsNotice(limits)))
       .catch((error) => console.error("AI Session Atlas: agents check or first-run setup failed", error)));
     this.app.workspace.onLayoutReady(() => this.watchOwnBuild());
     this.app.workspace.onLayoutReady(() => watchOpenCodeLayout(this));
@@ -322,6 +327,10 @@ class SessionAtlasPlugin extends PluginData {
     }
     if (data.type === "preview-option") {
       this.previewOption(event.source, data);
+      return;
+    }
+    if (data.type === "open-ai-settings") {
+      this.openAiSettings();
       return;
     }
     if (data.type === "ensure-server") {

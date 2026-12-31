@@ -46,7 +46,6 @@ def _indexed(atlas_env, write_session):
 @pytest.mark.parametrize("choice,claude,codex,expected", [
     ("auto", True, True, runner.CLAUDE_BACKEND),       # both installed: Claude Code stays the default
     ("auto", False, True, runner.CODEX_BACKEND),       # only Codex: Codex runs them
-    ("auto", False, False, runner.CLAUDE_BACKEND),     # neither: Claude Code's error says what is missing
     ("codex", True, True, runner.CODEX_BACKEND),
     ("claude", False, True, runner.CLAUDE_BACKEND),
 ])
@@ -110,11 +109,11 @@ def test_ai_off_stops_codex_too(atlas_env, codex_cli, no_claude):
     assert codex_cli["runs"]() == []
 
 
-def test_preview_names_codex_and_its_default_model(atlas_env, write_session, codex_cli, no_claude):
+def test_preview_names_codex_and_its_model(atlas_env, write_session, codex_cli, no_claude):
     conn, sid = _indexed(atlas_env, write_session)
     prev = enrich.preview(conn, sid, "catalog_summary")
     assert prev["backend"] == runner.CODEX_BACKEND and prev["agent_name"] == "Codex"
-    assert prev["model"] == "default / low"
+    assert prev["model"] == "gpt-6.3-astra / low"
     batch = classify.preview_batch(conn)
     assert batch["backend"] == runner.CODEX_BACKEND and batch["agent_name"] == "Codex"
 
@@ -136,7 +135,7 @@ def test_summary_through_codex_end_to_end(atlas_env, write_session, codex_cli, n
     run, = codex_cli["runs"]()
     assert TITLE in run["stdin"] and run["schema"] == codex_exec.SUMMARY_SCHEMA
     row = conn.execute("SELECT backend, model FROM enrichment WHERE session_id=?", (sid,)).fetchone()
-    assert tuple(row) == (runner.CODEX_BACKEND, "default")
+    assert tuple(row) == (runner.CODEX_BACKEND, codex_exec.MODEL)
 
 
 def test_classification_through_codex_reads_the_wrapped_array(atlas_env, write_session, codex_cli, no_claude,
@@ -166,7 +165,8 @@ def test_the_job_starts_only_with_the_agent_the_preview_showed(atlas_env, write_
     for path, body in (("/api/job", job), ("/api/classify", {"confirmed": True})):
         with pytest.raises(urllib.error.HTTPError) as refused:
             _post(base + path, dict(body, backend=runner.CLAUDE_BACKEND, excerpt_hash="fixture"), headers)
-        assert refused.value.code == 409 and "Open the preview again" in json.loads(refused.value.read())["error"]
+        assert refused.value.code == 409
+        assert "not to the agent in the preview" in json.loads(refused.value.read())["error"]
         # A page from before the update names no agent: reloading it, not a new preview, helps.
         with pytest.raises(urllib.error.HTTPError) as old_page:
             _post(base + path, body, headers)
@@ -193,9 +193,9 @@ def test_the_job_starts_only_with_the_agent_the_preview_showed(atlas_env, write_
     assert effort == preview["effort"]
     assert payload == excerpt
     assert fallback is False
-    assert (kind, backend, model) == ("catalog_summary", runner.CODEX_BACKEND, "default")
+    assert (kind, backend, model) == ("catalog_summary", runner.CODEX_BACKEND, codex_exec.MODEL)
     grant = conn.execute("SELECT backend, model FROM egress_grants WHERE session_id=?", (sid,)).fetchone()
-    assert tuple(grant) == (runner.CODEX_BACKEND, "default")
+    assert tuple(grant) == (runner.CODEX_BACKEND, codex_exec.MODEL)
     conn.execute("UPDATE sessions SET content_hash=? WHERE session_id=?", (preview["content_hash"], sid))
     conn.commit()
     refreshed = json.load(_post(base + "/api/preview", job, headers))
@@ -375,6 +375,7 @@ def test_no_fallback_if_cancelled_or_sensitive_after_claude(
 
 @pytest.mark.parametrize("backend", [runner.CLAUDE_BACKEND, runner.CODEX_BACKEND])
 def test_oversized_confirmed_prompt_retries_only_claude(atlas_env, write_session, monkeypatch, backend):
+    _set(atlas_env, ai_agent="claude")
     conn, sid = _indexed(atlas_env, write_session)
     kind = "catalog_summary"
     original = runner.budget_chars
@@ -431,6 +432,7 @@ def test_cancel_during_claude_preflight_does_not_send_the_excerpt(monkeypatch):
 
 @pytest.mark.parametrize("fails", [False, True])
 def test_cancelled_artifact_worker_keeps_no_result(atlas_env, write_session, monkeypatch, fails):
+    _set(atlas_env, ai_agent="claude")
     conn, sid = _indexed(atlas_env, write_session)
     kind = "catalog_summary"
     backend = runner.CLAUDE_BACKEND

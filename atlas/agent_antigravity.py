@@ -232,7 +232,7 @@ N = agents.Native
 agents.register(
     KIND, sys.modules[__name__], catalog=CatalogPolicy(parser_revision=1),
     list_live=N("antigravity_live", "list_live"), modes={"liveSource": "process"},
-    catalog_status=catalog_status,
+    catalog_status=catalog_status, ai_model=N("antigravity_exec", "model_for"),
     launch_argv=launch_argv, terminal_launch=N("actions", "open_in_terminal"),
     card_excerpt=card_excerpt, parse_session=parse_session, convert_reader=convert_reader, convert_writer=conversion,
     validate_workspace=validate_workspace, rename=N("actions", "rename_session"),

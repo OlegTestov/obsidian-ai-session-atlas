@@ -16,7 +16,8 @@ import tempfile
 from . import agent_resolver, agents, codex_app, config
 from .messages import msg
 
-DEFAULT_MODEL = "default"          # Codex picks its own default model
+DEFAULT_MODEL = "default"          # typed in settings: Codex picks its own default model
+MODEL, EFFORT = "gpt-6.3-astra", "low"
 EFFORTS = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
 SOL_MODEL = "gpt-6.2-sol"
 SOL_EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
@@ -27,8 +28,6 @@ def fallback_effort(claude_effort: str) -> str:
         return "medium"
     return SOL_EFFORTS[min(SOL_EFFORTS.index(claude_effort) + 1, len(SOL_EFFORTS) - 1)]
 
-
-DEFAULT_EFFORT = {"classification": "low", "catalog_summary": "low", "handoff": "medium"}
 
 
 class TooLong(RuntimeError):
@@ -46,12 +45,11 @@ NO_TOOLS = ("shell_tool", "unified_exec", "multi_agent", "goals", "view_image", 
 TOO_LONG = ("context window", "context_length_exceeded", "maximum context length")
 
 
-def model_for(artifact_kind: str) -> tuple[str, str]:
-    """A model and effort pair. An empty model means Codex's default."""
+def model_for(_artifact_kind: str) -> tuple[str, str]:
     value = config.ai_settings(agents.CODEX)["model"]
-    model, effort = DEFAULT_MODEL, DEFAULT_EFFORT.get(artifact_kind, "medium")
+    model, effort = MODEL, EFFORT
     if isinstance(value, (list, tuple)) and len(value) == 2:
-        model = str(value[0] or "").strip() or DEFAULT_MODEL
+        model = str(value[0] or "").strip() or MODEL
         effort = str(value[1] or "").strip() or effort
     return model, effort
 

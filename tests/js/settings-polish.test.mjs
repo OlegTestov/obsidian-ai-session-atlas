@@ -133,7 +133,6 @@ test("OpenCode warns before either legacy change but respects an explicit agent"
 test("Codex reports effective effort without rewriting the configured value", async () => {
   const { tab, config, effects } = context();
   const input = field(tab, "ai.codexModel", "codex");
-  assert.match(input.desc, /ai.effortDefault/);
   for (const effort of ["xhigh", "max"]) {
     await input.type("demo " + effort);
     assert.match(input.desc, /ai.effortHigh/);

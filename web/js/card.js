@@ -150,10 +150,14 @@ function actionBar(s) {
   }
   const items = [];
   const item = (label, run, cls) => items.push({ label, run, cls });
-  if (agent?.ai_backend && caps.handoff && facets.llm_enabled === true) {
-    const fresh = el("button", null, i18n("card.newFromThis"));
-    fresh.addEventListener("click", () => startArtifact(s.session_id, "handoff", true));
-    bar.appendChild(fresh);
+  const ai = agent?.ai_backend && facets.llm_enabled === true;
+  if (ai && facets.ai_ready?.artifacts !== true) item(i18n("ai.setupMenu"), openAiSetup);
+  else if (ai) {
+    if (caps.handoff) {
+      const fresh = el("button", null, i18n("card.newFromThis"));
+      fresh.addEventListener("click", () => startArtifact(s.session_id, "handoff", true));
+      bar.appendChild(fresh);
+    }
     item(i18n("card.handoffOnly"), () => startArtifact(s.session_id, "handoff", false));
     item(i18n("card.detailedSummary"), () => startArtifact(s.session_id, "catalog_summary", false));
   }

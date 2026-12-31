@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from atlas import codex_usage, config
+from atlas import codex_usage, config, runner
 from tests import codex_standin
 
 HOME = os.path.expanduser("~")
@@ -280,3 +280,12 @@ def codex_cli(tmp_path, monkeypatch, codex_home):
         return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
     return {"script": str(script), "runs": runs, "home": codex_home,
             "mode": lambda m: monkeypatch.setenv("STANDIN_MODE", m)}
+
+
+HAS_CLAUDE = runner.has_claude          # the real lookup, for the tests of it
+
+
+@pytest.fixture(autouse=True)
+def claude_installed(monkeypatch):
+    """No test depends on the agents of the machine: Claude Code counts as installed unless a test says otherwise."""
+    monkeypatch.setattr(runner, "has_claude", lambda: True)

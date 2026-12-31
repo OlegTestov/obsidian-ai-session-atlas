@@ -2545,6 +2545,30 @@ describe("plugin start-up", () => {
     ready.forEach((fn) => fn());
     assert.equal(started, 1);
   });
+  it("a start turns Claude Code limits on: an update says so, a first install lists it", async () => {
+    for (const stored of [{ language: "en", mailOnByDefault: true }, null]) {
+      const dir = fs.mkdtempSync(path.join(TMP, "limits-"));
+      const boot = new SessionAtlasPlugin();
+      boot.stored = stored;
+      boot.dataDirOverride = dir;
+      boot.manifest = { id: "session-atlas", dir: "plugins/session-atlas", version: "1.0.0" };
+      const ready = [];
+      boot.app = { plugins: { enabledPlugins: new Set() },
+                   workspace: { on: () => null, onLayoutReady: (fn) => ready.push(fn), getLeavesOfType: () => [] } };
+      boot.shellInfo = { CLAUDE_CONFIG_DIR: path.join(dir, "claude") };
+      Object.assign(boot, { ensureServer: async () => true, watchOwnBuild() {}, startWatch() {},
+        findPython: async () => ({ path: "/usr/bin/python3" }), embeddedPayload: () => null, runtimeDir: () => path.join(dir, "session-atlas") });
+      boot.detectAgents = async () => { boot.settings.agentsFound = { claude: true }; };
+      const said = await new Promise(resolve => {
+        boot.firstRunSetup = async file => resolve(["install", file]);
+        boot.limitsNotice = file => resolve(["update", file]);
+        boot.onload().then(() => ready.forEach((fn) => fn()));
+      });
+      assert.equal(said[0], stored ? "update" : "install");
+      assert.ok(said[1].endsWith("claude/settings.json"));
+      assert.match(JSON.parse(fs.readFileSync(path.join(dir, "claude", "settings.json"))).statusLine.command, /statusline\.py/);
+    }
+  });
   it("one plugin registers the catalog and four agent ribbons with the existing defaults", () => {
     assert.equal(alone.ribbons.map((r) => r.icon).join(), "library,atlas-claude,atlas-codex,atlas-opencode,atlas-antigravity");
     assert.equal(alone.settings.explorerClicks, false);   // changes core explorer clicks: opt-in
@@ -2614,7 +2638,7 @@ describe("fresh install", () => {
 
   // Obsidian adds createEl to DOM nodes; a fragment of plain objects is enough here.
   const node = () => ({ children: [], createEl(tag, opts) { const n = node(); Object.assign(n, { tag }, opts); this.children.push(n); return n; } });
-  const setup = async ({ state = "off", llm = true, agentsFound = { claude: true, codex: true }, claudeDir = null } = {}) => {
+  const setup = async ({ state = "off", llm = true, ready = true, agentsFound = { claude: true, codex: true }, claudeDir = null } = {}) => {
     const doc = getGlobal("document");
     doc.createDocumentFragment = node;
     const p = new SessionAtlasPlugin();
@@ -2627,10 +2651,23 @@ describe("fresh install", () => {
     p.statusLineState = () => ({ state });
     p.setStatusLine = async (on) => { calls.push(on); return { ok: true }; };
     p.readServerConfig = () => (llm === null ? {} : { llm_enabled: llm });
+    p.atlasRequest = async () => ({ status: 200, data: { ai_ready: { classify: ready } } });
     const result = await p.firstRunSetup();
     delete doc.createDocumentFragment;
     return { p, calls, result, opened, notice: lastNotice() };
   };
+  it("first run without an agent for AI says so and opens the setup", async () => {
+    const { p, result, notice, opened } = await setup({ ready: false });
+    assert.match(result.lines[0], /wait for an agent/);
+    let shown = 0;
+    p.openAiSettings = () => { shown++; };
+    notice.containerEl.listeners.forEach((fn) => fn());
+    assert.equal(shown, 1);
+    assert.deepEqual(opened, []);
+    const off = await setup({ ready: false, llm: false });      // AI turned off: nothing to set up
+    off.notice.containerEl.listeners.forEach((fn) => fn());
+    assert.deepEqual(off.opened, ["open", "session-atlas"]);
+  });
   it("first run does not install a status line and the notice lists AI and agents", async () => {
     for (const state of ["off", "foreign", "ours", "broken"]) {
       const { calls, result, notice } = await setup({ state });
@@ -2646,6 +2683,19 @@ describe("fresh install", () => {
     assert.ok((await setup({ llm: null })).result.lines.some((l) => /AI features/.test(l)));
     const { result } = await setup({ agentsFound: { claude: false, codex: true } });
     assert.equal(result.lines[result.lines.length - 1], "agent buttons: Codex");
+  });
+  it("limits turned on by an update or an install are named with their file", async () => {
+    const { p } = await setup();
+    getGlobal("document").createDocumentFragment = node;
+    const { lines } = await p.firstRunSetup("~/.claude/settings.json");
+    assert.ok(lines.some(line => line.includes("~/.claude/settings.json")));
+    let opened = 0;
+    p.openOwnSettings = () => { opened++; };
+    p.limitsNotice("~/.claude/settings.json");
+    assert.match(notices.at(-1), /status line to ~\/\.claude\/settings\.json/);
+    assert.equal(lastNotice().duration, 0);
+    lastNotice().containerEl.listeners.forEach(fn => fn());
+    assert.equal(opened, 1);
   });
   it("a click on the notice opens the plugin's settings", async () => {
     const { notice, opened } = await setup();

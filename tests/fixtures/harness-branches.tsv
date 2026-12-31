@@ -40,6 +40,7 @@ atlas/paths.py	agents.CLAUDE	The existing native path accessor names the owning 
 atlas/paths.py	agents.CODEX	The existing native path accessor names the owning registry row when resolving its folder.
 atlas/runner.py	'claude'	The trusted background Claude executable is looked up by its native binary name.
 atlas/runner.py	import agent_opencode	Isolated AI execution still calls a native backend.
+atlas/runner.py	import antigravity_exec	Isolated AI execution still calls a native backend.
 atlas/runner.py	import codex_app	Isolated AI execution still calls a native backend.
 atlas/runner.py	import codex_exec	Isolated AI execution still calls a native backend.
 atlas/runner.py	import opencode_service	Isolated AI execution still calls a native backend.
@@ -490,3 +491,6 @@ web/js/opencode.js	null, button => openCodeArchive(s, button));	The catalog serv
 web/js/opencode.js	openCodeCopyPending.add(key);	The catalog service UI still routes through OpenCode handlers.
 web/js/opencode.js	openCodeCopyPending.delete(key);	The catalog service UI still routes through OpenCode handlers.
 web/js/opencode.js	openCodeCopyRequests.set(key, value);	The catalog service UI still routes through OpenCode handlers.
+obsidian-plugin/src/settings-server.js	antigravity: "https://antigravity.google/docs/install/?tab=cli",	Install page of each agent that can run the AI features.
+obsidian-plugin/src/settings-server.js	codex: "https://developers.openai.com/codex/cli",	Install page of each agent that can run the AI features.
+obsidian-plugin/src/settings-server.js	claude: "https://code.claude.com/docs/en/setup",	Install page of each agent that can run the AI features.

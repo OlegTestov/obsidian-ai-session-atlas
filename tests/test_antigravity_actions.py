@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from atlas import actions, agents, autoclassify, catchup, classify, cli, db, enrich, index, runner
+from atlas import actions, agents, autoclassify, catchup, classify, db, enrich, index, runner
 from tests.test_antigravity import SID, conversation
 from tests.test_harness_identity import _request
 
@@ -140,61 +140,23 @@ def test_disallowed_operations_leave_session_intact(catalog):
             assert not conn.execute(f"SELECT 1 FROM {table}").fetchone()
 
 
-def test_excluded_from_classification(catalog):
+def test_included_in_classification(catalog):
     with closing(db.connect()) as conn:
-        assert SID not in classify.pending(conn, include_automation=True)
-        assert SID not in dict(autoclassify.candidates(conn, now=2_000_000_000))
+        assert SID in classify.pending(conn, include_automation=True)
+        assert SID in dict(autoclassify.candidates(conn, now=2_000_000_000))
+        assert classify.build_signal(conn, SID)["first_prompt"] == "searchneedle"
 
 
-def test_explicit_classification_cannot_bypass_source_filter(catalog):
-    with closing(db.connect()) as conn, pytest.raises(agents.UnknownAgent):
-        classify.build_signal(conn, SID)
-
-
-def test_artifact_routes_reject_before_backend_selection(catalog, monkeypatch):
-    def unexpected_backend():
-        pytest.fail("unsupported artifact reached backend selection")
-
-    monkeypatch.setattr(runner, "artifact_backend", unexpected_backend)
-    for path in ("/api/preview", "/api/job", "/api/export"):
-        status, response = _request(path, {"session_id": SID, "artifact_kind": "catalog_summary"})
-        assert status == 400, (path, response)
-        assert "AI features" in response["error"]
-
-
-@pytest.mark.parametrize("kind", ["handoff", "catalog_summary"])
-@pytest.mark.parametrize("confirm", [False, True])
-def test_cli_rejects_unsupported_artifacts(catalog, monkeypatch, capsys, kind, confirm):
-    backend = Mock(return_value=runner.CLAUDE_BACKEND)
-    send = Mock(return_value='{"did": "synthetic"}')
-    monkeypatch.setattr(runner, "artifact_backend", backend)
-    monkeypatch.setattr(runner, "run_isolated", send)
-    args = ["handoff", SID, "--kind", kind]
-    if confirm:
-        args.append("--confirm")
-    result = cli.main(args)
-    output = capsys.readouterr()
-
-    send.assert_not_called()
-    assert "searchneedle" not in output.err
-    assert result == cli.EXIT_ERROR and not output.out
-    assert "AI features" in output.err
-    backend.assert_not_called()
-    with closing(db.connect()) as conn:
-        for table in ("egress_grants", "jobs", "enrichment"):
-            assert not conn.execute(f"SELECT 1 FROM {table}").fetchone()
-
-
-def test_confirmed_payload_cannot_bypass_artifact_source_check(catalog, monkeypatch):
-    send = Mock(return_value='{"did": "synthetic"}')
+def test_summary_reads_the_conversation(catalog, monkeypatch):
+    send = Mock(return_value='{"did": "synthetic", "result": "", "open": null, "work_outcome": "done"}')
     monkeypatch.setattr(runner, "run_isolated", send)
     kind, backend = "catalog_summary", runner.CLAUDE_BACKEND
-    payload = {"content_hash": "approved", "text": "searchneedle"}
     with closing(db.connect()) as conn:
+        payload = runner.build_payload(conn, SID, kind, backend_name=backend)
+        assert "searchneedle" in payload["text"]
         runner.grant_egress(conn, SID, payload["content_hash"], kind, backend, runner.model_for(kind, backend)[0])
-        with pytest.raises(agents.UnknownAgent, match="AI features"):
-            enrich.produce(conn, SID, kind, "job", backend=backend, confirmed_payload=payload)
-    send.assert_not_called()
+        job, _ = actions.claim_job(conn, SID, kind, payload["content_hash"])
+        assert "synthetic" in enrich.produce(conn, SID, kind, job, backend=backend)["payload"]
 
 
 def test_rename_only_changes_the_catalog(catalog):

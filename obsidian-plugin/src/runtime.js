@@ -15,7 +15,7 @@ import { serverAgentSettings, SHELL_ROOTS } from "./agent-resolver";
 import { openCodeChildEnv } from "./opencode-tab";
 
 import { agentProfileEnv, withLegacyHomes } from "./agent-home";
-import { agentAISettings, mirrorLegacyAI } from "./settings-model";
+import { agentAISettings, mirrorLegacyAI, resetAIModels } from "./settings-model";
 
 const SHELL_KEYS = ["PATH", ...agentKinds, ...SHELL_ROOTS];
 
@@ -233,7 +233,7 @@ class RuntimeMethods {
     const base = current ?? {
       vaults: this.getVaultPath() ? [{ path: this.getVaultPath(), id: this.app.vault.getName() }] : [],
     };
-    const next = withLegacyHomes(this.settings, { ...base, ...changes });
+    const next = withLegacyHomes(this.settings, { ...resetAIModels(base), ...changes });
     const agents = serverAgentSettings(this.settings, next.agents);
     next.language = this.lang();                  // one language: the plugin's, also for the model's texts
     for (const kind of agentKinds) {

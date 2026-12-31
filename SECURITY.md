@@ -50,7 +50,8 @@ AI Session Atlas runs a local HTTP server and executes commands on your Mac, so 
   server's origin, accepts only known message types, parses terminal commands from the page against
   a strict pattern, and acts only on its own terminal tabs.
 - **Destructive actions:** deleting a session (Claude Code files, or Codex session files and their
-  lines in the Codex input history), editing `~/.claude/settings.json` for the status line,
+  lines in the Codex input history), editing `~/.claude/settings.json` for the status line
+  (added once by itself if there is none, then only on confirmation),
   editing `~/.codex/hooks.json` for the approval hook, stopping
   a Claude Code or Codex process to move it into Obsidian. Deletion is refused for a running session
   and for any path outside the agent's own folder or the data folder. Codex's own databases

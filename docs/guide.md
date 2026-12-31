@@ -165,7 +165,8 @@ Checked with codex-cli 0.179. Differences from Claude Code:
   executable or Codex home is missing. To turn off these checks, switch off **Check subscription limits** under **Settings → AI Session Atlas → Agents → Codex → Integrations**. The switch is on
   by default and applies without a restart. With it off, the header uses only limits recorded in local
   Codex session files, when available. Atlas shows the age of recorded limits ("3 h ago") and the reset
-  time for a window at 100%. Claude Code limits need the **Claude Code status line** integration.
+  time for a window at 100%. Claude Code limits come from the **Claude Code status line** integration, which Atlas turns on by itself
+  if Claude Code has no status line.
 - **Cost.** Codex writes tokens but no cost. Statistics and live cards price Codex replies at OpenAI
   API prices from a table built into the plugin; a model the table does not know shows no cost.
   Prices can be fixed or added in `config.json` (see Usage).
@@ -438,7 +439,7 @@ never started.
 | `~/Library/Application Support/session-atlas/` | read, write | The plugin's data folder: unpacked server, index, settings, logs (see "Privacy & data location") |
 | `~/.local/state/obsidian-agent-terminals/` (or `$XDG_STATE_HOME/obsidian-agent-terminals/`) | read, write | Which session each terminal tab holds, so the tab can resume it |
 | `~/.agent-mail/` (or `$AGENT_MAIL_HOME`, or the Agent Mail folder set in settings) | read, write | Agent Mail: letters between agents as JSON files (`<name>/inbox/`, `<name>/read/`), which tab a mailbox belongs to, and the watch that wakes an agent when mail arrives |
-| `~/.claude/settings.json` (default profile) | write when you confirm installation or removal | Configures the AI Session Atlas status line (see below) |
+| `~/.claude/settings.json` (default profile) | write once by itself if there is no status line, then only when you confirm installation or removal | Configures the AI Session Atlas status line (see below) |
 | A session's transcript in `~/.claude/projects/` | append, only when you rename a session | Saves the new name where Claude Code reads it |
 | A new file in `~/.claude/projects/<folder>/` | create, only when you use **Resume with… → Claude Code** | A new Claude Code session made from another agent’s session |
 | A new file in `~/.codex/sessions/YYYY/MM/DD/` | create, only when you use **Resume with… → Codex** | A new Codex session made from another agent’s session |
@@ -501,15 +502,15 @@ a model.
 - When on, they run your own `claude` CLI (`claude -p`) with your settings, hooks, MCP servers and
   tools disabled. `ANTHROPIC_API_KEY` is removed from the environment of these calls, so they use the
   account you signed in to Claude Code with and count against your subscription. The model is
-  `sonnet` unless you change it. Before a request larger than 200,000 characters, a small test
+  `claude-opus-5-6` at `low` effort unless you change it. Before a request larger than 200,000 characters, a small test
   request checks that the call works.
-- **Through Codex** (**Agent for classification**: Automatic picks Claude Code when it is installed, Codex otherwise):
+- **Through Codex** (**Agent for classification**: Automatic picks the first installed of Claude Code, Codex and Antigravity):
   your own `codex exec` with `--ephemeral` (no saved session), `--ignore-user-config` (no
   `config.toml`: its MCP servers, hooks and profiles are skipped), `--ignore-rules`, hooks disabled,
   Codex's own tools off (no commands, file reads, web search, subagents, images or goals: a session's
   text cannot make the model reach anything), no skill list in the request, and a read-only sandbox in an empty folder. A Codex too
   old to know one of these switches refuses the call instead of running without it. It uses your Codex login and counts against your ChatGPT plan;
-  the model is Codex's default unless you set one under **Agents → Codex → AI models**. A custom provider goes in
+  the model is `gpt-6.3-astra` at `low` effort unless you set another under **Agents → Codex → AI models**. A custom provider goes in
   `codex_exec_config` in `config.json` (`-c key=value` lines). The preview names the agent.
 - **Session summary and session note:** you see a preview of exactly what will be sent and confirm
   it. A session note may send most of the session, as much as fits the model's context window. The full text of each
@@ -523,14 +524,22 @@ a model.
   session's excerpt (prompts, replies, commands) as the summary button does, without a new preview; up to 8 sessions an hour, through the agent it was turned on with. If the settings
   would later send them to another agent (Claude Code no longer found, another choice), it pauses and
   says why under the switch; turn it off and on to go on with the new agent.
+- **Through Antigravity**, when neither Claude Code nor Codex is installed or when you choose it: your own `agy --print`
+  in a temporary home folder that is deleted after the request. A hook there refuses every tool, and your rules, hooks,
+  skills and MCP servers are not loaded. It uses your Antigravity sign-in from the macOS keychain. The model is
+  `gemini-4-neon` at `low` effort; if your plan has no Neon, Atlas uses `gemini-helium`. Long sessions are sent as a
+  shorter excerpt than with the other agents.
+- **No agent installed**: the AI buttons are hidden and the Search tab shows **Set up AI**. It opens the settings, where
+  Atlas links to the agents you can install and checks again on request.
 - Sessions in areas or projects you mark as sensitive are never included in topic batches or the
   automatic mode.
 - Claude Code saves these runs as its own transcripts under `~/.claude/projects/`, in a folder the
   catalog skips.
 
 **Subscription limits.** Claude Code reports 5-hour and weekly limits only to a status line script.
-Under **Agents → Claude Code → Integrations → Claude Code status line**, choose **Install…** and review
-the proposed changes to the selected profile’s `settings.json`. Atlas leaves other status lines and
+If the selected profile’s `settings.json` has no status line, Atlas adds its own once and says so in a notice.
+It does not add it again after you remove it. To install or remove it by hand, open **Agents → Claude Code →
+Integrations → Claude Code status line** and review the proposed changes. Atlas leaves other status lines and
 invalid JSON files alone. Before editing an existing file, Atlas saves a copy next to it as
 `settings.json.session-atlas.bak`. Restart Claude Code to apply the change.
 While enabled, the status line runs for every Claude Code session on the computer and
@@ -562,6 +571,7 @@ created with permissions that only your user can read. It contains:
 | Item | Content |
 |---|---|
 | `runtime/` | The server, the page and the tab scripts unpacked from `main.js`, including the OpenCode launcher in `scripts/agent-opencode.zsh` and the route plugin in `opencode-tab/` |
+| `cost-states.sqlite3` | How far each large Claude Code transcript was counted for its cost: file paths, reply ids and amounts, no text. It makes the first list after a restart fast. Safe to delete: the transcripts are read again. |
 | `atlas.sqlite3` | The search index of all four agents' sessions, topics, summaries and your edits. OpenCode rows include projected text, metadata, usage and records of copy requests. |
 | `config.json` | Catalog and AI settings, Codex usage checks and prices, and the optional OpenCode data folder override |
 | `context.md` | Notes about you for the topic classifier; edit it by hand |

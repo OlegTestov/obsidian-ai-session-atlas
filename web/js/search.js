@@ -177,8 +177,10 @@ function bindFilters(data) {
   bindAutoClassify(data.auto_classify);
   // AI features off: hide the model buttons, the server rejects them anyway.
   const llm = data.llm_enabled === true;
-  $("#classify").hidden = !llm;
-  $("#auto-classify-label").hidden = !llm;
+  const ready = llm && data.ai_ready?.classify === true;
+  $("#classify").hidden = !ready;
+  $("#auto-classify-label").hidden = !ready;
+  $("#ai-setup").hidden = !llm || ready;
   const btn = $("#classify");
   if (data.classify_job) {
     setClassifyRunning(data.unclassified);
@@ -207,6 +209,16 @@ function bindAutoClassify(auto) {
   paused.textContent = auto.paused || "";
   paused.hidden = !auto.paused;
 }
+
+// No agent to run the AI features: the plugin's settings say what to install and check again.
+function openAiSetup() {
+  if (!tellHost("open-ai-settings", {})) modal(i18n("ai.setupButton"), i18n("ai.setupHint") + " " + i18n("ai.setupOutside"), "");
+}
+$("#ai-setup-open").addEventListener("click", openAiSetup);
+// Back from the settings or a terminal: an agent may have been installed meanwhile.
+window.addEventListener("focus", () => {
+  if (!$("#ai-setup").hidden) api("/api/facets").then(bindFilters).catch(() => {});
+});
 
 $("#auto-classify").addEventListener("change", async e => {
   const want = e.target.checked;

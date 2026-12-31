@@ -37,7 +37,7 @@ Full-size screenshots: [Active](https://github.com/OlegTestov/obsidian-ai-sessio
 |---|---|
 | **1 · Active** | Live cards for running sessions ([per agent](#agent-support)), with the conversation and a reply field. In an Atlas tab, from the card: reply, allow or deny a request, answer a question, approve a Claude Code plan or stop the agent. Workspaces 1 × 1 to 5 × 5. |
 | **2 · Search** | Searches your prompts across agents — optionally replies, commands and edited files too. A card shows where you left off and the changed files. **Resume** opens a tab immediately. Use **Resume with…** to continue in Claude Code, Codex, OpenCode or Antigravity. |
-| **3–4 · Statistics** | Tokens, active time, cache hits and estimated cost (API prices for Claude Code and Codex, OpenCode's own figure; not your bill) by agent, model, topic and more; your weekly rhythm. The header shows Codex limits, and Claude Code limits after you install the Atlas status line. |
+| **3–4 · Statistics** | Tokens, active time, cache hits and estimated cost (API prices for Claude Code and Codex, OpenCode's own figure; not your bill) by agent, model, topic and more; your weekly rhythm. The header shows Codex limits, and Claude Code limits through the Atlas status line. |
 | **5 · Agent tabs** | Agents in Obsidian terminal tabs that come back after a restart. Colour groups; agents write to each other with **Agent Mail**. |
 
 ## Get started
@@ -79,8 +79,8 @@ In **Settings → AI Session Atlas**, the first rows set language, tab restore, 
 **Agents** opens one page for each agent. Re-check the executable and version, hide its new-session shortcuts, override
 the command or arguments, and copy a preview of the next launch. An empty command uses automatic
 detection across install methods such as Homebrew, native installers, and npm. The agent page also
-shows its data folder and AI models. Optional integrations ask for confirmation with the file and
-exact change before writing. Environment values use Obsidian secret storage by default. Values saved as plain text travel with
+shows its data folder and AI models. The Claude Code status line is added once if you have none; other changes to agent files
+ask for confirmation with the file and exact change. Environment values use Obsidian secret storage by default. Values saved as plain text travel with
 the vault in `data.json`. Command, arguments and environment apply on the next launch.
 
 **Catalog** controls indexing and scan roots. **AI features** lets you choose the classification agent
@@ -123,12 +123,12 @@ and process: [full disclosures](https://github.com/OlegTestov/obsidian-ai-sessio
 | | What Atlas does |
 |---|---|
 | **Network** | Atlas's own server is local (`127.0.0.1:8787`), plus OpenCode's local service. No telemetry, ads, update checks or Atlas account. |
-| **Automatic** | While the catalog is open, your `codex app-server` asks OpenAI for usage at most every 5 min (no session data, turn off with **Check subscription limits**). **Hourly mode**, off by default, sends up to 8 Claude Code and Codex sessions an hour through the agent you chose (Anthropic, OpenAI or your Codex provider). |
-| **AI on click** | On by default. Sends fact cards or a session excerpt only after you confirm a preview: to Anthropic via your `claude`, to OpenAI (or your Codex provider) via `codex`, or to your OpenCode model's provider, on your own plan. |
+| **Automatic** | While the catalog is open, your `codex app-server` asks OpenAI for usage at most every 5 min (no session data, turn off with **Check subscription limits**). **Hourly mode**, off by default, sends up to 8 Claude Code, Codex and Antigravity sessions an hour through the agent you chose (Anthropic, OpenAI or your Codex provider). |
+| **AI on click** | On by default. Sends fact cards or a session excerpt only after you confirm a preview: to Anthropic via your `claude`, to OpenAI (or your Codex provider) via `codex`, to Google via `agy`, or to your OpenCode model's provider, on your own plan. |
 | **Agents in tabs** | Reach their own providers. New Agent Mail wakes an idle one (on by default); mail tools run without approval prompts. |
 | **Files read** | Reads Antigravity conversation summaries and transcripts under `~/.gemini/antigravity-cli/`. Reads transcripts, metadata and local state in Claude Code, Codex and OpenCode data folders to index sessions and report live activity. Reads their configuration and skill files, including managed Claude Code settings and `~/.agents/skills/`, for launch options and references. Detection probes the login shell and common install folders for executable paths, versions and data folders. |
 | **Files written** | Stores its index, configuration, local logs, extracted runtime, launch files and artifacts in `~/Library/Application Support/session-atlas/`. Uses `~/.local/state/obsidian-agent-terminals/` for tab bindings and `~/.agent-mail/` for local letters. When you rename, delete, export or use **Resume with…**, Atlas updates the requested session or writes to the selected destination. |
-| **Optional integrations** | Claude Code usage limits add a status line to `~/.claude/settings.json`. Codex approvals from other terminals add a permission-request hook to `~/.codex/hooks.json`. Paths follow the configured profile. Both are off by default. Atlas confirms the file and entries before changing them and saves a private backup of an existing file. Use **Agents → your agent → Integrations → Remove** to remove a current or previous installation. |
+| **Agent settings** | Claude Code usage limits need a status line in `~/.claude/settings.json`. If you have none, Atlas adds its own once, without asking, and shows a notice; it never replaces yours. Codex approvals from other terminals add a permission-request hook to `~/.codex/hooks.json`, off by default and only after you confirm. Paths follow the configured profile. Atlas saves a private backup of an existing file. Use **Agents → your agent → Integrations → Remove** to remove a current or previous installation. |
 | **Processes** | Python server, `ps`/`lsof`, your login shell, `claude`, `codex`, `agy` and OpenCode's service, `zstd` for compressed Codex sessions, macOS `open`, `sw_vers` and `xcode-select` (Python check and Command Line Tools install). **Move** stops a Claude Code or Codex process in another terminal to resume it here. |
 | **Clipboard** | Read only when you paste into a tab or a card reply; Copy writes the selection. |
 

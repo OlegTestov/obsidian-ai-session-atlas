@@ -189,6 +189,9 @@ const STRINGS = {
     "mail.sent": "Агенту «{name}» отправлено уведомление о письме",
     "firstRun.title": "AI Session Atlas готов. Что включено:",
     "firstRun.ai": "ИИ-функции: темы, «Что сделано», заметка по сессии — по кнопке, после предпросмотра; автоклассификация выключена",
+    "firstRun.aiSetup": "ИИ-функции (темы, сводки, заметки) ждут агента: нажми, чтобы выбрать",
+    "firstRun.limits": "лимиты Claude Code в шапке: Atlas добавил свою строку состояния в {file}. Перезапусти Claude Code, чтобы их увидеть",
+    "limits.added": "AI Session Atlas теперь показывает лимиты Claude Code. Для этого он добавил свою строку состояния в {file}. Перезапусти Claude Code, чтобы их увидеть. Убрать: настройки → Агенты → Claude Code → Интеграции (нажми, чтобы открыть).",
     "firstRun.agents": "кнопки агентов: {agents}",
     "firstRun.settings": "Выключить — в настройках плагина (нажми, чтобы открыть).",
 
@@ -394,6 +397,9 @@ const STRINGS = {
     "mail.sent": "Mail nudge sent to {name}",
     "firstRun.title": "AI Session Atlas is ready. Turned on:",
     "firstRun.ai": "AI features: topics, What was done, session note — on a button, after a preview; auto-classification is off",
+    "firstRun.aiSetup": "AI features (topics, summaries, session notes) wait for an agent: click to choose one",
+    "firstRun.limits": "Claude Code limits in the header: Atlas added its status line to {file}. Restart Claude Code to see them",
+    "limits.added": "AI Session Atlas now shows Claude Code limits. For this it added its status line to {file}. Restart Claude Code to see them. To remove it: settings → Agents → Claude Code → Integrations (click to open).",
     "firstRun.agents": "agent buttons: {agents}",
     "firstRun.settings": "Turn things off in the plugin settings (click to open).",
 

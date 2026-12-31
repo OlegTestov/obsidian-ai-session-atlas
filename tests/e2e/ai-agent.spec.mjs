@@ -7,11 +7,11 @@ const TX = {
   ru: { summarize: "Подвести итог", changed: "Открой предпросмотр снова." },
 };
 
-async function aiOn(page, autoClassify = null) {
+async function aiOn(page, autoClassify = null, ready = true) {
   await page.route("**/api/facets", async route => {
     const res = await route.fetch();
     const data = await res.json();
-    await route.fulfill({ response: res, json: { ...data, llm_enabled: true,
+    await route.fulfill({ response: res, json: { ...data, llm_enabled: true, ai_ready: { classify: ready, artifacts: ready },
                                                   ...(autoClassify ? { auto_classify: autoClassify } : {}) } });
   });
 }
@@ -97,4 +97,22 @@ test("the summary preview names the fallback before sending", async ({ page, ope
     session_id: ids.codexRenameEn, artifact_kind: "catalog_summary", confirmed: true, backend: "claude-cli",
     model_id: "opus", effort: "low", fallback_model: "gpt-6.2-sol", fallback_effort: "medium", content_hash: "fixture-digest", excerpt_hash: "fixture-excerpt",
   }]);
+});
+
+test("without an agent the page explains what to install instead of offering AI buttons", async ({ page, open, lang }) => {
+  await aiOn(page, null, false);
+  await open("search");
+  const hint = page.locator("#ai-setup");
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText("Claude Code, Codex");
+  await expect(page.locator("#classify")).toBeHidden();
+  await expect(page.locator("#auto-classify-label")).toBeHidden();
+  if (process.env.AI_SHOT) await page.screenshot({ path: `${process.env.AI_SHOT}/page-${test.info().project.name}.png` });
+  await page.locator("#ai-setup-open").click();
+  await expect(page.locator("#modal")).toContainText("AI Session Atlas");
+  await page.unroute("**/api/facets");
+  await aiOn(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(hint).toBeHidden();
+  await expect(page.locator("#classify")).toBeVisible();
 });

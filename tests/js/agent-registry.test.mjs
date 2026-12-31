@@ -450,8 +450,8 @@ test("the AI pickers omit registry backends without a runner", () => {
   const tab = { plugin, bind: (key, type, get, set, options) => ({ key, type, ...options }) };
   const items = aiDefinitions(tab).items;
   const options = name => Object.keys(items.find(item => item.name === name).control.options);
-  assert.deepEqual(options("ai.agent"), ["auto", "claude", "codex"]);
-  assert.deepEqual(options("ai.manualAgent"), ["same", "claude", "codex"]);
+  assert.deepEqual(options("ai.agent"), ["auto", "claude", "codex", "antigravity"]);
+  assert.deepEqual(options("ai.manualAgent"), ["same", "claude", "codex", "antigravity"]);
 });
 
 test("screen and dialog capabilities agree between the server and plugin adapters", () => {

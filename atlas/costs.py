@@ -10,15 +10,21 @@ import glob
 import json
 import os
 import re
+from functools import wraps
+from hashlib import sha256
+
+from . import cost_store
 
 # Base prices per million tokens: input, output, cache-read multiplier.
 # Cache write: 5-minute is ×1.25 input, 1-hour is ×2 (each reply has its own breakdown).
 PRICES = {
+    "claude-opus-5-6": (4.0, 20.0, 0.05),
     "claude-opus-5-5": (4.0, 20.0, 0.05),
     "claude-opus-5": (5.0, 25.0, 0.1),
     "claude-opus-4-8": (5.0, 25.0, 0.1),
     "claude-opus-4-7": (5.0, 25.0, 0.1),
     "claude-opus-4-6": (5.0, 25.0, 0.1),
+    "claude-sonnet-5-6": (2.0, 10.0, 0.05),
     "claude-sonnet-5-5": (2.0, 10.0, 0.05),
     "claude-sonnet-5": (2.0, 10.0, 0.1),
     "claude-sonnet-4-6": (3.0, 15.0, 0.1),
@@ -31,6 +37,7 @@ PRICES = {
 WRITE_5M, WRITE_1H = 1.25, 2.0
 # A prompt above the limit (fresh + cache read + cache write) is billed at the long rate.
 LONG_PROMPT = {"claude-haiku-5-5": (100_000, (0.5, 2.5, 0.1))}
+_RATES = sha256(json.dumps([PRICES, LONG_PROMPT, WRITE_5M, WRITE_1H], sort_keys=True).encode()).hexdigest()
 _SUFFIX = re.compile(r"(\[1m\]|-\d{8})$")
 
 COST_MARK = b'"cost-state"'
@@ -79,7 +86,8 @@ SYNTHETIC = "<synthetic>"
 
 WINDOW_DEFAULT = 200_000
 WINDOW_1M = 1_000_000
-NATIVE_1M = {"claude-opus-5-5"}      # 1M window without the [1m] suffix, same as in runner
+# 1M window without the [1m] suffix, same as in runner
+NATIVE_1M = {"claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6"}
 
 
 def context_window(model: str | None, tokens: int | None) -> int:
@@ -145,6 +153,8 @@ def _file_state(path: str, keep_rows: bool = False) -> list | None:
     cached = _cache.get(path)
     if cached and cached[0] == st.st_ino and cached[1] <= st.st_size:
         begin, state = cached[1], list(cached[2:])
+    elif stored := cost_store.load(path, st.st_ino, st.st_size, _RATES, keep_rows):
+        begin, state = stored
     else:
         begin, state = 0, [0.0, 0.0, set(), set(), None, None, None, [] if keep_rows else None,
                            None, None]
@@ -158,10 +168,23 @@ def _file_state(path: str, keep_rows: bool = False) -> list | None:
         end = blob.rfind(b"\n") + 1          # leave an unfinished line for the next pass
         _scan(blob[:end], state)
         begin += end
+        cost_store.note(path, st.st_ino, begin, state)
     _cache[path] = (st.st_ino, begin, *state)
     return state
 
 
+def _storing(count):
+    """States read for one card go to disk together."""
+    @wraps(count)
+    def counted(*args):
+        try:
+            return count(*args)
+        finally:
+            cost_store.flush(_RATES)
+    return counted
+
+
+@_storing
 def session_cost(path: str | None) -> dict:
     """{recorded, recorded_at, now, partial}.
 
@@ -193,6 +216,7 @@ def session_cost(path: str | None) -> dict:
             "context_tokens": main[8], "context_model": main[9]}
 
 
+@_storing
 def parked_cost(parent: str, job: str) -> dict:
     """A parked conversation: the parent's cost plus the job's own replies. The job's copies of
     the parent's replies are written before the hand-over and counted already; context is the job's.

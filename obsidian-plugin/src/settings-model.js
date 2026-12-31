@@ -105,6 +105,26 @@ export function mirrorLegacyAI(config, kind, ai) {
   }
 }
 
+const AI_MODELS = 1;      // raise to give everyone the current default models once more
+
+/** 2.28.10 moves everyone to the new default models once; a model chosen after that stays. */
+export function resetAIModels(config) {
+  if (config.ai_models_reset === AI_MODELS) return config;
+  const next = { ...config, ai_models_reset: AI_MODELS };
+  for (const kind of agentKinds) {
+    for (const field of getAgent(kind).aiModels ?? []) {
+      if (field.toggle || field.providerModel) continue;
+      delete next[field.legacy.split(".")[0]];
+      const row = next.agents?.[kind];
+      if (row?.ai) {
+        const { [field.key]: _old, ...ai } = row.ai;
+        next.agents = { ...next.agents, [kind]: { ...row, ai } };
+      }
+    }
+  }
+  return next;
+}
+
 export function manualAgentChoice(config) {
   const field = provider && getAgent(provider).aiModels.find(field => field.legacyManual);
   const legacy = field && agentAISettings(config, provider)[field.key];

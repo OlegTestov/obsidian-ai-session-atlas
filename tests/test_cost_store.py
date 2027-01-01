@@ -167,3 +167,19 @@ def test_vanished_transcripts_leave_the_store(tmp_path):
     os.unlink(old)
     costs.session_cost(_big(new, _m(1)))
     assert list(_stored()) == [str(new)]
+
+
+def test_a_store_of_an_older_format_is_read_again_and_replaced(tmp_path, read):
+    path = _big(tmp_path / "s.jsonl", _m(1))
+    first = costs.session_cost(path)
+    conn = sqlite3.connect(cost_store._path())
+    with conn:
+        current = f"{cost_store._FORMAT}:"
+        conn.execute("UPDATE states SET state=?, rates=replace(rates, ?, '1:')", (b"old bytes", current))
+    conn.close()
+    _restart()
+    read.clear()
+    assert costs.session_cost(path) == first and read
+    _restart()
+    read.clear()
+    assert costs.session_cost(path) == first and read == []

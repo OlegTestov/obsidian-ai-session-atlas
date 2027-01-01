@@ -11,7 +11,6 @@ import contextlib
 import json
 import os
 import sqlite3
-import zlib
 from hashlib import sha256
 
 from .db import atlas_home
@@ -20,7 +19,7 @@ FILENAME = "cost-states.sqlite3"
 MIN_BYTES = 256 * 1024       # a smaller file is quicker to read than to look up
 GROWTH = 50                  # saved again after growing by 1/50: rewriting a state costs more than reading that
 TAIL_BYTES = 512             # these bytes before the offset tell the same file from a rewritten one
-_FORMAT = 1
+_FORMAT = 2
 
 _saved: dict[str, int] = {}          # path -> offset of the state on disk
 _pending: dict[str, tuple] = {}      # path -> (inode, offset, state): written together by flush()
@@ -37,7 +36,7 @@ def _connect() -> sqlite3.Connection:
     if fresh:
         os.chmod(path, 0o600)
     conn.execute("CREATE TABLE IF NOT EXISTS states (path TEXT PRIMARY KEY, rates TEXT, inode INTEGER, "
-                 "offset INTEGER, tail TEXT, state BLOB)")
+                 "offset INTEGER, tail TEXT, state TEXT)")
     return conn
 
 
@@ -54,13 +53,13 @@ def _tail(path: str, offset: int) -> str:
         return sha256(fh.read(min(offset, TAIL_BYTES))).hexdigest()
 
 
-def _pack(state: list) -> bytes:
+def _to_text(state: list) -> str:
     total, after, seen, unknown, *rest = state
-    return zlib.compress(json.dumps([total, after, sorted(seen), sorted(unknown), *rest]).encode("utf-8"), 1)
+    return json.dumps([total, after, sorted(seen), sorted(unknown), *rest])
 
 
-def _unpack(blob: bytes) -> list:
-    total, after, seen, unknown, recorded, stamp, last_ts, rows, ctx, model = json.loads(zlib.decompress(blob))
+def _from_text(text: str) -> list:
+    total, after, seen, unknown, recorded, stamp, last_ts, rows, ctx, model = json.loads(text)
     return [total, after, set(seen), set(unknown), recorded, stamp, last_ts,
             None if rows is None else [tuple(r) for r in rows], ctx, model]
 
@@ -78,8 +77,8 @@ def load(path: str, inode: int, size: int, rates: str, need_rows: bool):
             conn.close()
         if row is None or row[0] > size or row[1] != _tail(path, row[0]):
             return None
-        state = _unpack(row[2])
-    except (OSError, sqlite3.Error, zlib.error, ValueError, TypeError) as error:
+        state = _from_text(row[2])
+    except (OSError, sqlite3.Error, ValueError, TypeError) as error:
         _drop_damaged(error)
         return None
     if need_rows and state[7] is None:
@@ -101,7 +100,7 @@ def flush(rates: str) -> None:
     batch = dict(_pending)
     _pending.clear()
     try:
-        rows = [(path, f"{_FORMAT}:{rates}", inode, offset, _tail(path, offset), _pack(state))
+        rows = [(path, f"{_FORMAT}:{rates}", inode, offset, _tail(path, offset), _to_text(state))
                 for path, (inode, offset, state) in batch.items() if os.path.exists(path)]
         conn = _connect()
         try:

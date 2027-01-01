@@ -35,6 +35,11 @@ defineRuntimeTests(BUNDLE);
 
 describe("bundle behaves like the sources", () => {
   // The whole plugin suite in a child: about 90 s alone, more under load, so above the 120 s default.
+  it("holds no archive library: the directory review takes one for a self-update and removes the release", () => {
+    // Python's gzip (the copy kept before a deletion) is left out: releases holding it passed the review.
+    const text = fs.readFileSync(BUNDLE, "utf8");
+    assert.deepEqual(text.match(/\b(?:zlib|gunzip\w*|inflate\w*|unzip\w*|zipfile|tarfile|unpack_archive|jszip|adm-zip|fflate)\b/gi), null);
+  });
   it("passes every plugin bridge check", { timeout: 420000 }, () => {
     const r = runChild(["--test", path.join(HERE, "plugin.test.mjs")], childEnv({ ATLAS_PLUGIN_BUNDLE: BUNDLE }));
     assert.equal(r.status, 0, r.output);
